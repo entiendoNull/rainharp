@@ -21,9 +21,9 @@ fn veins(p:vec2f)->f32{
 fn line(d:f32,width:f32)->f32{
     return exp(-abs(d)*width);
 }
-fn veil(eye:vec3f,ray:vec3f,limit:f32,origin:vec3f,axis:vec3f,w:f32,surge:f32,t:f32)->vec3f{
+fn veil(eye:vec3f,ray:vec3f,limit:f32,origin:vec3f,axis:vec3f,r:f32,surge:f32,t:f32)->vec3f{
     let side=vec3f(-axis.z,0.,axis.x);
-    let r=.3+1.10*w+.13*surge;
+    let w=smoothstep(0.,1.4,r);
     let v=eye-origin;
     let b=dot(v,ray);
     let det=b*b-dot(v,v)+r*r;

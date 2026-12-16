@@ -337,3 +337,96 @@ fn the_held_lift_slows_the_water_but_a_dodge_still_interrupts_it() {
     s.step(30);
     assert_eq!(state(&s).quest.seams, 1);
 }
+
+#[test]
+fn the_veil_pushes_on_contact_and_catches_a_charge_only_once() {
+    let mut s = fight();
+    until(&mut s, Beat::Rush);
+    let far = state(&s);
+    assert!((far.position - far.quest.hart).length() > 5.);
+    hold(&mut s, "shield", 1);
+    let mut parried = false;
+    let mut contact = 0.;
+    let mut furthest = 0_f32;
+    for _ in 0..79 {
+        let w = state(&s);
+        let gap = (w.quest.hart - w.position).length();
+        assert_eq!(w.quest.life, 3);
+        if w.quest.shield > 15 && w.quest.shield < 74 {
+            assert!(gap >= 2.82, "charge passed the Veil at {gap}");
+        }
+        if w.quest.parry == 25 {
+            assert!(!parried && gap < 3.1, "hit twice or at a distance");
+            parried = true;
+            contact = gap;
+            let mut copy = Sim::load::<TheGame>(&s.save()).unwrap();
+            copy.step(6);
+            let mut resumed = Sim::load::<TheGame>(&copy.save()).unwrap();
+            resumed.step(23);
+            copy.step(23);
+            assert_eq!(copy.hash(), resumed.hash());
+        }
+        if parried {
+            assert!(gap >= contact - 0.001);
+            furthest = furthest.max(gap);
+        }
+        s.step(1);
+    }
+    assert!(parried && furthest > contact + 0.38 && furthest < 4.);
+    assert_eq!(state(&s).quest.beat, Beat::Tired);
+}
+
+#[test]
+fn the_veil_opens_against_a_nearby_body_without_teleporting_it() {
+    let mut s = fight();
+    until(&mut s, Beat::Tired);
+    let initial = state(&s);
+    let axis = (initial.quest.hart - initial.position).normalize_or_zero();
+    let mut last = initial.quest.hart;
+    assert!((last - initial.position).length() < 2.);
+    hold(&mut s, "shield", 1);
+    for _ in 0..40 {
+        let w = state(&s);
+        let step = (w.quest.hart - last).dot(axis);
+        assert!((-0.001..0.26).contains(&step), "step {step}");
+        if w.quest.shield <= 74 {
+            assert!((w.quest.hart - initial.position).dot(axis) >= 2.82);
+        }
+        assert_eq!(w.quest.parry, 0);
+        assert_eq!(w.quest.life, initial.quest.life);
+        assert_eq!(w.quest.beat, Beat::Tired);
+        last = w.quest.hart;
+        s.step(1);
+    }
+    assert!((last - initial.quest.hart).dot(axis) > 0.9);
+}
+
+#[test]
+fn the_veil_checks_the_sweep_before_the_arm_crosses_its_surface() {
+    let mut s = fight();
+    until(&mut s, Beat::Tired);
+    hold(&mut s, "cast", 1);
+    until(&mut s, Beat::Open);
+    hold(&mut s, "strike", 1);
+    until(&mut s, Beat::Coil);
+    s.step(31);
+    hold(&mut s, "shield", 1);
+    until(&mut s, Beat::Sweep);
+    let hp = state(&s).quest.life;
+    let mut contacts = 0;
+    for _ in 0..33 {
+        let w = state(&s);
+        assert!((w.position - w.quest.hart).length() > 2.82);
+        assert_eq!(w.quest.life, hp);
+        if w.quest.parry == 25 {
+            contacts += 1;
+        }
+        let (_, pose) = rainharp::traveller::ashbound(&w).unwrap();
+        if pose.first.0 == "ash-low" {
+            assert!(pose.first.1 <= 23.);
+        }
+        s.step(1);
+    }
+    assert_eq!(contacts, 1);
+    assert_eq!(state(&s).quest.beat, Beat::Tired);
+}

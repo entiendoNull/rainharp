@@ -19,6 +19,10 @@ pub const CONTACT: u32 = 14;
 pub const FINISH: u32 = 41;
 pub const EQUIPPED: u32 = 59;
 pub const SHIELD: u32 = 84;
+const COURT_LIMIT: f32 = 7.45;
+const BODY_GAP: f32 = 1.22;
+pub const REBOUND: u32 = 16;
+pub const PARRY: u32 = 25;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub enum Stage {
@@ -74,6 +78,7 @@ pub struct Quest {
     pub shield: u32,
     pub recharge: u32,
     pub parry: u32,
+    pub recoil: Vec3,
     pub equip: u32,
     pub resonance: u32,
     pub spring: Vec3,
@@ -129,6 +134,53 @@ impl Quest {
         crate::ward::ease((SHIELD - self.shield) as f32 / 10.)
             * crate::ward::ease(self.shield as f32 / 16.)
     }
+    pub fn veil_radius(&self) -> f32 {
+        1.4 * self.ward()
+    }
+    fn clearance(&self) -> f32 {
+        // Leave space for the leaning torso and the raised forearm.
+        BODY_GAP + self.veil_radius() + 0.24 * self.ward()
+    }
+    fn push(&mut self, axis: Vec3, distance: f32) {
+        // Stop at the rim along the impulse, without sliding around the court.
+        let offset = self.hart - COURT;
+        let along = offset.dot(axis);
+        let room = (COURT_LIMIT * COURT_LIMIT - offset.length_squared() + along * along)
+            .max(0.)
+            .sqrt()
+            - along;
+        self.hart += axis * distance.min(room.max(0.));
+    }
+    pub(crate) fn separate(&mut self, prev: Vec3, next: Vec3) -> Vec3 {
+        if !self.fighting() || next.x < RETREAT {
+            return next;
+        }
+        let veiled = self.shield > 0;
+        if !veiled && self.beat == Beat::Rush && self.action != Action::Step && self.parry == 0 {
+            return next;
+        }
+        let delta = self.hart - next;
+        let gap = self.clearance();
+        if delta.length_squared() >= gap * gap {
+            return next;
+        }
+        let axis = if delta.length_squared() > 0.000001 {
+            delta.normalize_or_zero()
+        } else {
+            -forward(self.facing)
+        };
+        if veiled {
+            self.push(axis, gap - delta.length());
+        }
+        // When the Ashbound has its back to the wall, the traveller yields.
+        walkable(prev, self.hart - axis * gap)
+    }
+    fn rebounding(&self) -> bool {
+        self.parry > 0 && matches!(self.beat, Beat::Rush | Beat::Sweep)
+    }
+    pub fn surge(&self) -> f32 {
+        self.parry as f32 / PARRY as f32
+    }
     pub fn accent(&self) -> f32 {
         self.orbit
     }
@@ -137,7 +189,12 @@ impl Quest {
         let distance = diff.length();
         let visible = diff.normalize_or_zero().dot(forward(yaw));
         let ease = crate::ward::ease;
-        let motion = if self.steady || self.steer > 0 || distance > REACH + 0.4 {
+        let motion = if self.steady || self.steer > 0 {
+            0.
+        } else if self.shield > 0 && self.beat == Beat::Rush {
+            // Start the turn before the oncoming body disappears behind the glow.
+            0.68 * self.ward() * ease((7.7 - distance) / 3.2)
+        } else if distance > REACH + 0.4 {
             0.
         } else if self.released() {
             ease((58. - self.age as f32) / 42.)
@@ -184,6 +241,7 @@ impl Quest {
         self.hurt = 0;
         self.shield = 0;
         self.parry = 0;
+        self.recoil = Vec3::ZERO;
         self.recharge = 0;
         self.resonance = 0;
         self.hart = Vec3::ZERO;
@@ -229,7 +287,9 @@ impl Walk {
         let target = self.objective();
         let q = &mut self.quest;
         q.age = q.age.saturating_add(1);
-        q.clock = q.clock.saturating_add(1);
+        if !q.rebounding() {
+            q.clock = q.clock.saturating_add(1);
+        }
         for n in [
             &mut q.hurt,
             &mut q.shield,
@@ -411,6 +471,18 @@ impl Walk {
                 q.miss = 36;
             }
         }
+        if q.rebounding() {
+            let elapsed = PARRY - q.parry;
+            let remaining = 1. - elapsed as f32 / REBOUND as f32;
+            let speed = if q.beat == Beat::Rush { 0.124 } else { 0.083 };
+            q.push(q.recoil, speed * remaining * remaining);
+            if elapsed >= REBOUND {
+                q.start(Beat::Tired);
+                q.recoil = Vec3::ZERO;
+                cues.push("breath");
+            }
+            return;
+        }
         let mut hit = false;
         match q.beat {
             Beat::Rise | Beat::Break if q.clock >= 91 => {
@@ -433,16 +505,29 @@ impl Walk {
             }
             Beat::Rush => {
                 let advance = 0.246_f32.min(q.run);
-                let next = q.hart + forward(q.facing) * advance;
-                let wall = (next - COURT).length() > 7.45;
-                if !wall {
-                    q.hart = next;
-                }
-                q.run -= advance;
-                hit = (pos - q.hart - forward(q.facing) * 0.58).length() < 1.29;
-                if q.run <= 0. || wall {
-                    q.start(Beat::Tired);
-                    cues.push("breath")
+                let dir = forward(q.facing);
+                let next = q.hart + dir * advance;
+                let gap = q.clearance();
+                let along = d.dot(dir);
+                let nearest = d - dir * along.min(advance);
+                if q.shield > 0 && along > 0. && nearest.length_squared() <= gap * gap {
+                    // Test the whole step. Both ends can be outside on a grazing hit.
+                    let chord = (gap * gap - d.length_squared() + along * along)
+                        .max(0.)
+                        .sqrt();
+                    q.hart += dir * (along - chord).clamp(0., advance);
+                    hit = true;
+                } else {
+                    let wall = (next - COURT).length() > COURT_LIMIT;
+                    if !wall {
+                        q.hart = next;
+                    }
+                    q.run -= advance;
+                    hit = (pos - q.hart - dir * 0.58).length() < 1.29;
+                    if (q.run <= 0. || wall) && !(hit && q.shield > 0) {
+                        q.start(Beat::Tired);
+                        cues.push("breath")
+                    }
                 }
             }
             Beat::Coil => {
@@ -473,15 +558,12 @@ impl Walk {
             }
             _ => {}
         }
-        if hit && q.hurt == 0 && !(q.action == Action::Step && q.frame < 19) {
-            if q.shield > 0 {
-                if q.parry == 0 {
-                    q.parry = 25;
-                    q.shield = 25;
-                    cues.push("deflect");
-                }
-                return;
-            }
+        if hit && q.shield > 0 {
+            q.parry = PARRY;
+            q.recoil = (q.hart - pos).normalize_or_zero();
+            q.run = 0.;
+            cues.push("deflect");
+        } else if hit && q.hurt == 0 && !(q.action == Action::Step && q.frame < 19) {
             q.life -= 1;
             q.hurt = 65;
             cues.push("thud");
@@ -535,4 +617,54 @@ pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
         next.z.clamp(-2.94, 0.94),
     ));
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn veil_holds_at_the_court_rim_and_stops_pushing_on_release() {
+        let mut q = Quest {
+            stage: Stage::Fight,
+            beat: Beat::Tired,
+            shield: SHIELD - 10,
+            hart: COURT + Vec3::X * 7.12,
+            ..Quest::default()
+        };
+        let mut hero = q.hart - Vec3::X * 1.28;
+        for _ in 0..15 {
+            hero = q.separate(hero, hero + Vec3::X * 0.1);
+            assert!((q.hart - COURT).length() <= COURT_LIMIT + 0.001);
+            assert!((q.hart - hero).x > 2.82);
+        }
+        let pinned = q.hart;
+        q.shield = 0;
+        let closer = hero + Vec3::X;
+        assert_eq!(q.separate(hero, closer), closer);
+        assert_eq!(q.hart, pinned);
+    }
+
+    #[test]
+    fn a_glancing_charge_cannot_cross_the_veil_between_ticks() {
+        let mut w = Walk {
+            position: COURT,
+            quest: Quest {
+                stage: Stage::Fight,
+                beat: Beat::Rush,
+                facing: std::f32::consts::FRAC_PI_2,
+                shield: SHIELD - 12,
+                run: 6.,
+                ..Quest::default()
+            },
+            ..Walk::default()
+        };
+        let gap = w.quest.clearance();
+        w.quest.hart = COURT + Vec3::new(-0.123, 0., gap - 0.001);
+        let mut cues = Vec::new();
+        w.resolve(&mut cues);
+        assert_eq!(cues, vec!["deflect"]);
+        assert!(w.quest.hart.x < COURT.x);
+        assert!(((w.quest.hart - COURT).length() - gap).abs() < 0.001);
+    }
 }

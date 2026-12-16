@@ -105,7 +105,7 @@ fn magic(s: &Walk) -> Option<Magic> {
         [v.x, v.y, v.z, power]
     };
     Some(Magic {
-        ward: [s.position.x, s.position.z, q.ward(), q.parry as f32 / 25.],
+        ward: [s.position.x, s.position.z, q.veil_radius(), q.surge()],
         source: [
             q.spring.x,
             q.spring.z,
@@ -471,7 +471,7 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
     let dir = crate::forward(q.facing);
     let impact = ward::contact(s);
     let clock = q.clock as f32;
-    let warning = if q.fighting() {
+    let warning = if q.fighting() && q.parry == 0 {
         match q.beat {
             Beat::Paw => (clock + 1.) / (WINDUP + 1) as f32,
             Beat::Rush => 1.,

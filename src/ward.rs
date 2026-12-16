@@ -64,7 +64,7 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
         a.scale = Vec3::ONE * v;
         add("@note", 0, a);
     }
-    if q.fighting() && q.beat == Beat::Sweep && (3..=15).contains(&q.clock) {
+    if q.fighting() && q.beat == Beat::Sweep && q.parry == 0 && (3..=15).contains(&q.clock) {
         let v = ease((q.clock as f32 - 2.) / 10.);
         let size = 1.15 + 2.48 * v;
         let fade = ease((16. - q.clock as f32) / 4.);
@@ -228,7 +228,7 @@ pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
         }
     }
     if q.parry > 0 {
-        let u = 1. - q.parry as f32 / 25.;
+        let u = 1. - q.surge();
         let axis = (q.hart - s.position).normalize_or_zero();
         let side = Vec3::Y.cross(axis);
         for i in 0..42 {

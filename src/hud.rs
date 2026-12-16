@@ -168,8 +168,10 @@ fn prompt(s: &Walk) -> (&'static str, &'static str) {
         Stage::Trail => ("", ""),
         Stage::Fight => match q.beat {
             Beat::Rise => ("THE ASHBOUND", "A river spirit is trapped inside"),
+            Beat::Paw | Beat::Rush | Beat::Coil | Beat::Sweep if q.shield > 0 || q.parry > 0 => {
+                ("THE ASHBOUND", "The veil holds")
+            }
             Beat::Paw | Beat::Rush => ("THE ASHBOUND", "Q    Sidestep the charge"),
-            Beat::Coil | Beat::Sweep if q.shield > 0 => ("THE ASHBOUND", "The veil holds"),
             Beat::Coil | Beat::Sweep if q.recharge == 0 => {
                 ("THE ASHBOUND", "R    Raise the veil     /     Q    Dodge")
             }

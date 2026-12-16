@@ -10,7 +10,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_1329,
+    logic: 0x62da_7702_891b_1330,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -163,15 +163,7 @@ impl Walk {
                 next = base + (next - base).normalize_or_zero() * r;
             }
         }
-        if q.fighting()
-            && (q.beat != quest::Beat::Rush || q.action == Action::Step)
-            && next.x > quest::RETREAT
-        {
-            let d = next - q.hart;
-            if d.length() < 1.22 {
-                next = quest::walkable(prev, q.hart + d.normalize_or_zero() * 1.22);
-            }
-        }
+        next = self.quest.separate(prev, next);
         self.velocity = (next - prev) * 60.;
         self.position = next;
         let moved = (next - prev).length();
@@ -289,7 +281,7 @@ impl Walk {
             let aim = ward::ease(q.zoom);
             0.085 * q.accent() + 0.097 * raise * q.accent() + 0.115 * aim
                 - 0.067 * ward::ease(1. - ward::contact(self) / 12.)
-                - 0.045 * q.parry as f32 / 25.
+                - 0.045 * q.surge()
         };
         0.96 - 0.31 * ward::ease(self.portrait) - zoom * (1. - self.portrait)
     }

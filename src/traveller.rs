@@ -1,5 +1,5 @@
 use crate::{
-    quest::{Action, Beat, EQUIPPED},
+    quest::{Action, Beat, EQUIPPED, PARRY, REBOUND, SHIELD},
     Walk,
 };
 use exact_game_3d::{Animate, ModelAssets, ModelLook, Solids};
@@ -229,12 +229,28 @@ pub fn ashbound(s: &Walk) -> Option<(Pose, Performance)> {
     };
     let one = |sample| fade(sample, sample, 0.);
     let spent = ("stagger", 21., 0.);
+    // The stagger clip steps back on one heel and rocks the chest away.
+    let rise = (SHIELD - q.shield) as f32;
+    let press = ease(2., 10., rise)
+        * ease(24., 10., rise)
+        * ease(3.02, 2.86, (q.hart - s.position).length());
+    let rocked = ("stagger", (rise + 1.).min(25.), 1.);
     let action = match q.beat {
         Beat::Rise => {
             p.y -= 2.85 * (1. - ease(0., 60., f));
             one(idle)
         }
         Beat::Paw => fade(idle, ("ash-rush", 0., 0.), ease(5., 72., f)),
+        Beat::Rush | Beat::Sweep if q.parry > 0 => {
+            // Hold at contact, then fold the arm back away from the Veil.
+            let t = (PARRY - q.parry) as f32;
+            let blocked = if q.beat == Beat::Sweep {
+                ("ash-low", 23. - 5. * ease(1., 9., t), 0.)
+            } else {
+                ("ash-rush", (f * 0.246 * 60. / (scale * 4.38)) % 60., 0.)
+            };
+            fade(blocked, spent, ease(2., REBOUND as f32, t))
+        }
         Beat::Rush => {
             let speed = 0.246 * 60. / (scale * 4.38);
             fade(
@@ -243,12 +259,18 @@ pub fn ashbound(s: &Walk) -> Option<(Pose, Performance)> {
                 1. - ease(0., 2.15, q.run),
             )
         }
+        Beat::Coil if press > 0. && f >= 25. => fade(
+            ("ash-low", 18. * ease(0., 65., f), 0.),
+            rocked,
+            press * ease(25., 31., f) * ease(65., 53., f),
+        ),
         Beat::Coil => fade(
             idle,
             ("ash-low", 18. * ease(0., 65., f), 0.),
             ease(0., 25., f),
         ),
         Beat::Sweep => fade(("ash-low", 18. + f, 1.), spent, ease(13., 25., f)),
+        Beat::Tired if press > 0. && q.parry == 0 => fade(spent, rocked, press),
         Beat::Tired => one((
             "stagger",
             21. + 1.8 * exact_game_core::math::sin(f * 0.069),
