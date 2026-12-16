@@ -18,7 +18,7 @@ pub fn register(renderer: &mut Renderer, solids: Solids) -> exact_game_3d::Anima
     const RECORDS: &[(u64, &[u8])] = include!(concat!(env!("OUT_DIR"), "/records.rs"));
     let assets = ModelAssets::new(Shelf::default(), CATALOGUE).expect("baked Rainharp catalogue");
     let (solids, animation) = solids
-        .animated_models(assets, 2, ROWS)
+        .animated_models(assets, 32, ROWS)
         .expect("skin palette");
     renderer.add(solids);
     let mut arrival = animation
@@ -97,6 +97,16 @@ fn unarmed(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     (name, name, 1., s.quest.frame as f32)
 }
 pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
+    if s.riding() {
+        let (moving, fast) = s.horse_gait();
+        if s.rowan.seat < crate::ride::SWING {
+            return ("rest", "seat-rest", s.seated(), 0.);
+        }
+        if moving < 1. {
+            return ("seat-rest", "seat-trot", moving, s.stride * 60.);
+        }
+        return ("seat-trot", "seat-fast", fast, s.stride * 60.);
+    }
     let q = s.quest;
     if (1..EQUIPPED).contains(&q.equip) && q.action == Action::Free {
         let tick = q.equip as f32;
@@ -137,6 +147,9 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
 }
 
 pub fn placement(s: &Walk) -> Pose {
+    if s.riding() {
+        return s.rider_pose();
+    }
     Pose {
         translation: s.position,
         rotation: Quat::from_axis_angle(Vec3::Y, PI - s.heading),
@@ -161,10 +174,17 @@ pub fn footfall(s: &Walk) -> Vec3 {
 
 pub fn show(out: &mut GlobalOut, s: &Walk) {
     thread_local! { static LIB: Library=library(); }
-    let speed = s.velocity.length() / stride(s.gait);
+    let speed = s.velocity.length()
+        / if s.riding() {
+            s.horse_stride()
+        } else {
+            stride(s.gait)
+        };
     let (a, b, weight, tick) = motion(s);
     let clip = |name| {
-        if matches!(name, "rest" | "dawn-rest") {
+        if name == "seat-rest" {
+            cycle(name, (s.ticks % 240) as f32 * 0.25, 0.25)
+        } else if matches!(name, "rest" | "dawn-rest") {
             cycle(name, (s.ticks % 240) as f32, 1.)
         } else if name.starts_with("legs-") {
             cycle(name, s.stride * 60., speed)
@@ -192,6 +212,36 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
         .look(Place(placement(s)))
         .look(ModelLook::of(Model::named("traveller.glb")))
         .look(Animate(animation));
+    if (s.rowan.at - s.position).length() < 68. {
+        let (moving, fast) = s.horse_gait();
+        let rest = cycle("courser-rest", (s.ticks % 720) as f32, 1.);
+        let trot = cycle("courser-trot", s.stride * 60., speed);
+        let gallop = cycle("courser-gallop", s.stride * 60., speed);
+        let anim = LIB.with(|lib| {
+            if moving < 1. {
+                blend_runs(lib, rest, trot, moving)
+            } else {
+                blend_runs(lib, trot, gallop, fast)
+            }
+        });
+        out.instance("Rowan")
+            .look(Place(s.horse_pose()))
+            .look(ModelLook::of(Model::named("rowan.glb")))
+            .look(Animate(anim));
+    }
+    crate::market::residents(s, |id, kind, pose, step, speed, w| {
+        let idle = cycle(
+            &format!("{kind}-rest"),
+            ((s.ticks.wrapping_add(id as u32 * 37)) % 240) as f32,
+            1.,
+        );
+        let gait = cycle(&format!("{kind}-hero-gait"), step * 60., speed);
+        let anim = LIB.with(|lib| blend_runs(lib, idle, gait, w));
+        out.instance(&format!("Citizen {id}"))
+            .look(Place(pose))
+            .look(ModelLook::of(Model::named(&format!("folk{kind}.glb"))))
+            .look(Animate(anim));
+    });
     if let Some((pose, action)) = ashbound(s) {
         let run = |(name, frame, speed)| cycle(name, frame, speed);
         let animation =
@@ -544,7 +594,13 @@ mod tests {
             r.advance(s, &mut [v], 1, &Settings::default())
         };
         advance(&mut renderer, &mut sim, &mut view);
-        let owner = sim.looks().instances::<Animate>().next().unwrap().0.clone();
+        let owner = sim
+            .looks()
+            .instances::<ModelLook>()
+            .find(|(_, look)| look.model == Model::named("traveller.glb"))
+            .unwrap()
+            .0
+            .clone();
         let at = |s: &Sim, joint, fraction| {
             animation
                 .node(None, &owner, (s.tick(), fraction), joint)

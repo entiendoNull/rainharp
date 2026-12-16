@@ -42,7 +42,7 @@ fn bridge() -> Sim {
 }
 fn fight() -> Sim {
     let mut s = bridge();
-    hold(&mut s, "right", 136);
+    hold(&mut s, "right", 1936);
     assert_eq!(state(&s).quest.stage, Stage::Fight);
     s
 }
@@ -52,7 +52,7 @@ fn until(s: &mut Sim, beat: Beat) {
         if w.quest.beat == beat {
             return;
         }
-        assert!(w.position.x > 30. && w.quest.hart.x > 31.);
+        assert!(w.position.x > 168. && w.quest.hart.x > 169.);
         s.step(1);
     }
     panic!("never reached {beat:?} from {:?}", state(s));
@@ -68,13 +68,13 @@ fn retreat_and_defeat_both_clear_the_bridge() {
     s.step(1800);
     let w = state(&s);
     assert_eq!(w.quest.stage, Stage::Trail);
-    assert!(w.position.x < 30.);
+    assert!(w.position.x < 168.);
 }
 #[test]
 fn only_two_separate_openings_release_the_hart() {
     let mut s = fight();
     hold(&mut s, "cast", 1);
-    hold(&mut s, "strike", 1);
+    hold(&mut s, "primary", 1);
     until(&mut s, Beat::Tired);
     assert_eq!(state(&s).quest.seams, 2);
     for left in [1, 0] {
@@ -82,8 +82,8 @@ fn only_two_separate_openings_release_the_hart() {
         hold(&mut s, "cast", 1);
         s.step(23);
         assert_eq!(state(&s).quest.beat, Beat::Open);
-        hold(&mut s, "strike", 1);
-        hold(&mut s, "strike", 1);
+        hold(&mut s, "primary", 1);
+        hold(&mut s, "primary", 1);
         s.step(60);
         assert_eq!(state(&s).quest.seams, left);
     }
@@ -108,7 +108,7 @@ fn the_measured_fight_hits_both_seams_without_a_scratch() {
     for tick in 1..=1680 {
         s.step(1);
         let w = state(&s);
-        assert!(w.position.x > 30. && w.quest.hart.x > 31.);
+        assert!(w.position.x > 168. && w.quest.hart.x > 169.);
         if phase.last() != Some(&w.quest.beat) {
             phase.push(w.quest.beat)
         }
@@ -131,7 +131,7 @@ fn aim_can_be_cancelled_and_a_late_hit_does_not_break_the_shell() {
     hold(&mut s, "cast", 1);
     until(&mut s, Beat::Open);
     s.step(254);
-    hold(&mut s, "strike", 1);
+    hold(&mut s, "primary", 1);
     s.step(24);
     assert_eq!(state(&s).quest.seams, 2);
 }
@@ -155,7 +155,7 @@ fn the_sluice_restores_the_channel_and_survives_reload() {
         until(&mut s, Beat::Tired);
         hold(&mut s, "cast", 1);
         until(&mut s, Beat::Open);
-        hold(&mut s, "strike", 1);
+        hold(&mut s, "primary", 1);
         s.step(45);
     }
     s.step(130);
@@ -169,7 +169,7 @@ fn the_sluice_restores_the_channel_and_survives_reload() {
     let mut s = Sim::load::<TheGame>(&s.save()).unwrap();
     assert!(state(&s).quest.water() > 23.);
     camera(&mut s, -std::f32::consts::FRAC_PI_2);
-    hold(&mut s, "forward", 545);
+    hold(&mut s, "forward", 2345);
     assert_eq!(state(&s).quest.stage, Stage::Home);
     assert!(state(&s).quest.playing());
     let mut again = Sim::load::<TheGame>(&s.save()).unwrap();
@@ -182,7 +182,7 @@ fn the_sluice_restores_the_channel_and_survives_reload() {
 fn turning_back_at_the_seal_keeps_the_traveller_in_view() {
     use exact_game_core::math::Vec3;
     let mut walk = Walk {
-        position: Vec3::new(45.19, 0., -0.94),
+        position: Vec3::new(183.19, 0., -0.94),
         arm_length: 1.,
         ..Walk::default()
     };
@@ -213,7 +213,7 @@ fn steady_camera_leaves_control_and_contact_times_alone() {
             until(s, Beat::Tired);
             hold(s, "cast", 1);
             until(s, Beat::Open);
-            hold(s, "strike", 1);
+            hold(s, "primary", 1);
         }
         let mut eye = state(&b).camera().pose.translation;
         for _ in 0..64 {
@@ -289,7 +289,7 @@ fn the_ward_catches_the_sweep_and_the_second_cut_has_a_held_lift() {
     until(&mut s, Beat::Tired);
     hold(&mut s, "cast", 1);
     until(&mut s, Beat::Open);
-    hold(&mut s, "strike", 1);
+    hold(&mut s, "primary", 1);
     until(&mut s, Beat::Coil);
     s.step(46);
     let hp = state(&s).quest.life;
@@ -299,7 +299,7 @@ fn the_ward_catches_the_sweep_and_the_second_cut_has_a_held_lift() {
     assert_eq!(state(&s).quest.life, hp);
     hold(&mut s, "cast", 1);
     until(&mut s, Beat::Open);
-    hold(&mut s, "strike", 1);
+    hold(&mut s, "primary", 1);
     s.step(30);
     assert_eq!(state(&s).quest.seams, 1);
     s.step(16);
@@ -407,7 +407,7 @@ fn the_veil_checks_the_sweep_before_the_arm_crosses_its_surface() {
     until(&mut s, Beat::Tired);
     hold(&mut s, "cast", 1);
     until(&mut s, Beat::Open);
-    hold(&mut s, "strike", 1);
+    hold(&mut s, "primary", 1);
     until(&mut s, Beat::Coil);
     s.step(31);
     hold(&mut s, "shield", 1);
@@ -470,4 +470,97 @@ fn the_storm_and_both_impacts_sound_on_contact_only() {
         w.resolve(&mut cues);
         assert!(cues.is_empty());
     }
+}
+
+#[test]
+fn the_mouse_pitch_is_reversed_and_the_arrow_keys_are_unchanged() {
+    let mut s = begin();
+    s.input(InputEvent {
+        at: Tick(0),
+        player: Player(0),
+        kind: InputKind::Axis("look".into(), [0., 0.12]),
+    })
+    .unwrap();
+    s.step(1);
+    assert!(state(&s).pitch > 0.11);
+    hold(&mut s, "up", 2);
+    assert!(state(&s).pitch > 0.15);
+}
+#[test]
+fn one_button_casts_then_strikes() {
+    let mut s = fight();
+    until(&mut s, Beat::Tired);
+    hold(&mut s, "primary", 1);
+    s.step(23);
+    assert_eq!(state(&s).quest.beat, Beat::Open);
+    hold(&mut s, "primary", 1);
+    s.step(60);
+    assert_eq!(state(&s).quest.seams, 1);
+}
+#[test]
+fn the_market_is_peaceful_and_has_room_to_explore_both_sides() {
+    let mut s = bridge();
+    hold(&mut s, "right", 222);
+    let at = state(&s);
+    assert_eq!(at.quest.stage, Stage::Trail);
+    assert!(at.position.x > 37.);
+    hold(&mut s, "forward", 111);
+    assert!(state(&s).position.z < -9.);
+    hold(&mut s, "back", 254);
+    assert!(state(&s).position.z > 7.);
+}
+#[test]
+fn rowan_is_available_before_the_lesson_and_e_returns_to_foot() {
+    let mut s = begin();
+    hold(&mut s, "right", 522);
+    s.step(40);
+    hold(&mut s, "use", 1);
+    s.step(60);
+    assert!(state(&s).rowan.mounted);
+    hold(&mut s, "right", 120);
+    assert!(state(&s).position.x > 49.);
+    hold(&mut s, "use", 1);
+    s.step(60);
+    hold(&mut s, "right", 60);
+    assert!((4.1..5.1).contains(&state(&s).gait));
+}
+
+#[test]
+fn a_long_ride_stops_before_the_fight_and_can_be_replayed_from_mid_stride() {
+    let mut s = bridge();
+    hold(&mut s, "right", 222);
+    s.step(25);
+    hold(&mut s, "use", 1);
+    s.step(55);
+    assert!(state(&s).rowan.mounted);
+    hold(&mut s, "right", 535);
+    let at = state(&s);
+    assert!(
+        at.position.x > 85. && at.position.x < 96. && at.rowan.mounted,
+        "{at:?}"
+    );
+    assert_eq!(at.quest.stage, Stage::Trail);
+    let mut loaded = Sim::load::<TheGame>(&s.save()).unwrap();
+    for sim in [&mut s, &mut loaded] {
+        hold(sim, "right", 1010);
+        let last = state(sim);
+        assert!(last.quest.fighting());
+        assert!(!last.riding());
+        assert!(last.rowan.at.x > 160. && last.rowan.at.x < rainharp::quest::RETREAT);
+    }
+    assert_eq!(loaded.hash(), s.hash());
+}
+#[test]
+fn remount_at_the_woodland_edge_and_turn_for_home() {
+    let mut s = begin();
+    hold(&mut s, "right", 522);
+    hold(&mut s, "use", 1);
+    hold(&mut s, "right", 1350);
+    s.step(70);
+    assert!(!state(&s).riding());
+    hold(&mut s, "use", 1);
+    s.step(65);
+    assert!(state(&s).rowan.mounted);
+    hold(&mut s, "left", 222);
+    assert!(state(&s).rowan.mounted && state(&s).position.x < 151.);
 }

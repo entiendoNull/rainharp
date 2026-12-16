@@ -326,20 +326,26 @@ pub fn register(r: &mut Renderer) -> AnimationState {
 fn sun() -> Vec3 {
     Vec3::new(-0.68, -0.82, 0.56).normalize_or_zero()
 }
-pub fn place(out: &mut GlobalOut) {
+pub fn place(out: &mut GlobalOut, s: &Walk) {
+    let wood = ward::ease((s.position.x - 55.) / 45.);
+    let ash = ward::ease((s.position.x - 125.) / 43.);
     let mut l = Lighting::day();
-    l.sun = Sun::new(sun(), 121000.)
+    l.sun = Sun::new(sun(), 121000. - 23000. * wood - 35000. * ash)
         .colour([1., 0.804, 0.554])
         .shadows(true);
     l.fill = Fill::new(Vec3::new(0.46, -0.73, -0.58), 8900.).colour([0.49, 0.77, 1.]);
     l.environment.zenith = [550., 4100., 9700.];
-    l.environment.horizon = [13300., 17600., 19600.];
     l.environment.ground = [2450., 2300., 1650.];
-    l.environment.ambient = 0.43;
+    l.environment.ambient = 0.43 - 0.084 * ash;
+    l.environment.horizon = [
+        13300. - 4900. * ash,
+        17600. - 11600. * ash,
+        19600. - 14000. * ash,
+    ];
     l.environment.fog = Fog {
         base: 3.,
         falloff: 0.012,
-        density: 0.0017,
+        density: 0.0017 + 0.0014 * wood + 0.0007 * ash,
     };
     l.atmosphere.wind = [0.6, 0.56, 0.052, 2.4];
     l.present_with_atmosphere(out);
@@ -366,6 +372,20 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             }))
             .look(Lamp::new(colour, power, 5.1));
     };
+    if s.position.x > 139. {
+        for (i, (x, z)) in [(183.7, -6.8), (183.7, 4.8), (171.8, -8.6), (171.8, 6.6)]
+            .into_iter()
+            .enumerate()
+        {
+            let flicker = 0.81 + 0.12 * sin(t * 16. + i as f32) + 0.07 * cos(t * 31.);
+            lamp(
+                &format!("Watchfire {i}"),
+                Vec3::new(x, 1.73, z),
+                [1., 0.19, 0.026],
+                188000. * flicker,
+            );
+        }
+    }
     let aqua = [0.11, 0.85, 1.];
     if let Some((a, b, v)) = ward::stream(s) {
         let gathering = q.fighting() && q.action == Action::Draw && q.frame < 18;
@@ -455,10 +475,24 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
         }
         if matches!(name, "Seed" | "Kiln sparks") {
             let ember = name == "Kiln sparks";
+            let hollow = s.position.x > 139.;
             for j in 0..if ember { 24 } else { 56 } {
                 let k = j as f32;
                 let age = (t * (if ember { 0.52 } else { 0.107 }) + k * 0.3721) % 1.;
-                let pos = if ember {
+                let pos = if hollow {
+                    let a = k * 2.399 + 0.11 * t;
+                    let radius = if ember {
+                        8. + sin(13. * k + t * 1.57)
+                    } else {
+                        6.5 + 5. * sin(4.61 * k)
+                    };
+                    COURT
+                        + Vec3::new(
+                            radius * cos(a) + age * 1.57,
+                            if ember { age * 3.4 } else { 6.8 * (1. - age) },
+                            radius * sin(a),
+                        )
+                } else if ember {
                     Vec3::new(
                         -2.55 + 0.38 * cos(k * 4.25 + t * 2.) + 0.39 * age,
                         1.2 + 1.93 * age,

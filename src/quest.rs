@@ -8,10 +8,10 @@ use exact_game_core::{
 
 pub const KEEPER: Vec3 = Vec3::new(-1.39, 0., -2.85);
 pub const HARP: Vec3 = Vec3::new(4.37, 0., -3.38);
-pub const COURT: Vec3 = Vec3::new(39., 0., -1.);
-pub const SEAL: Vec3 = Vec3::new(47., 0., -1.);
-pub const ENTRY: f32 = 32.4;
-pub const RETREAT: f32 = 30.95;
+pub const COURT: Vec3 = Vec3::new(177., 0., -1.);
+pub const SEAL: Vec3 = Vec3::new(COURT.x + 8., 0., -1.);
+pub const ENTRY: f32 = COURT.x - 6.6;
+pub const RETREAT: f32 = COURT.x - 8.05;
 pub const REACH: f32 = 4.2;
 pub const WINDUP: u32 = 84;
 pub const SWEEP: u32 = 65;
@@ -105,7 +105,7 @@ impl Quest {
         self.stage == Stage::Freed && self.age < 140
     }
     pub fn water(&self) -> f32 {
-        47. - self.flow as f32 * 0.175
+        SEAL.x - self.flow as f32 * 0.175
     }
     pub fn playing(&self) -> bool {
         self.stage == Stage::Home || self.stage == Stage::Return && self.water() <= 2.92
@@ -283,6 +283,7 @@ impl Walk {
     pub fn intents(&mut self, input: &Input, wish: Vec3, demo: &str, cues: &mut Cues) {
         let p = input.player(Player(0));
         let pos = self.position;
+        let riding = self.riding();
         let range = self.cast_range();
         let target = self.objective();
         let q = &mut self.quest;
@@ -332,7 +333,7 @@ impl Walk {
             }
         }
         if matches!(q.stage, Stage::Return | Stage::Home) {
-            q.flow = (q.flow + 1).min(300);
+            q.flow = (q.flow + 1).min(1100);
             if q.stage == Stage::Return && q.playing() && (pos - HARP).length() < 4.25 {
                 q.enter(Stage::Home);
                 cues.push("resolve");
@@ -364,10 +365,17 @@ impl Walk {
                 Action::Free
             });
         }
+        if riding {
+            q.aimed = false;
+            q.zoom = (q.zoom - 0.09).max(0.);
+            return;
+        }
         q.aimed = p.held("aim") && matches!(q.stage, Stage::Lesson | Stage::Fight);
         q.zoom += ((q.aimed as u8 as f32) - q.zoom).clamp(-0.09, 0.07);
         let pressed = |key| p.pressed(key) || demo == key;
-        let cast = pressed("cast") || (q.aimed && pressed("strike"));
+        let primary = pressed("primary");
+        let lift = q.stage == Stage::Lesson || q.fighting() && q.beat == Beat::Tired;
+        let cast = pressed("cast") || primary && (lift || q.aimed);
         if pressed("shield") && q.fighting() && q.recharge == 0 {
             q.shield = SHIELD;
             q.recharge = 123;
@@ -396,7 +404,7 @@ impl Walk {
                 pos + forward(self.yaw) * 2.1
             };
             cues.push(if q.fighting() { "gather" } else { "lift" });
-        } else if !q.aimed && pressed("strike") && q.fighting() && q.equip == EQUIPPED {
+        } else if !q.aimed && primary && !lift && q.fighting() && q.equip == EQUIPPED {
             if q.action == Action::Free || (q.action == Action::Draw && q.frame >= 22) {
                 q.act(q.strike());
             } else if q.cutting() || q.action == Action::Draw {
@@ -429,7 +437,7 @@ impl Walk {
         if q.stage == Stage::Trail && pos.x >= ENTRY {
             q.enter(Stage::Fight);
             q.start(Beat::Rise);
-            q.hart = Vec3::new(44.3, 0., -1.);
+            q.hart = Vec3::new(COURT.x + 5.3, 0., -1.);
             q.facing = angle(pos - q.hart);
             q.life = 3;
             q.seams = 2;
@@ -572,7 +580,7 @@ impl Walk {
                 q.safe();
                 q.retry = 210;
                 q.equip = 0;
-                self.position = Vec3::new(27., 0., -1.);
+                self.position = Vec3::new(RETREAT - 3.95, 0., -1.);
                 self.velocity = Vec3::ZERO;
                 self.gait = 0.;
                 self.yaw = std::f32::consts::FRAC_PI_2;
@@ -617,7 +625,51 @@ pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
         0.,
         next.z.clamp(-2.94, 0.94),
     ));
-    best
+    // The court opens into two covered walks. Narrow the road through the gate.
+    try_point(Vec3::new(
+        next.x.clamp(30., 54.),
+        0.,
+        next.z.clamp(-11.4, 9.4),
+    ));
+    try_point(Vec3::new(
+        next.x.clamp(52., 60.),
+        0.,
+        next.z.clamp(-2.94, 0.94),
+    ));
+    let x = next.x.clamp(58., ENTRY + 1.);
+    let mid = road(x);
+    try_point(Vec3::new(x, 0., next.z.clamp(mid - 4.65, mid + 4.65)));
+    let mut next = best;
+    for (x, z, r) in [
+        (-2.55, -3.35, 1.02),
+        (34., -7.37, 1.53),
+        (48., -7.37, 1.53),
+        (34., 5.37, 1.53),
+        (48., 5.37, 1.53),
+        (37.82, 3.52, 0.49),
+        (42.18, 3.52, 0.49),
+        (37.82, 5.48, 1.),
+        (42.18, 5.48, 1.),
+        (-1.39, -2.85, 0.61),
+        (SEAL.x, -1., 1.04),
+        (4.37, -3.38, 1.08),
+        (-7.2, -1., 3.2),
+        (8., 5., 2.8),
+        (-4., -1., 1.02),
+        (-4.3, -4., 1.1),
+        (3.75, -4., 1.05),
+        (4., 2., 1.12),
+        (-2.9, 4., 1.16),
+    ] {
+        let base = Vec3::new(x, 0., z);
+        if (next - base).length() < r {
+            next = base + (next - base).normalize_or_zero() * r;
+        }
+    }
+    next
+}
+pub fn road(x: f32) -> f32 {
+    -1. + 2.45 * sin((x - 58.) * (std::f32::consts::TAU / 56.))
 }
 
 #[cfg(test)]

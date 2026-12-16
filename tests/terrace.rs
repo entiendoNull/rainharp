@@ -143,3 +143,21 @@ fn inspecting_the_face_keeps_the_same_world_position_and_returns_to_play() {
     sim.step(45);
     assert_eq!(eye(&sim), before);
 }
+#[test]
+fn the_keeper_has_the_opening_terrace_to_herself() {
+    let mut s = rainharp::Walk::default();
+    for tick in (0..2400).step_by(35) {
+        s.ticks = tick;
+        s.position.x = 35.;
+        let mut count = 0;
+        rainharp::market::residents(&s, |_, _, pose, _, _, _| {
+            assert!(
+                pose.translation.x > 23.,
+                "resident at {:?}",
+                pose.translation
+            );
+            count += 1;
+        });
+        assert!(count >= 20);
+    }
+}

@@ -114,11 +114,39 @@ fn main() -> Result<(), String> {
         };
         rainharp::ward::parts(&s, &mut joint);
         rainharp::ward::water(&s, &mut joint);
+        joint("@messenger", 0, traveller::placement(&s));
+        let mut people = Vec::new();
+        rainharp::market::residents(&s, |id, kind, pose, step, _, weight| {
+            joint("@resident", id, pose);
+            if frame % 4 == 1 {
+                people.push((id, kind, step, weight));
+            }
+        });
         if let Some((pose, action)) = traveller::ashbound(&s) {
             joint("@ashbound", 0, pose);
             let (a, t, _) = action.first;
             let (b, u, _) = action.second;
             writeln!(joints, "{frame} clips 0 {a} {t} {b} {u} {}", action.weight).unwrap();
+        }
+        for (id, kind, step, weight) in people {
+            let idle = s.ticks.wrapping_add(id as u32 * 37) % 240;
+            writeln!(
+                joints,
+                "{frame} resident {id} {kind} {idle} {} {weight}",
+                step * 60.
+            )
+            .unwrap();
+        }
+        if (s.rowan.at - s.position).length() < 68. {
+            let (moving, fast) = s.horse_gait();
+            let phase = s.stride * 60.;
+            let idle = (s.ticks % 720) as f32 * 0.5;
+            let (a, t, b, w) = if moving < 1. {
+                ("courser-rest", idle, "courser-trot", moving)
+            } else {
+                ("courser-trot", phase, "courser-gallop", fast)
+            };
+            writeln!(joints, "{frame} rowan 0 {a} {t} {b} {phase} {w}").unwrap();
         }
         let pose = s.camera().pose;
         let v = pose.translation;
@@ -140,10 +168,16 @@ fn main() -> Result<(), String> {
             pos.y,
             s.heading,
             s.ticks % 240,
-            phase,
+            if a == "seat-rest" {
+                (s.ticks % 240) as f32 * 0.25
+            } else {
+                phase
+            },
             s.portrait,
             s.field_of_view(),
-            if b.starts_with("legs-") {
+            if b == "seat-rest" {
+                (s.ticks % 240) as f32 * 0.25
+            } else if b.starts_with("legs-") {
                 s.stride * 60.
             } else {
                 phase

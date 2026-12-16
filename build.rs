@@ -3,7 +3,9 @@ use exact_game_asset_bake::{bake, Inputs, Memo, Named, Seeds};
 use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
-    for name in ["terrace", "grove", "palace", "mesh", "reach", "hart"] {
+    for name in [
+        "terrace", "grove", "palace", "mesh", "reach", "district", "hart",
+    ] {
         println!("cargo:rerun-if-changed=art/{name}.py");
     }
     let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("terrace.mesh");
@@ -19,7 +21,15 @@ fn main() {
     let output = path.parent().unwrap();
     let mut files = vec![];
     let mut named = vec![];
-    for name in ["traveller.glb", "ashbound.glb"] {
+    for name in [
+        "traveller.glb",
+        "ashbound.glb",
+        "rowan.glb",
+        "folk0.glb",
+        "folk1.glb",
+        "folk2.glb",
+        "folk3.glb",
+    ] {
         let path = format!("assets/{name}");
         println!("cargo:rerun-if-changed={path}");
         files.push((

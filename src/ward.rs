@@ -44,6 +44,7 @@ fn socket(s: &Walk, bytes: &[u8], frame: u32) -> Vec3 {
 pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     let q = s.quest;
     let t = s.ticks as f32 / 60.;
+    s.tack(&mut add);
     add("@keeper", 0, keeper(s));
     let mut lock = at(
         SEAL + Vec3::Y * (2.71 + 0.065 * sin(t * 1.61)),
@@ -330,7 +331,7 @@ pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     if q.flow > 0 {
         for i in 0..63 {
             let k = i as f32;
-            let mut x = 47. - (t * 3.1 + k * 0.793) % 42.58;
+            let mut x = crate::quest::SEAL.x - (t * 3.1 + k * 3.21) % (crate::quest::SEAL.x - 4.42);
             if i < 17 && q.water() > 4.37 {
                 x = q.water() + 0.93 * sin(k)
             }

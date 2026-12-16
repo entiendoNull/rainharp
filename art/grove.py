@@ -190,7 +190,7 @@ def ridge():
                 ring.append(
                     radial(
                         (0, 0, 0),
-                        58 + layer * 34 + j * 2 + rand(-3, 3),
+                        58 + layer * 34 + j * 2 + rand(-3, 3) + 175 * max(0, cos(a)) ** 16,
                         a,
                         -9 + (h + 9) * j / 9 + rand(-1.6, 1.6),
                     )

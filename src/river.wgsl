@@ -200,7 +200,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             let detail=rh_variation(q*3.1);
             let scale=rh_variation(world.xz*.85+world.y*.31);
             c*=.62+.49*detail+.21*scale+.12*rh_noise(q*42.);
-            if(abs(world.y)>.15 && world.y>-.98 && world.y<9. && dist>12. && world.z> -28.){
+            if(abs(world.y)>.15 && world.y>-.98 && world.y<9. && dist>12. && world.z> -28. && world.x<28.){
                 let uv=vec2f(world.x+world.z*.8,world.y*.31);
                 let cliff=rh_variation(uv*1.57+detail*.89);
                 let rockmask=smoothstep(.0,.06,c.b-c.r);
@@ -214,7 +214,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                 let cracks=1.-smoothstep(.0,.032,abs(seams-.47));
                 let dark=rh_noise(uv*63.);
                 c*=.93+dark*.23-.21*cracks;
-                let wet=smoothstep(.35,.68,rh_variation(uv*.81)+.4*seams-.11);
+                let wet=smoothstep(.35,.68,rh_variation(uv*.81)+.4*seams-.11)*(1.-smoothstep(54.,60.,world.x));
                 let r=reflect(ray,vec3f(0.,1.,0.));
                 c=mix(c,c*.61+vec3f(.22,.31,.38)*pow(1.-abs(ray.y),2.2),wet);
                 c+=vec3f(.12,.083,.045)*wet*pow(dark,5.);
@@ -235,6 +235,11 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             }
         }
         let fog=1.-exp(-.007*max(0.,dist-13.));
+        if(world.x>58. && abs(world.y)<.075 && abs(world.z+1.)>.45){
+            let grit=rh_variation(world.xz*1.64);
+            let soot=rh_noise(world.xz*8.46+4.4*grit);
+            c*=.47+.71*grit+.29*soot;
+        }
         c=mix(c,vec3f(.49,.69,.79),fog*.61);
     }
     if(ray.z< -.12 && p[0].w>0.){
@@ -250,6 +255,14 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         c=mix(c,vec3f(.63,.91,.98),fade*(.34+rh_variation(veil.xy*.6-vec2f(t*.22,t*.09))));
     }
     if (p[0].z>0.){
+    if(eye.x>139.) {
+        for(var i=0;i<4;i++){
+            let west=i>=2;
+            let flame_origin=vec3f(select(183.7,171.8,west),1.24,-1.+select(5.8,7.6,west)*select(-1.,1.,i%2==1));
+            let fire=rh_torch(eye,ray,dist,vec4f(flame_origin,1.37),t+f32(i)*3.76);
+            c=c*(1.-fire.a)+fire.rgb;
+        }
+    }
     let rim=vec3f(-2.55,1.02,-3.35);
     let heat=rh_torch(eye,ray,dist,vec4f(rim,1.58),t);
     c=c*(1.-heat.a)+heat.rgb;
@@ -280,7 +293,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     // Follow the pulse along the inlaid bed. Caustics slide faster at the
     // middle of the run and break up at the bronze lips.
     let tide=p[6];
-    if(tide.y>0. && abs(world.y)<.085 && world.x>3.9 && world.x<47.1 && world.z> -3.4){
+    if(tide.y>0. && abs(world.y)<.085 && world.x>3.9 && world.x<185.1 && world.z> -3.4){
         var bank=world.z+1.;
         var path_length=world.x;
         if(world.x<5.52){

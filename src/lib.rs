@@ -3,14 +3,16 @@ use exact_game_core::math::{atan2, cos, sin, Pose, Quat, Vec3};
 use exact_game_core::*;
 use exact_game_web::{Capabilities, Renderer, WebGame};
 mod hud;
+pub mod market;
 pub mod quest;
+pub mod ride;
 mod scene;
 use quest::{Action, Quest};
 pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_1330,
+    logic: 0x62da_7702_891b_1331,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -19,6 +21,7 @@ pub struct Args {
     pub paused: bool,
     pub walk_test: bool,
     pub fight_test: bool,
+    pub market_test: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub struct Walk {
@@ -35,6 +38,7 @@ pub struct Walk {
     pub arm_length: f32,
     pub portrait: f32,
     pub quest: Quest,
+    pub rowan: ride::Rowan,
 }
 pub struct TheGame;
 components! {resources:[Walk]}
@@ -52,7 +56,7 @@ impl Walk {
         let held = |name| p.held(name) as u8 as f32;
         let [x, y] = p.axis("look");
         self.yaw += x + 0.035 * (held("east") - held("west"));
-        self.pitch = (self.pitch - y + 0.022 * (held("up") - held("down"))).clamp(-0.88, 0.68);
+        self.pitch = (self.pitch + y + 0.022 * (held("up") - held("down"))).clamp(-0.88, 0.68);
         let q = &mut self.quest;
         if x.abs() + y.abs() > 0.0001
             || ["east", "west", "up", "down"].iter().any(|key| p.held(key))
@@ -81,6 +85,23 @@ impl Walk {
         } else {
             4.6
         };
+        if args.market_test {
+            // Jog the length of the busiest street, turning to face the return route.
+            let half = self.ticks % 900;
+            let tick = half % 450;
+            if self.ticks == 1 {
+                self.position = Vec3::new(29., 0., -1.6);
+                self.heading = std::f32::consts::FRAC_PI_2;
+            }
+            self.yaw = std::f32::consts::PI
+                * (0.5 + (half / 450) as f32 + ward::ease((tick as f32 - 303.) / 138.));
+            self.pitch = -0.08;
+            wish = if (10..300).contains(&tick) {
+                forward(self.yaw)
+            } else {
+                Vec3::ZERO
+            };
+        }
         if args.walk_test {
             // Repeat the same walk and return with the live simulation and camera.
             let half = self.ticks % 900;
@@ -101,7 +122,7 @@ impl Walk {
             // Repeat in place so a full minute covers release and both attacks.
             let beat = self.ticks % 840;
             if beat == 1 {
-                self.position = Vec3::new(34.2, 0., -1.8);
+                self.position = Vec3::new(quest::ENTRY + 1.8, 0., -1.8);
                 self.yaw = std::f32::consts::FRAC_PI_2;
                 self.heading = self.yaw;
                 self.quest = Quest {
@@ -113,11 +134,16 @@ impl Walk {
                 193 => "dodge",
                 493 => "shield",
                 273 | 582 => "cast",
-                356 | 662 => "strike",
+                356 | 662 => "primary",
                 _ => "",
             };
         }
+        let riding = self.ride(p.pressed("use"), wish, p.held("sprint"), p.held("walk"));
         self.intents(input, wish, demo, cues);
+        if riding {
+            self.arm_length = self.camera_arm().4.min(self.arm_length + 0.036);
+            return;
+        }
         let q = self.quest;
         if q.aimed
             || (q.action == Action::Draw || q.cutting() || q.shield > 0)
@@ -145,24 +171,6 @@ impl Walk {
             }
         }
         next = quest::walkable(prev, next);
-        for (x, z, r) in [
-            (-2.55, -3.35, 1.02),
-            (-1.39, -2.85, 0.61),
-            (47., -1., 1.04),
-            (4.37, -3.38, 1.08),
-            (-7.2, -1., 3.2),
-            (8., 5., 2.8),
-            (-4., -1., 1.02),
-            (-4.3, -4., 1.1),
-            (3.75, -4., 1.05),
-            (4., 2., 1.12),
-            (-2.9, 4., 1.16),
-        ] {
-            let base = Vec3::new(x, 0., z);
-            if (next - base).length() < r {
-                next = base + (next - base).normalize_or_zero() * r;
-            }
-        }
         next = self.quest.separate(prev, next);
         self.velocity = (next - prev) * 60.;
         self.position = next;
@@ -223,13 +231,14 @@ impl Walk {
             ward::ease(1. - ward::contact(self) / 14.)
         };
         let angle = self.yaw - a * 1.41;
-        let pitch = (self.pitch - 0.05236) * (1. - a) + 0.111 * a;
+        let pitch = (self.pitch - 0.05236 - self.seated() * 0.093) * (1. - a) + 0.111 * a;
         let line = forward(angle) * cos(pitch) + Vec3::Y * sin(pitch);
         let side = right(angle);
-        let pivot = self.position + Vec3::Y * (1.95 - 0.574 * close - 0.08 * a);
+        let seat = self.seated();
+        let pivot = self.position + Vec3::Y * (1.95 + 0.35 * seat - 0.574 * close - 0.08 * a);
         let shoulder = 0.80 + 0.17 * close - 0.95 * a;
         let arm = side * shoulder + relative * (0.49 * a)
-            - line * (4.5 - 0.94 * close + 0.32 * dodge + 0.37 * recoil + 0.28 * a);
+            - line * (4.5 + 2.7 * seat - 0.94 * close + 0.32 * dodge + 0.37 * recoil + 0.28 * a);
         let mut len = 1f32;
         let h = Vec3::new(arm.x, 0., arm.z);
         let distance = h.length();
@@ -237,12 +246,19 @@ impl Walk {
             (-7.2, -1., 3.3, 18.),
             (8., 5., 2.8, 18.),
             (-2.55, -3.35, 0.96, 1.5),
+            (34., -7.37, 0.41, 4.),
+            (48., -7.37, 0.41, 4.),
+            (34., 5.37, 0.41, 4.),
+            (48., 5.37, 0.41, 4.),
+            (40., 5.16, 2.42, 4.3),
             (4.37, -3.38, 1.05, 3.9),
-            (47., -1., 1., 5.),
-            (47.25, 0.58, 0.6, 4.3),
-            (47.25, -2.58, 0.6, 4.3),
+            (quest::SEAL.x, -1., 1., 5.),
+            (quest::SEAL.x + 0.25, 0.58, 0.6, 4.3),
+            (quest::SEAL.x + 0.25, -2.58, 0.6, 4.3),
             (8., -3.54, 0.42, 5.),
             (8., 1.54, 0.42, 5.),
+            (56., -3.54, 0.42, 5.),
+            (56., 1.54, 0.42, 5.),
             (28., -3.54, 0.42, 5.),
             (28., 1.54, 0.42, 5.),
             (18., -7.9, 2.1, 14.),
@@ -298,7 +314,7 @@ impl Walk {
             eye += side * ((0.39 - arm.dot(side) * len).max(0.) * squeeze);
         }
         let close = self.portrait * self.portrait * (3. - 2. * self.portrait);
-        let focus = self.position + Vec3::Y * 1.665;
+        let focus = self.position + Vec3::Y * (1.665 + 0.8 * self.seated());
         let portrait = focus - line * (4.5 * len).min(0.92);
         eye += (portrait - eye) * close;
         Camera::new(
@@ -351,7 +367,23 @@ impl Game for TheGame {
             let before = s.stride;
             s.advance(input, args, &mut cues);
             ticks = s.ticks;
-            if (before < 0.5 && s.stride >= 0.5) || before > s.stride {
+            if s.rowan.mounted {
+                let crossed = |phase| {
+                    if before > s.stride {
+                        phase > before || phase <= s.stride
+                    } else {
+                        phase > before && phase <= s.stride
+                    }
+                };
+                let contacts = if s.gait > 7.5 {
+                    [0., 0.14, 0.39, 0.53]
+                } else {
+                    [0., 0.5, 0., 0.5]
+                };
+                if s.gait > 0.4 && contacts.into_iter().any(crossed) {
+                    step = Some("hoof");
+                }
+            } else if (before < 0.5 && s.stride >= 0.5) || before > s.stride {
                 let boot = traveller::footfall(&s);
                 let radius = (boot - Vec3::new(-2., 0., -1.)).length();
                 let wet = (3.38..3.93).contains(&radius)
@@ -374,11 +406,16 @@ impl Game for TheGame {
             sound::cue(w, name, gain, 1.);
         }
         if let Some(name) = step {
-            sound::cue(w, name, 0.22, 0.9 + (ticks % 7) as f32 * 0.031);
+            sound::cue(
+                w,
+                name,
+                if name == "hoof" { 0.35 } else { 0.22 },
+                0.9 + (ticks % 7) as f32 * 0.031,
+            );
         }
     }
     fn present(read: &Read, p: &mut Present, _: &Settings) {
-        p.global(scene::place);
+        p.global(|out| scene::place(out, &read.resource::<Walk>()));
         p.global(|out| {
             let s = read.resource::<Walk>();
             scene::moving(out, &s);
@@ -413,9 +450,10 @@ pub fn bindings() -> exact_game_native::Bindings {
         ("cast", "KeyF"),
         ("dodge", "KeyQ"),
         ("shield", "KeyR"),
-        ("strike", "MouseLeft"),
-        ("strike", "KeyJ"),
-        ("aim", "MouseRight"),
+        ("primary", "MouseLeft"),
+        ("primary", "KeyJ"),
+        ("shield", "MouseRight"),
+        ("dodge", "Space"),
         ("aim", "KeyK"),
         ("hide", "KeyP"),
         ("steady", "KeyV"),

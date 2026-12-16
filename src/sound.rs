@@ -79,6 +79,7 @@ pub fn bank() -> exact_game_audio::Audio {
         ("spill", 8),
         ("coals", 6),
         ("sole", 1),
+        ("hoof", 1),
         ("splash", 1),
         ("lift", 2),
         ("unsling", 1),
@@ -115,6 +116,14 @@ pub fn bank() -> exact_game_audio::Audio {
                             * (0.86 + 0.12 * (phase * 0.625).sin() + 0.09 * (phase * 1.5).sin())
                     }
                     "coals" => low * 0.72 + v * pop * 0.86 + mid * 0.064,
+                    "hoof" => {
+                        let knock =
+                            (phase * (189. - 420. * t)).sin() * 0.43 + (phase * 371.).sin() * 0.28;
+                        knock * (-53. * t).exp()
+                            + (phase * (91. - 119. * t)).sin() * 0.49 * (-22. * t).exp()
+                            + (mid * 0.49 + low * 1.5) * (-31. * t).exp()
+                            + 0.22 * v * (-136. * (t - 0.016).abs()).exp()
+                    }
                     "sole" => {
                         (phase * (127. - 67. * t)).sin() * 0.49 * (-35. * t).exp()
                             + (low * 2. + mid * 0.28) * (-23. * t).exp()

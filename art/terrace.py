@@ -56,7 +56,7 @@ def high_city():
         if y > 25 and -21 < x < 22:
             continue
         if x > 28 and abs(y) < 28:
-            x += 25
+            y = 34 if y > 1 else -34
         rock((x, y, -8), rand(10, 17), rand(13, 33), 1, slate)
         if i % 2 == 0:
             tree(x, y, 0, rand(1, 3), rand(19, 41), leaf, 0.22)
@@ -66,7 +66,7 @@ def high_city():
         if y > 0 and -14 < x < 20:
             continue
         if x > 22 and abs(y - 1) < 23:
-            x += 33
+            y = 26 if y > 1 else -26
         r = rand(1.3, 3.8)
         h = rand(3, 14)
         rock((x, y, -8), r * 2.7, h + 8, 1, slate)

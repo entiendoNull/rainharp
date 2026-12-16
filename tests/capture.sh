@@ -5,31 +5,31 @@ cd "$(dirname "$0")/.."
 dest=$(mktemp -d "$PWD/target/capture.XXXXXX")
 echo "$dest"
 bin="target/$(git -C engine rev-parse HEAD)/release/rainharp"
-for variant in plain left right middle J K again confirm; do
-    awk '$1<1044' tests/quest.input >"$dest/$variant.input"
+for variant in plain left right middle J R again confirm; do
+    awk '$1<2194' tests/quest.input >"$dest/$variant.input"
     {
-        echo '1044 lock lost'
-        echo '1047 lock granted'
+        echo '2194 lock lost'
+        echo '2197 lock granted'
         case "$variant" in
-            left)   printf '1047 button MouseLeft down\n1048 button MouseLeft up\n';;
-            middle) printf '1047 button MouseMiddle down\n1048 button MouseMiddle up\n';;
-            right|again) printf '1047 button MouseRight down\n1048 button MouseRight up\n';;
-            J) printf '1047 key KeyJ down\n1048 key KeyJ up\n';;
-            K|confirm) printf '1047 key KeyK down\n1048 key KeyK up\n';;
+            left)   printf '2197 button MouseLeft down\n2198 button MouseLeft up\n';;
+            middle) printf '2197 button MouseMiddle down\n2198 button MouseMiddle up\n';;
+            right|again) printf '2197 button MouseRight down\n2198 button MouseRight up\n';;
+            J) printf '2197 key KeyJ down\n2198 key KeyJ up\n';;
+            R|confirm) printf '2197 key KeyR down\n2198 key KeyR up\n';;
         esac
         case "$variant" in
-            again) printf '1052 button MouseLeft down\n1053 button MouseLeft up\n';;
-            confirm) printf '1052 key KeyJ down\n1053 key KeyJ up\n';;
+            again) printf '2202 button MouseLeft down\n2203 button MouseLeft up\n';;
+            confirm) printf '2202 key KeyJ down\n2203 key KeyJ up\n';;
         esac
     } >> "$dest/$variant.input"
-    "$bin" --held --ticks 1074 --input "$dest/$variant.input" --hash >"$dest/$variant.out"
+    "$bin" --held --ticks 2224 --input "$dest/$variant.input" --hash >"$dest/$variant.out"
     echo "$variant $(head -1 "$dest/$variant.out")"
 done
 diff "$dest/plain.out" "$dest/middle.out"
-diff "$dest/right.out" "$dest/K.out"
+diff "$dest/right.out" "$dest/R.out"
 diff "$dest/again.out" "$dest/confirm.out"
 if cmp -s "$dest/left.out" "$dest/J.out"; then
-    echo "Left recapture also attacks. Use the middle button, or press and release the right button."
+    echo "Left recapture also attacks. Middle recaptures without a combat action."
 else
     diff "$dest/left.out" "$dest/plain.out"
 fi

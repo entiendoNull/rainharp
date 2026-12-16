@@ -9,8 +9,8 @@ pub fn drive() -> Scenario {
             Player(0),
             &[
                 "forward", "back", "left", "right", "east", "west", "up", "down", "sprint", "walk",
-                "portrait", "use", "cast", "dodge", "strike", "aim", "steady", "hide", "look",
-                "help", "shield",
+                "portrait", "use", "cast", "dodge", "aim", "steady", "hide", "look", "help",
+                "shield", "primary",
             ],
         ))
         .view(ViewStart::new(0, 960., 540., 1.));
@@ -30,27 +30,27 @@ pub fn drive() -> Scenario {
     .step(Step::hold(Player(0), "right", 280))
     .step(Step::advance(10))
     .expect(Expect::pin(Pin {
-        world: Some(0x4bf2096bc2eb47d5),
+        world: Some(0x4864dc6e41812042),
         emitted: Some(0x32cec19a3df48f21),
         state: None,
     }))
-    .step(Step::hold(Player(0), "right", 136))
+    .step(Step::hold(Player(0), "right", 1936))
     .step(Step::advance(235))
-    .step(Step::hold(Player(0), "cast", 2))
+    .step(Step::hold(Player(0), "primary", 2))
     .step(Step::advance(36))
-    .step(Step::hold(Player(0), "strike", 2))
+    .step(Step::hold(Player(0), "primary", 2))
     .step(Step::advance(60))
     .expect(Expect::pin(Pin {
-        world: Some(0xe28234d029a20513),
-        emitted: Some(0x673369b761b1a063),
+        world: Some(0xc6cce58c039b8053),
+        emitted: Some(0x2822178f93b5fc2e),
         state: None,
     }))
     .step(Step::advance(87))
     .step(Step::hold(Player(0), "shield", 2))
     .step(Step::advance(73))
-    .step(Step::hold(Player(0), "cast", 2))
+    .step(Step::hold(Player(0), "primary", 2))
     .step(Step::advance(36))
-    .step(Step::hold(Player(0), "strike", 2))
+    .step(Step::hold(Player(0), "primary", 2))
     .step(Step::advance(158))
     .expect(Expect::world(Condition::new("freed", |read| {
         let w = read.resource::<Walk>();
@@ -66,8 +66,8 @@ pub fn drive() -> Scenario {
         )
     })))
     .expect(Expect::pin(Pin {
-        world: Some(0x1a26178feda76ddc),
-        emitted: Some(0x21d935bd0d2950c9),
+        world: Some(0xa2c0aa1664a4fbab),
+        emitted: Some(0xb3ad1e6172a3b608),
         state: None,
     }))
     .step(Step::axis(Player(0), "look", [0.507945, 0.]))
@@ -83,13 +83,13 @@ pub fn drive() -> Scenario {
         )
     })))
     .expect(Expect::pin(Pin {
-        world: Some(0x633a375c2610d2ba),
-        emitted: Some(0xdc166e8d7dd0527e),
+        world: Some(0x43f7c00906635c07),
+        emitted: Some(0xed5fe83d1734e571),
         state: None,
     }))
     .step(Step::axis(Player(0), "look", [std::f32::consts::PI, 0.]))
     .step(Step::axis(Player(0), "look", [0., 0.]))
-    .step(Step::hold(Player(0), "forward", 534))
+    .step(Step::hold(Player(0), "forward", 2334))
     .step(Step::advance(120))
     .expect(Expect::world(Condition::new("home", |read| {
         let w = read.resource::<Walk>();
@@ -99,8 +99,30 @@ pub fn drive() -> Scenario {
         )
     })))
     .expect(Expect::pin(Pin {
-        world: Some(0xd8b0d444398c8e0c),
-        emitted: Some(0xd428fbd12bbd7cf0),
+        world: Some(0x9c5ec244c5cb16b4),
+        emitted: Some(0x94a122c2dacc809c),
+        state: None,
+    }))
+    .step(Step::axis(Player(0), "look", [std::f32::consts::PI, 0.]))
+    .step(Step::axis(Player(0), "look", [0., 0.]))
+    .step(Step::hold(Player(0), "forward", 446))
+    .step(Step::hold(Player(0), "right", 35))
+    .step(Step::press(Player(0), "use"))
+    .step(Step::advance(50))
+    .step(Step::hold(Player(0), "forward", 414))
+    .expect(Expect::world(Condition::new(
+        "ride through the east gate",
+        |read| {
+            let w = read.resource::<Walk>();
+            ConditionValue::new(
+                w.rowan.mounted && w.position.x > 74. && w.gait > 5.,
+                format!("{:?} {:?} {}", w.position, w.rowan, w.gait),
+            )
+        },
+    )))
+    .expect(Expect::pin(Pin {
+        world: Some(0x9d9a9fe6b1adbd3e),
+        emitted: Some(0x71bea1e32ec8521f),
         state: None,
     }))
 }

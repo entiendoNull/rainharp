@@ -9,7 +9,7 @@ from dawn import GRIP, takes
 from motion import JOINTS
 
 
-def write(parts, path):
+def write(parts, path, clips=None):
     blob = bytearray()
     nodes = []
     positions = np.array([p for name, parent, p in JOINTS])
@@ -101,7 +101,7 @@ def write(parts, path):
                 "attributes": attrs,
             }
         )
-    for name, roots, rotations, blade in takes():
+    for name, roots, rotations, blade in takes() if clips is None else clips:
         time = data(np.arange(len(roots)) / 60, "SCALAR")
         clip = {"name": name, "channels": [], "samplers": []}
         doc["animations"].append(clip)

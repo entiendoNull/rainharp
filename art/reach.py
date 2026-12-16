@@ -12,8 +12,6 @@ from grove import (
     garden,
     leaf,
     leaf_blade,
-    moss,
-    rock,
     spring,
     tree,
 )
@@ -50,7 +48,10 @@ def court(p, r, count, h):
                 rows.append(
                     [
                         radial(
-                            p, (i + d) * radius, a + tau * (1 - k / 6) / n + 0.0015 * (k / 3 - 1), z
+                            p,
+                            (i + d) * radius,
+                            a + tau * (1 - k / 6) / n + 0.0015 * (k / 3 - 1),
+                            z,
                         )
                         for k in range(7)
                     ]
@@ -217,7 +218,12 @@ def walk():
             b = 2.46
             color = mul(ivory if (i % 6) else lichen, rand(0.67, 0.92))
             rows = []
-            for d, z in ((0.003, -0.139), (0.024, -0.008), (0.976, -0.008), (0.997, -0.139)):
+            for d, z in (
+                (0.003, -0.139),
+                (0.024, -0.008),
+                (0.976, -0.008),
+                (0.997, -0.139),
+            ):
                 rows.append([(x + (1 - d if k > 0 else d), 1 + k * u, z) for u in (a, b)])
             grid("stone", rows, color, False)
             for s in (-1, 1):
@@ -245,14 +251,14 @@ def walk():
                         "gold",
                         0.008,
                     )
-    for i in range(12):
-        x = 5.52 + i * 3.46
+    for i in range(15):
+        x = 5.52 + i * 3.366
         patch(
             "stone",
             [
                 (x, 0.645, 0.009),
-                (x + 3.46, 0.645, 0.009),
-                (x + 3.46, 1.355, 0.009),
+                (x + 3.366, 0.645, 0.009),
+                (x + 3.366, 1.355, 0.009),
                 (x, 1.355, 0.009),
             ],
             (0.045, 0.109, 0.137),
@@ -265,13 +271,17 @@ def walk():
     grid("stone", [bend(-0.355, 0.009), bend(0.355, 0.009)], (0.045, 0.109, 0.137), False)
     for k in (-1, 1):
         for d, c, r in [(0.348, gold, 0.024), (0.404, bronze, 0.013)]:
-            tube("gold", [(47.0, 1 + k * d, 0.018)] + bend(k * d, 0.018), r, c)
+            tube("gold", [(56.0, 1 + k * d, 0.018)] + bend(k * d, 0.018), r, c)
     for i in range(36):
         x = 5.91 + 1.16 * i
         for k in (-1, 1):
             curve(
                 "gold",
-                [(x - 0.24, 1, 0.022), (x, 1 + k * 0.046, 0.022), (x + 0.24, 1 + k * 0.24, 0.022)],
+                [
+                    (x - 0.24, 1, 0.022),
+                    (x, 1 + k * 0.046, 0.022),
+                    (x + 0.24, 1 + k * 0.24, 0.022),
+                ],
                 0.014,
                 gold,
             )
@@ -281,7 +291,7 @@ def walk():
 
 def springhouse():
     group("The seal")
-    p = (47, 1, 0)
+    p = (185, 1, 0)
     lathe(
         "stone",
         p,
@@ -294,7 +304,7 @@ def springhouse():
     for j in (0, 1):
         ringpath = [
             (
-                47 + 0.35 * j,
+                185 + 0.35 * j,
                 1 + (1.71 + 0.15 * j) * cos(a * tau / 76),
                 2.72 + (1.71 + 0.15 * j) * sin(a * tau / 76),
             )
@@ -303,15 +313,19 @@ def springhouse():
         tube("gold", ringpath, 0.073, gold, 9)
     for j in range(16):
         a = tau * j / 16
-        b = (47, 1 + 1.68 * cos(a), 2.72 + 1.68 * sin(a))
+        b = (185, 1 + 1.68 * cos(a), 2.72 + 1.68 * sin(a))
         orb("window", b, 0.061, light, 7)
         for k in [-1, 1]:
             curve(
                 "gold",
                 [
                     b,
-                    (47, 1 + 1.09 * cos(a + k * 0.38), 2.72 + 1.09 * sin(a + k * 0.38)),
-                    (47, 1 + 0.66 * cos(a), 2.72 + 0.66 * sin(a)),
+                    (
+                        185,
+                        1 + 1.09 * cos(a + k * 0.38),
+                        2.72 + 1.09 * sin(a + k * 0.38),
+                    ),
+                    (185, 1 + 0.66 * cos(a), 2.72 + 0.66 * sin(a)),
                 ],
                 0.025,
                 bronze,
@@ -330,66 +344,11 @@ def springhouse():
     orb("window", (-0.19, 0, 0), 0.132, foam, 9, 1, 2.5)
 
 
-def glade():
-    group("Cistern")
-    p = (39, 1, 0)
-    court(p, 9.46, 10, -0.005)
-    for i in range(32):
-        a = i * tau / 32
-        if abs(a - pi) < 0.33:
-            continue
-        pos = radial(p, 9.67, a)
-        rock(add(pos, (0, 0, -1.7)), rand(0.73, 1.29), rand(1.8, 2.25), 1, slate, 8)
-        garden(pos, 19, 0.9)
-        if i % 4 == 0 and i:
-            pillar(pos, 0.31, 1.13)
-            seed_lamp(add(pos, (0, 0, 1.14)), 1.09)
-    group("Copperwood")
-    for j in (-1, 1):
-        for x, y, r, h in [(32, 10.8, 1.3, 19), (40, 13.2, 2.9, 25), (50, 6.6, 2.44, 24)]:
-            tree(x, 1 + y * j, -3, r, h, choice([leaf, amber, copper]), 0.48)
-        for i in range(17):
-            a = j * rand(0.12, 2.51)
-            base = radial(p, rand(12.4, 14.1), a, -3)
-            z = rand(3.43, 7.4)
-            rock(base, rand(1.48, 3.04), z, 1, slate, 10)
-            crown(
-                add(base, (0, 0, z - 0.2)),
-                rand(1.46, 2.53),
-                choice([spring, leaf, moss, copper]),
-                0.34,
-            )
-        for i in range(10):
-            crown(
-                (rand(35, 51), 1 + j * rand(4, 10), rand(7, 12)),
-                rand(1.73, 3.21),
-                choice([leaf, copper, moss]),
-                0.36,
-            )
-        for i in range(4):
-            q = (50.6 + i * 0.3, 1 + j * (2.7 + i * 2.1), 0)
-            pillar(q, 0.47, 8 - i * 0.8)
-            pin(add(q, (0, 0, 8 - i * 0.8)), 0.42)
-    tube(
-        "bark",
-        [(50, -5, 1), (50, -3, 6.7), (49, 2, 9.4), (50, 7, 5)],
-        [1.6, 1.22, 0.81, 1.3],
-        bark,
-        20,
-        0.3,
-    )
-    for i in range(20):
-        crown(
-            (rand(48, 52), rand(-6, 8), rand(6.7, 10.2)),
-            rand(0.74, 2.12),
-            choice([spring, copper, leaf]),
-            0.36,
-        )
-    springhouse()
-
-
 def build():
     seed(618)
     walk()
-    glade()
+    import district
+
+    district.build(court, arch, seed_lamp)
+    springhouse()
     hart.build()

@@ -129,10 +129,19 @@ impl Page<'_, '_> {
 fn prompt(s: &Walk) -> (&'static str, &'static str) {
     let q = s.quest;
     let d = (s.objective() - s.position).length();
+    if s.can_mount() {
+        return ("ROWAN", "E    Mount");
+    }
+    if s.riding() {
+        return (
+            "ROWAN",
+            "WASD    Ride      Shift    Gallop      E    Dismount",
+        );
+    }
     if q.retry > 0 {
         return (
-            "THE ROOT WALK",
-            "Safe again. Cross the arch when you're ready.",
+            "THE COPPERWOOD",
+            "Safe again. Return to the ruins when you're ready.",
         );
     }
     if q.aimed {
@@ -151,7 +160,9 @@ fn prompt(s: &Walk) -> (&'static str, &'static str) {
             "Return to the keeper by the terrace fire",
         ),
         Stage::Meet => ("THE MISSING NOTE", "Find the keeper beside the fire"),
-        Stage::Lesson if s.cast_range() => ("THE SILENT LEAF", "F    Cast Upwell on the harp"),
+        Stage::Lesson if s.cast_range() => {
+            ("THE SILENT LEAF", "Left click    Cast Upwell on the harp")
+        }
         Stage::Lesson if q.age < 348 => (
             "THE KEEPER",
             "One voice has gone quiet. Lend the harp a little water.",
@@ -164,20 +175,31 @@ fn prompt(s: &Walk) -> (&'static str, &'static str) {
         Stage::Trail if s.position.x < 8. => {
             ("THE MISSING NOTE", "Cross the root bridge beside the harp")
         }
-        Stage::Trail if s.position.x > 25. => ("THE OLD CISTERN", "Step beyond the last arch"),
+        Stage::Trail if s.position.x > 156. => ("THE OLD CISTERN", "Enter the ruined circle"),
+        Stage::Trail if s.position.x > 55. => {
+            ("THE COPPERWOOD", "Follow the channel to the ruined spring")
+        }
+        Stage::Trail if s.position.x > 24. => (
+            "THE SILK MARKET",
+            "Find Rowan on the right or walk through the east gate",
+        ),
         Stage::Trail => ("", ""),
         Stage::Fight => match q.beat {
             Beat::Rise => ("THE ASHBOUND", "A river spirit is trapped inside"),
             Beat::Paw | Beat::Rush | Beat::Coil | Beat::Sweep if q.shield > 0 || q.parry > 0 => {
                 ("THE ASHBOUND", "The veil holds")
             }
-            Beat::Paw | Beat::Rush => ("THE ASHBOUND", "Q    Sidestep the charge"),
-            Beat::Coil | Beat::Sweep if q.recharge == 0 => {
-                ("THE ASHBOUND", "R    Raise the veil     /     Q    Dodge")
-            }
-            Beat::Coil | Beat::Sweep => ("THE ASHBOUND", "Q    Dodge the sweep"),
+            Beat::Paw | Beat::Rush => ("THE ASHBOUND", "Space    Sidestep the charge"),
+            Beat::Coil | Beat::Sweep if q.recharge == 0 => (
+                "THE ASHBOUND",
+                "Right click    Shield     /     Space    Dodge",
+            ),
+            Beat::Coil | Beat::Sweep => ("THE ASHBOUND", "Space    Dodge the sweep"),
             Beat::Tired if !s.cast_range() => ("THE ASHBOUND TIRES", "Move closer to cast Upwell"),
-            Beat::Tired => ("THE ASHBOUND TIRES", "F    Draw water from its shell"),
+            Beat::Tired => (
+                "THE ASHBOUND TIRES",
+                "Left click    Draw water from its shell",
+            ),
             Beat::Open if d > REACH => ("THE SEAM IS OPEN", "Close the distance"),
             Beat::Open => ("THE SEAM IS OPEN", "Left click    Strike with Dawn"),
             Beat::Break => ("ONE SEAM REMAINS", "Wait for the next opening"),
@@ -214,11 +236,11 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             ("W A S D", "Move"),
             ("X   /   SHIFT", "Walk   /   Sprint"),
             ("MOUSE   /   ARROWS", "Look around"),
-            ("E", "Speak or interact"),
-            ("F", "Upwell"),
-            ("RIGHT + LEFT CLICK", "Preview and cast"),
-            ("J   /   LEFT CLICK", "Strike"),
-            ("Q   /   R", "Dodge   /   Raise the veil"),
+            ("E", "Speak, ride or interact"),
+            ("LEFT CLICK", "Cast Upwell or strike"),
+            ("RIGHT CLICK", "Raise the veil"),
+            ("SPACE", "Dodge"),
+            ("K   /   F   /   J", "Aim   /   Upwell   /   Strike"),
             ("C   /   P", "Portrait   /   Hide guidance"),
             ("V", "Toggle cinematic camera"),
             ("H", "Close controls"),

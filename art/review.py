@@ -85,9 +85,11 @@ def material(name):
     vertex.layer_name = "Pigment"
     vertex.location = (-460, 180)
     mat.node_tree.links.new(vertex.outputs["Color"], shader.inputs["Base Color"])
-    shader.inputs["Roughness"].default_value = {"gold": 0.32, "water": 0.18, "cloth": 0.86}.get(
-        name, 0.61
-    )
+    shader.inputs["Roughness"].default_value = {
+        "gold": 0.32,
+        "water": 0.18,
+        "cloth": 0.86,
+    }.get(name, 0.61)
     if name in ("gold", "trim"):
         shader.inputs["Metallic"].default_value = 0.57
     if name in ["window", "spark", "rill", "fire"]:
@@ -111,10 +113,18 @@ def make(name, kind, folder, vertices, faces, colours, normals=None):
 
 channels = {}
 ash_clips = {}
+rowan_clips = {}
+residents = {}
 if quest:
-    camera("03  The Ashbound", (35.8, -4.5, 2.45), (33.4, 1.3, 1.8))
+    camera("03  The Ashbound", (173.8, -4.5, 2.45), (171.4, 1.3, 1.8))
     for line in track.with_suffix(".ward.tsv").read_text().splitlines():
         tick, name, k, *values = line.split()
+        if name == "rowan":
+            rowan_clips[int(tick)] = values
+            continue
+        if name == "resident":
+            residents.setdefault(k, {})[int(tick)] = values
+            continue
         if name == "clips":
             ash_clips[int(tick)] = values
             continue
@@ -341,7 +351,21 @@ def actor(file, label, folder):
 
 
 rig, traveller_pose = actor("traveller.glb", "Messenger", "The traveller")
-rig.scale = (1.09,) * 3
+if quest:
+    rig.parent = parts["@messenger", "0"]
+else:
+    rig.scale = (1.09,) * 3
+if rowan_clips:
+    horse, horse_pose = actor("rowan.glb", "Rowan", "The bay")
+    horse.parent = parts["@tack", "0"]
+    for frame, (first, t, second, u, mix) in rowan_clips.items():
+        horse_pose(first, float(t), second, float(u), float(mix))
+for k, keys in residents.items():
+    kind = next(iter(keys.values()))[0]
+    citizen, stride = actor(f"folk{kind}.glb", "Resident " + k, "Silk market")
+    citizen.parent = parts["@resident", k]
+    for frame, (_, idle, t, mix) in keys.items():
+        stride(kind + "-rest", float(idle), kind + "-hero-gait", float(t), float(mix))
 if ash_clips:
     enemy, enemy_pose = actor("ashbound.glb", "Ashbound rig", "Ashbound")
     enemy.parent = parts["@ashbound", "0"]
@@ -363,7 +387,10 @@ for row in rows:
     x, y, z, qw, qx, qy, qz, ax, ay, az, heading, idle, phase = map(float, fields[1:14])
     first, second = fields[14:16]
     mix, portrait, *timing = map(float, fields[16:])
-    angle, second_tick = timing or (0.96 - 0.31 * portrait**2 * (3 - 2 * portrait), phase)
+    angle, second_tick = timing or (
+        0.96 - 0.31 * portrait**2 * (3 - 2 * portrait),
+        phase,
+    )
     animate(player, "location", (x, y, z))
     animate(
         player,
@@ -371,10 +398,15 @@ for row in rows:
         Quaternion((qw, qx, qy, qz)) @ Quaternion((1, 0, 0), math.pi / 2),
     )
     animate(player.data, "lens", 12.0 / math.tan(0.5 * angle))
-    animate(rig, "location", (ax, ay, az))
-    animate(rig, "rotation_euler", (0, 0, math.pi - heading))
+    if not quest:
+        animate(rig, "location", (ax, ay, az))
+        animate(rig, "rotation_euler", (0, 0, math.pi - heading))
     traveller_pose(
-        first, idle if first in ("rest", "dawn-rest") else phase, second, second_tick, mix
+        first,
+        idle if first in ("rest", "dawn-rest") else phase,
+        second,
+        second_tick,
+        mix,
     )
 scene.frame_end = len(rows)
 if quest:
@@ -388,9 +420,9 @@ if quest:
     offset = Vector((-0.51, 0.082, -0.26))
     grip.location = offset - Vector((0, 0.055, 0))
     grip.rotation_quaternion = (-offset).to_track_quat("-Z", "Y")
-    stance = camera("05  Dawn | at ease", (35.66, -1.19, 1.26), (34.43, 1.68, 0.971))
+    stance = camera("05  Dawn | at ease", (173.66, -1.19, 1.26), (172.43, 1.98, 0.971))
     stance.data.lens = 36
-scene.frame_set(424 if quest else 86)
+scene.frame_set(470 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -409,36 +441,44 @@ quest_marks = [
     (42, "The keeper"),
     (125, "Upwell"),
     (242, "Root bridge"),
-    (377, "Reach for Dawn"),
-    (387, "The catch"),
-    (397, "Clear of the shoulder"),
-    (411, "At ease"),
-    (448, "The cistern"),
-    (458, "Rush"),
-    (473, "Sidestep"),
-    (511, "Dawn and Upwell"),
-    (527, "The open shell"),
-    (550, "First seam"),
-    (610, "Raise the Veil"),
-    (616, "Driven back"),
-    (630, "Deflect"),
-    (637, "Recoil"),
-    (710, "Held lift"),
-    (716, "Release"),
-    (742, "The hart"),
-    (760, "Bound"),
-    (764, "Return Dawn"),
-    (881, "First water"),
-    (1115, "The stream"),
-    (1254, "Home"),
+    (370, "Silk market"),
+    (424, "Mount Rowan"),
+    (470, "In the saddle"),
+    (580, "East gate"),
+    (720, "Copperwood"),
+    (894, "Dismount"),
+    (952, "Reach for Dawn"),
+    (962, "The catch"),
+    (972, "Clear of the shoulder"),
+    (986, "At ease"),
+    (1023, "The cistern"),
+    (1033, "Rush"),
+    (1048, "Sidestep"),
+    (1086, "Dawn and Upwell"),
+    (1102, "The open shell"),
+    (1125, "First seam"),
+    (1185, "Raise the Veil"),
+    (1191, "Driven back"),
+    (1205, "Deflect"),
+    (1212, "Recoil"),
+    (1285, "Held lift"),
+    (1291, "Release"),
+    (1317, "The hart"),
+    (1335, "Bound"),
+    (1339, "Return Dawn"),
+    (1456, "First water"),
+    (1650, "Return to Rowan"),
+    (1820, "The stream"),
+    (2040, "Into the market"),
+    (2325, "Home"),
 ]
 for frame, label in quest_marks if quest else traveller_marks:
     mark = scene.timeline_markers.new(label, frame=frame)
-    if quest and frame in (1, 411, 448):
-        mark.camera = stance if frame == 411 else player
+    if quest and frame in (1, 986, 1023):
+        mark.camera = stance if frame == 986 else player
 
 if quest:
-    scene.camera = stance
+    scene.camera = player
 
 for screen in bpy.data.screens:
     for area in screen.areas:
@@ -466,7 +506,7 @@ scene["Review"] = (
 )
 if quest:
     scene["Review"] = (
-        "Space plays the Exact take. Frame 424 shows the relaxed arm in profile. Scrub frames 377–410 for the draw. Camera 04 follows the grip. Frame 630 shows the deflection pose, 710 the lift and 716 the strike. Water, flying fragments, the light and sound finish in the Mac game."
+        "Space plays the Exact take. Frame 470 shows the rider in the silk market. Scrub 424–445 to mount, 952–985 for the draw and 1205 for deflection. Frame 1291 shows the last strike. Water, flying fragments, the light and sound finish in the Mac game."
     )
 bpy.context.view_layer.objects.active = player
 bpy.context.preferences.filepaths.save_version = 0
