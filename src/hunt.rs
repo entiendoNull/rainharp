@@ -10,6 +10,8 @@ use exact_game_core::{
     math::{cos, sin, Vec3},
     Data,
 };
+pub const VANISH: u32 = 34;
+pub const SMOKE: u32 = 98;
 pub const POSTS: [(f32, f32); 12] = [
     (259., -3.),
     (264., 4.),
@@ -56,7 +58,7 @@ impl Hunter {
         self.hp > 0
     }
     pub fn visible(&self, p: Vec3) -> bool {
-        (self.at - p).length_squared() < 86. * 86. && (self.alive() || self.clock < 55)
+        (self.at - p).length_squared() < 86. * 86. && (self.alive() || self.clock < VANISH)
     }
     fn move_to(&mut self, p: Vec3) {
         self.at = realm::land(Vec3::new(p.x.max(214.), 0., p.z), 0.84);
@@ -64,7 +66,7 @@ impl Hunter {
     fn follow(&mut self, goal: Vec3, pace: f32) {
         let dir = (goal - self.at).normalize_or_zero();
         let wanted = angle(dir);
-        self.facing = turn(self.facing, wanted, 0.065);
+        self.facing = turn(self.facing, wanted, 0.087);
         let v = forward(self.facing);
         let next = self.at + v * (pace / 60. * v.dot(dir).max(0.));
         self.move_to(next);
@@ -131,12 +133,12 @@ impl Hunter {
                     cues.push("scrape");
                 } else if sees
                     && (5.0..11.9).contains(&gap)
-                    && self.clock > 24 + (id % 3) as u32 * 22
+                    && self.clock > 13 + (id % 3) as u32 * 11
                 {
                     self.start(Beat::Paw);
                     cues.push("scrape");
                 } else if (self.at - self.seen).length() > 0.25 {
-                    self.follow(self.seen, if gap > 7. { 5.38 } else { 3.52 });
+                    self.follow(self.seen, if gap > 7. { 6.65 } else { 4.77 });
                 }
             }
             Beat::Paw => {
@@ -181,9 +183,9 @@ impl Hunter {
             Beat::Open | Beat::Tired | Beat::Break
                 if self.clock
                     > match self.beat {
-                        Beat::Tired => 68,
-                        Beat::Break => 36,
-                        _ => 76,
+                        Beat::Tired => 26,
+                        Beat::Break => 23,
+                        _ => OPEN,
                     } =>
             {
                 self.start(Beat::Hunt)
@@ -299,8 +301,11 @@ impl Pack {
                 1
             };
             h.hp = h.hp.saturating_sub(amount);
+            if !h.alive() {
+                cues.push("ash");
+            }
             h.start(if !h.alive() {
-                Beat::Leap
+                Beat::Fallen
             } else if cast && q.spell == 1 {
                 Beat::Open
             } else {
@@ -311,16 +316,12 @@ impl Pack {
                 struck = Some(i);
             }
         }
-        if let Some(i) = struck {
-            if cut || !self.hunters[i].alive() {
-                cues.push(if !self.hunters[i].alive() {
-                    "release"
-                } else {
-                    "break"
-                });
+        if cut {
+            if struck.is_some() {
+                cues.push("steel");
+            } else {
+                q.miss = 25;
             }
-        } else if cut {
-            q.miss = 25;
         }
         struck
     }
@@ -433,17 +434,17 @@ impl Walk {
                 .or_else(|| (prev != NONE).then_some(prev as usize))
                 .filter(|&i| !pack.hunters[i].alive())
             {
-                q.enter(Stage::Freed);
+                q.enter(Stage::Aftermath);
                 q.hart = pack.hunters[i].at;
-                q.beat = Beat::Leap;
+                q.beat = Beat::Fallen;
                 q.clock = 0;
                 q.queued = false;
             } else {
                 q.enter(Stage::Explore);
             }
-        } else if q.stage == Stage::Freed {
+        } else if q.stage == Stage::Aftermath {
             q.clock = q.age;
-            if !q.released() {
+            if !q.aftermath() {
                 q.enter(Stage::Explore);
             }
         }

@@ -12,6 +12,7 @@ fn main() -> std::process::ExitCode {
     let start = Start::new(
         IDENTITY,
         Args {
+            ride_test: std::env::var_os("RAINHARP_RIDE").is_some(),
             market_test: std::env::var_os("RAINHARP_MARKET").is_some(),
             hall_test: std::env::var_os("RAINHARP_HALL").is_some(),
             walk_test: std::env::var_os("RAINHARP_WALK").is_some(),

@@ -110,56 +110,78 @@ pub fn visible(a: Vec3, b: Vec3) -> bool {
     }
     true
 }
+fn trail(x: f32) -> f32 {
+    ease((x - 199.) / 70.) * (7. * sin((x - 209.) / 34.) + 5. * sin((x - 215.) / 22.))
+}
+pub fn pasture(p: Vec3) -> bool {
+    p.x >= 198. && p.y < 49. && (p.z + trail(p.x)).abs() > 1.
+}
 pub fn grass(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
-    if s.position.x < 154. {
+    if s.position.x < 84. {
         return;
     }
-    let cx = (s.position.x / 4.).round() as i32;
-    let cz = (s.position.z / 4.).round() as i32;
-    for i in cx - 10..=cx + 10 {
-        let x = i as f32 * 4.;
-        if x < 196. || x > 778. {
-            continue;
-        }
-        let path =
-            ease((x - 199.) / 70.) * (7. * sin((x - 209.) / 34.) + 5. * sin((x - 215.) / 22.));
-        for j in cz - 10..=cz + 10 {
-            let id = (i * 257 + j + 100) as usize;
-            let z = j as f32 * 4.;
-            let h = ground(x, z);
-            let d = Vec3::new(x, h, z) - s.position;
-            if d.length_squared() >= 1600. || h > 68. {
+    // Overlap two continuous height envelopes. Keep origins and instance
+    // identities in world space so the wind never restarts with a cell change.
+    for (spacing, radius, ring) in [(4., 50., 13), (8., 112., 14)] {
+        let coarse = spacing > 4.;
+        let cx = (s.position.x / spacing).round() as i32;
+        let cz = (s.position.z / spacing).round() as i32;
+        for i in cx - ring..=cx + ring {
+            let x = i as f32 * spacing;
+            if !(196.0..=778.0).contains(&x) {
                 continue;
             }
-            let life = ease((40. - d.length()) / 13.) * (1. - ease((h - 41.) / 27.));
-            let amount = life * (0.06 + 0.94 * ease(((z + path).abs() - 0.65) / 3.2));
-            if amount < 0.015 {
-                continue;
+            let path = trail(x);
+            for j in cz - ring..=cz + ring {
+                let id = (i * 257 + j + 100) as usize;
+                let z = j as f32 * spacing;
+                if z.abs() > 187. {
+                    continue;
+                }
+                let at = point(x, z);
+                let d = (at - s.position).length();
+                if d >= radius || at.y > 68. {
+                    continue;
+                }
+                let fade = if coarse {
+                    ease((d - 17.) / 20.) * ease((radius - d) / 52.)
+                } else {
+                    ease((radius - d) / 25.)
+                };
+                let life = fade * (1. - ease((at.y - 41.) / 27.));
+                let amount = life * (0.06 + 0.94 * ease(((z + path).abs() - 0.65) / 3.2));
+                if amount < 0.008 {
+                    continue;
+                }
+                let r = spacing * 0.25;
+                let up = Vec3::new(
+                    ground(x - r, z) - ground(x + r, z),
+                    2. * r,
+                    ground(x, z - r) - ground(x, z + r),
+                )
+                .normalize_or_zero();
+                let right = up.cross(Vec3::Z).normalize_or_zero();
+                let phase = id as f32 * 1.14;
+                let kind = match (coarse, x > 464.) {
+                    (true, true) => "@heath",
+                    (true, false) => "@meadow",
+                    (false, true) => "@wheat2",
+                    _ if cos(phase) > 0. => "@wheat0",
+                    _ => "@wheat1",
+                };
+                // Sink the roots as they fade so uneven ground cannot leave
+                // a floating strip at the perimeter.
+                let tuck = 0.026 + (1. - life) * (if coarse { 0.17 } else { 0.067 });
+                add(
+                    kind,
+                    id,
+                    Pose {
+                        translation: at - Vec3::Y * tuck,
+                        rotation: Quat::from_columns(right, up, right.cross(up)),
+                        scale: Vec3::new(1., amount * (0.91 + 0.21 * sin(phase)), 1.),
+                    },
+                );
             }
-            let up = Vec3::new(
-                ground(x - 1., z) - ground(x + 1., z),
-                2.,
-                ground(x, z - 1.) - ground(x, z + 1.),
-            )
-            .normalize_or_zero();
-            let right = up.cross(Vec3::Z).normalize_or_zero();
-            let phase = id as f32 * 1.14;
-            let kind = if x > 464. {
-                "@wheat2"
-            } else if cos(phase) > 0. {
-                "@wheat0"
-            } else {
-                "@wheat1"
-            };
-            add(
-                kind,
-                id,
-                Pose {
-                    translation: Vec3::new(x, h - 0.026, z),
-                    rotation: Quat::from_columns(right, up, right.cross(up)),
-                    scale: Vec3::new(1., amount * (0.91 + 0.21 * sin(phase)), 1.),
-                },
-            );
         }
     }
 }

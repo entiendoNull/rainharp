@@ -273,3 +273,121 @@ fn a_rider_can_turn_around_above_the_pass_and_go_home() {
     assert!(alerts >= 3 && s.position.x < 120.);
     assert_eq!(sound::music(&s), sound::music(&field(0., 0.)));
 }
+
+#[test]
+fn neither_cut_conjures_a_spell_or_a_spirit() {
+    for attack in [Action::Swing, Action::Finish] {
+        let mut w = field(257., -1.);
+        w.quest.stage = Stage::Fight;
+        w.quest.action = attack;
+        w.quest.frame = w.quest.contact_frame();
+        w.quest.hart = point(259., -1.);
+        w.pack.hunters[0].at = w.quest.hart;
+        w.pack.hunters[0].hp = 1;
+        w.pack.focus = 0;
+        assert!(rainharp::ward::stream(&w).is_none());
+        let mut cues = vec![];
+        w.resolve(&mut cues);
+        assert!(cues.contains(&"steel"));
+        assert!(!w.pack.hunters[0].alive());
+        for _ in 0..105 {
+            let fallen = w.pack.hunters[0];
+            assert_eq!(
+                fallen.visible(w.position),
+                fallen.clock < rainharp::hunt::VANISH
+            );
+            assert_eq!(w.pack.separate(w.position, fallen.at, &w.quest), fallen.at);
+            w.resolve(&mut vec![]);
+            rainharp::ward::parts(&w, |name, _, _| {
+                assert!(!matches!(
+                    name,
+                    "@hart" | "@neck" | "@fore" | "@hind" | "@brow"
+                ))
+            });
+            rainharp::ward::water(&w, |name, _, _| panic!("melee effect {name}"));
+        }
+        assert!(!w.pack.hunters[0].visible(w.position));
+    }
+}
+
+#[test]
+fn a_close_hunter_gives_warning_then_chains_another_attack() {
+    let mut s = field(257., -1.);
+    for h in &mut s.pack.hunters[1..] {
+        h.hp = 0;
+    }
+    let mut strikes = vec![];
+    for t in 0..200 {
+        s.resolve(&mut vec![]);
+        if s.quest.beat == Beat::Sweep && s.quest.clock == 5 {
+            strikes.push(t);
+        }
+    }
+    assert!(
+        strikes[0] >= 40 && strikes[0] < 61 && strikes[1] - strikes[0] <= 110,
+        "{strikes:?}"
+    );
+}
+
+#[test]
+fn idle_rowan_looks_for_grass_but_responds_to_the_first_step() {
+    let mut s = begin();
+    key(&mut s, "right", 522);
+    key(&mut s, "use", 2);
+    s.step(157);
+    key(&mut s, "right", 3090);
+    s.step(74);
+    let at = read(&s);
+    assert!(at.riding());
+    for _ in 0..950 {
+        s.step(1);
+        let mut bit = 3.;
+        read(&s).tack(|name, id, p| {
+            if name == "@rein" && id == 1 {
+                bit = p.translation.y - at.position.y;
+            }
+        });
+        if bit < 0.7 {
+            key(&mut s, "right", 5);
+            assert!(read(&s).velocity.length() > 0.5);
+            return;
+        }
+    }
+    panic!(
+        "Rowan never lowered his head at {:?} with {:?} {:?}",
+        at.position,
+        read(&s).rowan,
+        read(&s).pack.focus
+    )
+}
+
+#[test]
+fn the_view_clears_the_saddle_when_rowan_crosses_behind_the_traveller() {
+    let mut s = field(330., -3.);
+    s.arm_length = 1.;
+    s.rowan.at = point(330., -0.4);
+    let above = s.camera().pose.translation.y;
+    s.rowan.at = point(336., -0.4);
+    assert!(above > s.camera().pose.translation.y + 0.65);
+}
+
+#[test]
+fn the_wind_tiles_grow_in_without_a_visible_edge_at_gallop() {
+    use std::collections::BTreeMap;
+    let mut last = BTreeMap::new();
+    for tick in 0..440 {
+        let s = field(265. + tick as f32 * 0.194, -1.);
+        let mut tiles = BTreeMap::new();
+        rainharp::realm::grass(&s, |name, key, pose| {
+            tiles.insert((name, key), pose.scale.y);
+        });
+        if tick > 0 {
+            for id in tiles.keys().chain(last.keys()) {
+                let old = last.get(id).copied().unwrap_or(0.);
+                let new = tiles.get(id).copied().unwrap_or(0.);
+                assert!((old - new).abs() < 0.025, "{id:?} height {old} to {new}");
+            }
+        }
+        last = tiles;
+    }
+}

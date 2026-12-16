@@ -356,8 +356,8 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     let facing=p[2].zw;
     let warn=p[3].x;
     let opening=p[3].z;
-    let hit=p[3].w;
-    if(abs(world.y-p[1].w)<.77 && (warn!=0. || opening>0. || hit>0.)){
+
+    if(abs(world.y-p[1].w)<.77 && (warn!=0. || opening>0.)){
         let r=world.xz-h;
         let along=dot(r,facing);
         let side=abs(dot(r,vec2f(facing.y,-facing.x)));
@@ -375,8 +375,8 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             c=c*(1.-bounds*.29)+bounds*strength*heat*vec3f(1.95,.365,.059);
         }
         let edge=radius-1.66;
-        let wake=radius-4.3*(1.-hit);
-        c+=vec3f(.098,.77,.99)*(opening*(exp(-abs(edge)*42.)+.3*exp(-abs(edge+.12)*55.))+hit*exp(-abs(wake)*18.));
+
+        c+=vec3f(.098,.77,.99)*(opening*(exp(-abs(edge)*42.)+.3*exp(-abs(edge+.12)*55.)));
     }
     // A filament is real geometry. The wider halo ends at scene depth.
     let power=p[4].w;
@@ -391,14 +391,13 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let tear=length(a-ray*clamp(dot(a,ray),0.,dist));
         c+=vec3f(.12,.83,1.17)*power*(core+.89*exp(-tear*10.));
     }
-    if(hit+opening>.001){
+    if(opening>.001){
         let a=vec3f(h.x,p[1].w+1.41,h.y)-eye;
         let rel=ray*clamp(dot(ray,a),0.,dist)-a;
         let d=length(rel);
         let shimmer=.36+.35*sin(t*4.5+rel.y*8.);
         let arc=exp(-abs(d-.94)*7.)*(.14+.27*shimmer);
-        let star=exp(-d*2.74)*(.68+2.5*exp(-abs(rel.y)*57.));
-        c+=vec3f(.12,.75,1.07)*opening*arc+vec3f(1.71,1.45,.75)*hit*hit*star;
+        c+=vec3f(.12,.75,1.07)*opening*arc;
         if(opening>.75 && length(world.xz-h)<1.36 && world.y-p[1].w>.68 && world.y-p[1].w<2.2){
             let vein=rh_variation(world.xy*3.7+world.z*4.2);
             c+=vec3f(.19,1.14,1.48)*exp(-abs(vein-.46)*52.)*(.65+shimmer);
@@ -409,10 +408,6 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let v=ray*clamp(dot(ray,a),0.,dist)-a;
         let f=fract(t*.84);
         c+=vec3f(.23,.89,1.)*(.72*exp(-length(v)*2.8)+.39*exp(-abs(length(v)-f*1.4)*53.)*(1.-f));
-    }
-    if(p[7].w<23. && abs(world.y-tide.z)<.62){
-        let r=length(world.xz-p[7].xy);
-        c+=vec3f(.29,.64,.76)*exp(-abs(r-p[7].w*.049)*35.)*(1.-p[7].w/23.);
     }
     if(p[7].z>.001){
         let heart=vec3f(p[7].x,tide.z+.93,p[7].y)-eye;

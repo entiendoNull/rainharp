@@ -3,7 +3,7 @@
 from hashlib import sha256
 
 import numpy as np
-from motion import JOINTS, SHIN, THIGH, angles, body_clips, smooth, solve, rotate
+from motion import JOINTS, SHIN, THIGH, angles, body_clips, rotate, smooth, solve
 from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.spatial.transform import Rotation as R
 
@@ -197,6 +197,16 @@ def stowed(roots, q, name):
     centre, chest = chest_pose(roots, q)
     offset = wrist.inv().apply(centre + chest.apply(ANCHOR) - grip) + GRIP
     pitch = angles(0, TILT.get(name.removeprefix("hero-"), 0))
+    if name in ("seat", "mount"):
+        # The lower catch slides sideways as the rider lifts a leg.
+        # Counter part of the torso lean to keep the blade on the wool.
+        u = np.ones(len(q))
+        if name == "mount":
+            u = np.array([smooth((i - 22) / 47) for i in range(len(q))])
+        lean = chest.as_euler("YXZ", degrees=True)[:, 1]
+        pitch = R.from_euler(
+            "XZ", np.column_stack((u * (8.5 - 0.52 * (lean - 4)), 8 * u)), degrees=True
+        )
     if name in ("upwell", "sidestep"):
         weight = [smooth(t * 4.8) * smooth((1 - t) * 3.1) for t in np.linspace(0, 1, len(q))]
         pitch = R.from_euler(

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 from actor import write
-from dawn import stowed, takes
+from dawn import GRIP, TIP, palm, stowed, takes
 from motion import JOINTS, angles, body_clips, solve
 from scipy.spatial.transform import Rotation as R
 
@@ -37,10 +37,22 @@ def mounted():
                     [chest.inv() * upper, upper.inv() * lower, lower.inv() * hand]
                 ):
                     q[wrist + j] = r.as_quat()
-                for j, bend in enumerate((5 + 6 * pace, 22, 17, -8)):
-                    q[15 + 4 * i + j] = angles(
-                        2 * sin(t - j), bend + (1 + pace) * sin(t - j * 0.79), side * 2
-                    ).as_quat()
+                # Set each panel's slope relative to gravity. The upper folds
+                # hang against the back, the last two clear the cantle and rump.
+                parent = chest
+                lift = hip[1] - 0.85
+                for j, slope in enumerate((3, 6, 28, 36)):
+                    wave = (0.65 + 1.25 * pace) * sin(t - j * 0.79)
+                    world = angles(
+                        side * 3 + sin(t - j),
+                        slope
+                        + pace**2 * (2, 3.5, 3.5, -3)[j]
+                        + wave
+                        - (90 * lift if j == 3 else 0),
+                        side * (1.5 + j),
+                    )
+                    q[15 + 4 * i + j] = (parent.inv() * world).as_quat()
+                    parent = world
             for j in range(3):
                 q[23 + j] = angles(
                     0, 1 + pace * 3 + 2 * cos(t - j), 3 * sin(t)
@@ -48,7 +60,61 @@ def mounted():
             roots.append(hip)
             frames.append(q)
         roots, frames = np.array(roots), np.array(frames)
-        yield "seat-" + name, roots, frames, stowed(roots, frames, "hero-run")
+        yield "seat-" + name, roots, frames, stowed(roots, frames, "seat")
+
+
+def check_drape(wool, ride):
+    # Skin the actual two cloth panels at every authored key. These checks use
+    # the cantle in district.tack and an ellipsoid over Rowan's back.
+    points, _, _, weights, _ = wool
+    panel = weights[:, 15:23].sum(1) > 0.98
+    points, weights = points[panel], weights[panel]
+    for name, roots, frames, (offset, rotation) in ride:
+        grip, wrist = palm(roots, frames)
+        sword = grip + wrist.apply(offset - GRIP)
+        direction = (wrist * R.from_quat(rotation)).apply([0, 0, 1])
+        for frame, q in enumerate(frames):
+            joints = [roots[frame]]
+            rotations = [R.from_quat(q[0])]
+            for k, (_, parent, p) in enumerate(JOINTS[1:23], 1):
+                local = np.subtract(p, JOINTS[parent][2])
+                joints.append(joints[parent] + rotations[parent].apply(local))
+                rotations.append(rotations[parent] * R.from_quat(q[k]))
+            cloth = sum(
+                (joints[k] + rotations[k].apply(points - JOINTS[k][2]))
+                * weights[:, k, None]
+                for k in range(15, 23)
+            )
+            v = direction[frame]
+            delta = cloth - sword[frame]
+            along = delta @ v
+            across = np.cross(v, [0, 0, 1])
+            blade = (
+                (along > 0)
+                & (along < TIP)
+                & (abs(delta @ across) < 0.018 * np.linalg.norm(across))
+            )
+            clearance = delta[:, 2] - along * v[2]
+            assert blade.any() and clearance[blade].min() > 0.01, (
+                name,
+                frame,
+                "blade intersects cape",
+            )
+            world = cloth * 1.09 + [0, 0.8075, 0]
+            assert world[:, 1].min() < 1.67, (
+                name,
+                frame,
+                "hem lifted above the saddle",
+            )
+            for centre, radii in (
+                (
+                    np.array([0, 1.489, -0.294]) * 1.08,
+                    np.array([1, 0.26, 0.31]) * 0.221 * 1.08,
+                ),
+                ([0, 1.19, -0.65], [0.40, 0.344, 0.49]),
+            ):
+                distance = np.linalg.norm((world - centre) / radii, axis=1)
+                assert distance.min() > 1, (name, frame, "cloth inside seat")
 
 
 def reduce_part(part, cell):
@@ -202,9 +268,9 @@ def citizens(parts):
 
 if __name__ == "__main__":
     from itertools import chain
-    from shutil import copyfile
 
     from dawn import blade
+    from rowan import alert
     from tailor import fit
     from traveller import finery
 
@@ -228,9 +294,10 @@ if __name__ == "__main__":
     from mount import transitions
 
     ride = list(mounted())
+    check_drape(parts["Wool"], ride)
     write(
         parts,
         "assets/traveller.glb",
         chain(takes(), ride, transitions(next(body_clips())[1:], ride[0][1:3])),
     )
-    copyfile(rime / "assets/rowan.glb", "assets/rowan.glb")
+    alert(rime / "assets/rowan.glb", Path("assets/rowan.glb"))

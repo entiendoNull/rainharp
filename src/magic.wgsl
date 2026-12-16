@@ -124,15 +124,6 @@ fn spring(eye:vec3f,ray:vec3f,limit:f32,centre:vec2f,life:f32,t:f32,release:f32)
 }
 
 // Distance to the visible portion of a short segment of the baked tip arc.
-fn streak(a:vec3f,b:vec3f,ray:vec3f,limit:f32)->f32{
-    let ab=b-a;
-    let side=ab-ray*dot(ray,ab);
-    let u=clamp(-dot(side,a)/max(.00001,dot(side,side)),0.,1.);
-    let p=a+u*ab;
-    return length(p-ray*clamp(dot(p,ray),0.,limit));
-}
-
-// Split a discharge at successively smaller scales. Leave the kinks sharp.
 fn fissure(x:f32,seed:f32)->f32{
     let b=floor(x);
     return mix(hash2(vec2f(b,seed)),hash2(vec2f(b+1.,seed)),fract(x))-.5;
@@ -253,6 +244,39 @@ fn breaker(eye:vec3f,ray:vec3f,limit:f32,at:vec2f,age:f32,gold:f32)->vec3f{
     return foam*envelope;
 }
 
+// Integrate only the visible stretch of a plume. The bottom spreads as the
+// body buckles, then the upper curls rise and shear into the prevailing wind.
+fn smoulder(col:vec3f,eye:vec3f,ray:vec3f,limit:f32,base:vec3f,u:f32)->vec3f{
+    let rise=smoothstep(.15,1.,u);
+    let centre=base+vec3f(.76*rise,1.24+1.23*rise,.42*rise);
+    let delta=centre-eye;
+    let along=dot(ray,delta);
+    let r=2.14+rise;
+    let span=r*r-dot(delta,delta)+along*along;
+    if(span<=0. || along< -r || along>limit+r){return col;}
+    let near=max(0.,along-sqrt(span));
+    let stride=(min(limit,along+sqrt(span))-near)/10.;
+    if(stride<=0.){return col;}
+    var density=0.;
+    let seed=base.x*.63+base.z*4.3;
+    let width=.29+.58*smoothstep(0.,.26,u)+.51*rise;
+    for(var j=0;j<10;j++){
+        let local=eye+ray*(near+(f32(j)+.5)*stride)-centre;
+        let y=local.y;
+        let w=local.xz-vec2f(.21,.10)*y-.21*vec2f(sin(seed+y*3.-u*8.),cos(seed*.76+y*2.-u*9.));
+        let shell=1.-length(vec3f(w/width,y/(1.73+.67*rise)));
+        if(shell>-.24){
+            let swirl=vec2f(w.x+.51*w.y,y-2.7*u)+seed;
+            let f=veins(swirl*2.4+1.1*grain(swirl*1.25+u*1.9)+w.y*.91);
+            let soot=smoothstep(.015,.39,shell+(f-.53)*1.48-.32*rise);
+            density+=soot*stride*smoothstep(.02,.4,y+1.24+1.23*rise);
+        }
+    }
+    let mass=density*smoothstep(.0,.21,u)*(1.-smoothstep(.38,1.,u));
+    let hue=mix(vec3f(.046,.048,.052),vec3f(.004,.003,.006),smoothstep(.04,.67,mass));
+    return mix(col,hue,1.-exp(-mass*3.85));
+}
+
 fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec4f{
     let m=transpose(exact_globals.view_proj);
     let dx=m[0].xyz/dot(m[0].xyz,m[0].xyz);
@@ -265,18 +289,15 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     var c=colour.rgb;
     let t=p[1].w;
     let h=p[2].xy;
-    let charge=p[4].w;
-    let spell=p[5].w;
-    let lift=p[6].w;
-    let victory=p[2].w;
-    let damage=p[2].z;
+    let charge=p[2].z;
+    let spell=p[1].z;
     let centre=vec3f(h.x,1.42+p[1].y,h.y);
-    let warm=p[7].w>2.5;
+    let warm=p[2].w>2.5;
     let sky_eye=eye-vec3f(0.,p[1].y,0.);
     let room=eye+ray*limit-centre;
     let around=length(room);
-    let pulse=max(spell,damage);
-    let prime=max(lift,charge);
+    let pulse=spell;
+    let prime=charge;
     // Let the shadow move out from the contact and leave the actors legible.
     let shade=smoothstep(1.1,4.7,around);
     let gather=max(.73*prime,.56*smoothstep(.42,.98,pulse));
@@ -292,11 +313,11 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let leaves=abs(sin(a*6.+t*1.7));
         let ring=line(r-radius,51.)+.45*line(r-radius+.24,85.);
         let petals=line(r-radius*(.85+.22*leaves),48.);
-        c+=mix(aqua,amber,lift)*prime*(ring*1.83+petals+.5*line(r-radius,6.));
+        c+=select(aqua,amber,warm)*prime*(ring*1.83+petals+.5*line(r-radius,6.));
     }
     if(pulse>.001){
         let age=1.-pulse;
-        let gold=select(0.,.76+.24*victory,damage>.001 || warm);
+        let gold=select(0.,.76,warm);
         let burst=centre-eye;
         let v0=ray*clamp(dot(burst,ray),0.,limit)-burst;
         let d0=length(v0);
@@ -321,38 +342,20 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                 c+=breaker(sky_eye,ray,limit,h,age,0.);
                 if(age<.54){c+=skyfall(eye,ray,limit,centre,age,0.);}
             }
-        }else if(victory>.5){
-            // A warm radial fracture collapses to the hart's heart.
-            let turn=atan2(room.y,dot(room.xz,normalize(burst.zx*vec2f(1.,-1.)+.00001))+.00001);
-            let spoke=pow(abs(cos(turn*11.+fissure(turn*19.,1.))),19.);
-            let sparks=line(around-1.6*age,1.9)*spoke*(1.-smoothstep(.09,.31,age));
-            let caustic=line(d0-.63,11.)*line(age-.45,6.);
-            c+=amber*(sparks*.87+caustic*.45+line(d0,3.8)*.26)*pulse;
         }
     }
     if(p[0].z>.001){
-        let dir=h-p[0].xy;
-        let axis=vec3f(dir.x,0.,dir.y)/max(.001,length(dir));
+        let axis=vec3f(sin(p[3].w),0.,-cos(p[3].w));
         let origin=vec3f(p[0].x,1.16+p[1].x,p[0].y);
         c+=veil(eye,ray,limit,origin,axis,p[0].z,p[0].w,t);
     }
-    if(spell>.001 && victory<.5 && !warm){
+    if(spell>.001 && !warm){
         c+=spring(sky_eye,ray,limit,h,spell,t,0.);
     }
-    if(damage>.001){
-        let ring=length(room.xz)-6.4*(1.-exp(-5.*(1.-damage)));
-        let floorMask=1.-smoothstep(.06,.3,abs(room.y+1.42));
-        c+=amber*floorMask*(1.72*line(ring,23.)+.47*line(ring+.34,44.))*damage;
-    }
-    if(p[3].w>.001){
-        let a=p[3].xyz-eye;
-        let b=p[4].xyz-eye;
-        let d=p[5].xyz-eye;
-        let e=p[6].xyz-eye;
-        let f=p[7].xyz-eye;
-        let r=min(min(streak(a,b,ray,limit),streak(b,d,ray,limit)+.015),
-                  min(streak(d,e,ray,limit)+.043,streak(e,f,ray,limit)+.072));
-        c+=p[3].w*(aqua*.73*line(r,9.)+amber*2.13*line(r,53.)+lapis*.38*line(r,3.8));
+    for(var i=4;i<8;i++){
+        if(p[i].w>0. && p[i].w<1.){
+            c=smoulder(c,eye,ray,limit,p[i].xyz,p[i].w);
+        }
     }
     return vec4f(c,colour.a);
 }

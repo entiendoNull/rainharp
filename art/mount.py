@@ -1,7 +1,7 @@
 """Mount from either side. Play the contact constraints backwards to step down."""
 
 import numpy as np
-from dawn import CARRY, GRIP, TILT, mix, stowed
+from dawn import GRIP, mix, stowed
 from motion import JOINTS, SHIN, THIGH, angles, smooth, solve
 from scipy.interpolate import PchipInterpolator
 from scipy.spatial.transform import Rotation as R
@@ -20,11 +20,7 @@ def keys(*rows):
 def transitions(rest, seat):
     for side, name in [(1, "mount-left"), (-1, "mount-right")]:
         roots, q = swing(side, rest, seat)
-        offset, rotation = stowed(roots, q, "rest")
-        # Carry Dawn on the cape, with the same final pitch as seat-rest.
-        tilt = [TILT["run"] * smooth((i - 22) / 47) for i in range(len(q))]
-        pitch = R.from_euler("x", np.array(tilt)[:, None], degrees=True)
-        carried = R.from_quat(rotation) * CARRY.inv() * pitch * CARRY
+        carried = stowed(roots, q, "mount")
         # Move the continuous part of the root track into Place. Exact blends
         # Place across a clip change, so both sides must meet in the same frame.
         for key in range(len(roots)):
@@ -33,7 +29,7 @@ def transitions(rest, seat):
             roots[key] -= (
                 np.array([side * 0.72 * step, 0.8075 * lift, -0.10 * step]) / 1.09
             )
-        yield name, roots, q, (offset, carried.as_quat())
+        yield name, roots, q, carried
 
 
 def swing(s, rest, seat):

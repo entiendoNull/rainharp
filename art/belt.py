@@ -751,6 +751,57 @@ def bezel():
     return im
 
 
+ORDER = (0, 2, 1, 3)
+
+
+def roles(im):
+    for x, name, shade, ink in [
+        (293, "ATTACK", (42, 15, 12), (255, 209, 127)),
+        (475, "DEFENCE", (7, 27, 34), (175, 247, 236)),
+    ]:
+        edge = mask(im)
+        plate = mask(im)
+        pts = [
+            (x + u, v)
+            for u, v in [
+                (-88, 55),
+                (-78, 25),
+                (-59, 18),
+                (59, 18),
+                (78, 25),
+                (88, 55),
+                (-88, 55),
+            ]
+        ]
+        polygon(plate, pts)
+        colour(im, plate, shade)
+        stroke(edge, pts, 3.8)
+        emboss(im, edge, GOLD, 1.3, 1.2)
+        glyph = mask(im)
+        font = ImageFont.truetype(FONT, 21 * S, index=1)
+        ImageDraw.Draw(glyph).text(
+            ((x + 13) * S, 36 * S), name, font=font, anchor="mm", fill=255
+        )
+
+        def icon(points, x=x):
+            return [(x - 56 + a, 37 + b) for a, b in points]
+
+        if name == "DEFENCE":
+            polygon(
+                glyph, icon([(-9, -7), (0, -10), (9, -7), (7, 4), (0, 11), (-7, 4)])
+            )
+            polygon(
+                glyph, icon([(-6, -5), (0, -7), (6, -5), (4, 3), (0, 7), (-4, 3)]), 0
+            )
+        else:
+            for d in (-1, 1):
+                stroke(glyph, icon([(-9 * d, 10), (8 * d, -8)]), 3.3)
+                stroke(glyph, icon([(-10 * d, 0), (-d, 9)]), 2.6)
+                polygon(glyph, icon([(10 * d, -11), (4 * d, -8), (8 * d, -4)]))
+        colour(im, blur(glyph, 2.1), ink, 0.28)
+        colour(im, glyph, ink)
+
+
 def railing():
     im = blank(768, 208)
     _, y = coords(im)
@@ -816,7 +867,7 @@ def railing():
             (xx - 25, 158),
             (xx + 25, 158),
             (xx + 16, 174),
-            (xx, 188),
+            (xx, 193),
             (xx - 16, 174),
             (xx - 25, 158),
         ]
@@ -826,9 +877,9 @@ def railing():
         stroke(m, pts, 3.9)
         emboss(im, m, GOLD, 1.72, 0.6)
         digit = mask(im)
-        f = ImageFont.truetype(FONT, round(25 * S), index=1)
+        f = ImageFont.truetype(FONT, round(30 * S), index=1)
         ImageDraw.Draw(digit).text(
-            (xx * S, 168 * S), str(k + 1), font=f, anchor="mm", fill=255
+            (xx * S, 170 * S), str(ORDER[k] + 1), font=f, anchor="mm", fill=255
         )
         colour(im, blur(digit, 2.0), (255, 169, 74), 0.63)
         colour(im, digit, (255, 243, 202))
@@ -849,6 +900,7 @@ def railing():
         stroke(wire, curve(p(0, 189), p(23, 172), p(41, 196), p(66, 180)), 1.28)
     emboss(im, top, GOLD, 1.55, 0.76, 0.045)
     emboss(im, wire, GOLD, 0.81, 0.56, 0.05)
+    roles(im)
     jewel(im, 384, 45, 7, 12)
     jewel(im, 384, 182, 5.2, 9)
     left = bezel()
@@ -1008,7 +1060,8 @@ def proof(strip):
         bar.alpha_composite(strip.crop((256, 208, 384, 336)), (x, 46))
     for k in range(4):
         bar.alpha_composite(
-            strip.crop((88 * k, 336, 88 * k + 88, 424)), (202 + 92 * k, 66)
+            strip.crop((88 * ORDER[k], 336, 88 * ORDER[k] + 88, 424)),
+            (202 + 92 * k, 66),
         )
     bar.alpha_composite(strip.crop((448, 336, 552, 464)), (194, 46))
     im.alpha_composite(bar, (0, 354))

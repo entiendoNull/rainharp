@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_1334,
+    logic: 0x62da_7702_891b_1335,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -25,6 +25,7 @@ pub struct Args {
     pub paused: bool,
     pub walk_test: bool,
     pub fight_test: bool,
+    pub ride_test: bool,
     pub market_test: bool,
     pub hall_test: bool,
 }
@@ -70,7 +71,7 @@ impl Walk {
         {
             q.steer = 75;
         }
-        let lock = q.fighting() || q.released() && q.age < 48;
+        let lock = q.fighting() || q.aftermath() && q.age < 48;
         q.focus += ((lock as u8 as f32) - q.focus) * 0.065;
         if lock
             && !q.aimed
@@ -148,7 +149,26 @@ impl Walk {
                 _ => "",
             };
         }
-        let riding = self.ride(p.pressed("use"), wish, p.held("sprint"), p.held("walk"));
+        if args.ride_test {
+            // Ride the same road as the player, including the two busiest patrols.
+            if self.ticks == 1 {
+                self.position = realm::point(196., -1.);
+                self.rowan.at = self.position;
+                self.rowan.mounted = true;
+                self.rowan.seat = ride::SWING;
+                self.heading = self.rowan.heading;
+            }
+            self.yaw = std::f32::consts::FRAC_PI_2
+                + std::f32::consts::PI * ward::ease((self.ticks as f32 - 2600.) / 155.);
+            self.pitch = -0.10;
+            wish = forward(self.yaw);
+        }
+        let riding = self.ride(
+            p.pressed("use"),
+            wish,
+            args.ride_test || p.held("sprint"),
+            p.held("walk"),
+        );
         self.intents(input, wish, demo, cues);
         if self.rowan.seat == 1 {
             cues.push("slip");
@@ -175,9 +195,9 @@ impl Walk {
         }
         let prev = self.position;
         let mut next = prev + self.velocity * (1. / 60.);
-        // Follow the planted step into an exposed seam. Manual retreat
+        // Step into physical reach before contact. Manual retreat
         // and a dodge can still break the approach.
-        if q.cutting() && q.beat == quest::Beat::Open && q.frame < q.contact_frame() {
+        if q.cutting() && q.fighting() && q.frame < q.contact_frame() {
             let gap = q.hart - prev;
             let remaining = q.contact_frame() - q.frame;
             if gap.length() <= quest::REACH && gap.dot(wish) >= 0. && remaining <= 13 {
@@ -258,8 +278,25 @@ impl Walk {
         } else {
             skywalk::incline(self.position, forward(angle))
         };
-        let pitch =
-            (self.pitch - 0.05236 - self.seated() * 0.093 + 0.73 * slope) * (1. - a) + 0.111 * a;
+        // Raise the boom over an intervening horse as the rider steps off.
+        // Taper across both ends of the barrel and leave targeting alone.
+        let mut cover = 0_f32;
+        let to_horse = self.rowan.at - self.position;
+        if to_horse.length_squared() < 52. && !q.aimed {
+            for along in [-0.74, 0., 0.88] {
+                let d = to_horse + forward(self.rowan.heading) * along;
+                let depth = -d.dot(forward(angle));
+                let gap = (d.dot(right(angle)) - 0.18 * depth).abs();
+                let cross = ward::ease((1.38 - gap) / 1.08)
+                    * ward::ease((5.65 - depth) / 1.42)
+                    * ward::ease((depth - 0.18) / 1.6);
+                cover = cover.max(cross);
+            }
+        }
+        let lift = cover * (1. - self.seated()) * (1. - close) * (1. - self.portrait);
+        let pitch = (self.pitch - 0.40 * lift - 0.05236 - self.seated() * 0.093 + 0.73 * slope)
+            * (1. - a)
+            + 0.111 * a;
         let line = forward(angle) * cos(pitch) + Vec3::Y * sin(pitch);
         let side = right(angle);
         let seat = self.seated();
@@ -437,6 +474,7 @@ impl Game for TheGame {
             let before = s.stride;
             s.advance(input, args, &mut cues);
             s.make_room(&mut cues);
+            s.idle_horse(&mut cues);
             let x = s.position.x;
             let danger = s.quest.fighting() || s.pack.focus != hunt::NONE;
             s.realm.update(x, danger);
@@ -473,17 +511,16 @@ impl Game for TheGame {
             }
         }
         // Several attackers can connect on one tick. Play coincident samples
-        // once and leave headroom for a spell and its killing impact.
-        let layered =
-            cues.contains(&"release") && (cues.contains(&"storm") || cues.contains(&"break"));
+        // once and leave headroom for overlapping impacts.
         for (i, &name) in cues.iter().enumerate() {
             if cues[..i].contains(&name) {
                 continue;
             }
             let gain = match name {
-                "storm" | "release" | "break" if layered => 0.39,
-                "storm" | "release" | "break" => 0.67,
-                "gather" | "swell" | "deflect" | "ward" => 0.60,
+                "storm" | "break" => 0.67,
+                "steel" => 0.74,
+                "ash" => 0.38,
+                "gather" | "deflect" | "ward" => 0.60,
                 "stone" | "thud" | "scrape" => 0.45,
                 _ => 0.52,
             };

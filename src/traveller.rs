@@ -227,25 +227,9 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
         .look(ModelLook::of(Model::named("traveller.glb")))
         .look(Animate(animation));
     if (s.rowan.at - s.position).length() < 68. {
-        let (moving, fast) = s.horse_gait();
-        let rest = cycle("courser-rest", (s.ticks % 720) as f32, 1.);
-        let trot = cycle(
-            "courser-trot",
-            s.horse_phase() * 60.,
-            if s.riding() {
-                speed
-            } else {
-                s.rowan.trot / 3.45
-            },
-        );
-        let gallop = cycle("courser-gallop", s.stride * 60., speed);
-        let anim = LIB.with(|lib| {
-            if moving < 1. {
-                blend_runs(lib, rest, trot, moving)
-            } else {
-                blend_runs(lib, trot, gallop, fast)
-            }
-        });
+        let m = s.horse_motion();
+        let sample = |(clip, tick, speed)| cycle(clip, tick, speed);
+        let anim = LIB.with(|lib| blend_runs(lib, sample(m.first), sample(m.second), m.weight));
         out.instance("Rowan")
             .look(Place(s.horse_pose()))
             .look(ModelLook::of(Model::named("rowan.glb")))
@@ -325,7 +309,11 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             ("ash-rush", h.phase * 60., h.speed / (scale * 4.38)),
             ease(0., 1.4, h.speed),
         ),
-        Beat::Paw => fade(idle, ("ash-rush", 0., 0.), ease(5., 72., f)),
+        Beat::Paw => fade(
+            idle,
+            ("ash-rush", 0., 0.),
+            ease(3., crate::quest::WINDUP as f32 - 6., f),
+        ),
         Beat::Rush | Beat::Sweep if q.parry > 0 => {
             // Hold at contact, then fold the arm back away from the Veil.
             let t = (PARRY - q.parry) as f32;
@@ -345,13 +333,13 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             )
         }
         Beat::Coil if press > 0. && f >= 25. => fade(
-            ("ash-low", 18. * ease(0., 65., f), 0.),
+            ("ash-low", 18. * ease(0., crate::quest::SWEEP as f32, f), 0.),
             rocked,
-            press * ease(25., 31., f) * ease(65., 53., f),
+            press * ease(25., 31., f) * ease(crate::quest::SWEEP as f32, 34., f),
         ),
         Beat::Coil => fade(
             idle,
-            ("ash-low", 18. * ease(0., 65., f), 0.),
+            ("ash-low", 18. * ease(0., crate::quest::SWEEP as f32, f), 0.),
             ease(0., 25., f),
         ),
         Beat::Sweep => fade(("ash-low", 18. + f, 1.), spent, ease(13., 25., f)),
@@ -369,11 +357,11 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
         Beat::Break => fade(
             ("stagger", (10. + f * 0.55).min(33.), 0.55),
             idle,
-            ease(24., 48., f),
+            ease(12., 24., f),
         ),
-        Beat::Leap => {
+        Beat::Fallen => {
             // The first key of fall matches key 16 of stagger.
-            scale *= 1. - 0.999 * ease(32., 55., f);
+            scale *= 1. - 0.999 * ease(23., crate::hunt::VANISH as f32, f);
             if f < 13. {
                 one(("stagger", 10. + 6. * ease(0., 13., f), 0.))
             } else {
@@ -425,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn dawn_tracks_the_catch_and_each_glove_and_upwell_follows_the_tip() {
+    fn dawn_tracks_the_catch_and_each_glove_and_only_casts_emit_water() {
         let mut sim = Sim::new::<TheGame>(
             Args {
                 fight_test: true,
@@ -503,8 +491,9 @@ mod tests {
             {
                 continue;
             }
-            let water = crate::ward::stream(&s).unwrap().0;
+            let stream = crate::ward::stream(&s);
             if s.quest.action == Action::Draw {
+                let water = stream.unwrap().0;
                 assert!(
                     (placement(&s).transform(palm) - water).length() < 0.002,
                     "palm {:?} water {:?} at {}",
@@ -516,13 +505,11 @@ mod tests {
                 continue;
             }
             let tip = placement(&s).transform(at(blade, Vec3::new(0., 0., 1.14)));
-            assert!(
-                (tip - water).length() < 0.002,
-                "tip {tip:?} stream {water:?}"
-            );
+            assert!((tip - crate::ward::tip_at(&s, s.quest.frame)).length() < 0.002);
+            assert!(stream.is_none());
             hits += 1;
         }
-        assert_eq!(hits, 4);
+        assert_eq!(hits, 5);
         assert_eq!(cast_ticks, 38);
     }
 

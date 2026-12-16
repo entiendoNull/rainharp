@@ -4,7 +4,7 @@ from math import cos, pi, sin, tau
 from random import choice, seed
 from random import uniform as rand
 
-import hart
+import spells
 from grove import (
     bark,
     copper,
@@ -299,4 +299,4 @@ def build():
 
     district.build(court, arch, seed_lamp)
 
-    hart.build()
+    spells.build()

@@ -274,24 +274,28 @@ def gate(x, y, scale, blocks):
     orb("window", (x, y, h + 8.37 * scale), 0.444 * scale, light, 9, 1, 1.88)
 
 
+def straw(style):
+    return (
+        choice(
+            [
+                (0.245, 0.351, 0.049),
+                (0.32, 0.43, 0.115),
+                (0.74, 0.52, 0.085),
+                (0.48, 0.422, 0.093),
+            ]
+        )
+        if style < 2
+        else choice([(0.184, 0.216, 0.139), (0.403, 0.29, 0.109)])
+    )
+
+
 def grass():
     # Blades have their roots at local zero. Exact's wind bends the tips in each clump.
     for style in range(3):
         group("@wheat" + str(style))
         for i in range(174):
             p = (rand(-2.2, 2.2), rand(-2.2, 2.2), -0.079)
-            hue = (
-                choice(
-                    [
-                        (0.245, 0.351, 0.049),
-                        (0.32, 0.43, 0.115),
-                        (0.74, 0.52, 0.085),
-                        (0.48, 0.422, 0.093),
-                    ]
-                )
-                if style < 2
-                else choice([(0.184, 0.216, 0.139), (0.403, 0.29, 0.109)])
-            )
+            hue = straw(style)
             for j in range(3):
                 a = tau * j / 3 + rand(-0.64, 0.64)
                 h = rand(0.24, 0.69) * (0.62 if style == 2 else 1)
@@ -318,6 +322,25 @@ def grass():
                         ],
                         (0.914, 0.762, 0.328) if style == 0 else (0.885, 0.843, 0.723),
                     )
+
+    # Single broad blades carry the colour of the meadow past the flowers.
+    # An eight metre tile costs less than a tenth as much per square metre.
+    for alpine in (False, True):
+        name = "@heath" if alpine else "@meadow"
+        group(name)
+        vs, ix = meshes[name, "reed"]
+        for _ in range(340):
+            base = (rand(-4.15, 4.15), rand(-4.15, 4.15), -0.13)
+            a = rand(0, tau)
+            h = rand(0.41, 0.78) * (0.73 if alpine else 1)
+            w = rand(0.127, 0.231)
+            c = straw(2 if alpine else 0)
+            n = (cos(a) * 0.8, sin(a) * 0.8, 0.6)
+            i = len(vs)
+            for s in (-1, 1):
+                vs.append((radial(base, w, a + s * 1.57), n, mul(c, 0.44)))
+            vs.append((radial(base, h * 0.42, a, h), n, mul(c, 1.30)))
+            ix.extend((i, i + 1, i + 2))
 
 
 def build(file):

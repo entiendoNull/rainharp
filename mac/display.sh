@@ -20,8 +20,9 @@ for route in "${@:-walk}"; do
         hall) mode=RAINHARP_HALL ;;
         market) mode=RAINHARP_MARKET ;;
         walk) mode=RAINHARP_WALK ;;
+        ride) mode=RAINHARP_RIDE ;;
         fight) mode=RAINHARP_FIGHT ;;
-        *) echo "fix: use ./mac/display.sh walk hall market fight"; exit 1 ;;
+        *) echo "fix: use ./mac/display.sh walk hall market fight ride"; exit 1 ;;
     esac
     touch "$dir/$route.log"
     caffeinate -di open -W -n --stderr "$dir/$route.log" --env "$mode=1" \

@@ -23,14 +23,13 @@ pub struct River {
 pub struct Edge {
     amount: [f32; 4],
 }
-// Exact gives a post effect eight vec4 slots. Only schedule this second
-// depth pass while a spell or the wake of a cut is visible.
+// Four spell uniforms leave four independent death plumes in the same depth pass.
 #[derive(Clone, Copy, Debug, PartialEq, Data)]
 pub struct Magic {
     ward: [f32; 4],
     source: [f32; 4],
     heart: [f32; 4],
-    trace: [f32; 4],
+    hand: [f32; 4],
     one: [f32; 4],
     two: [f32; 4],
     three: [f32; 4],
@@ -56,7 +55,7 @@ impl Effect for Magic {
             blend: ParameterKind::Blend,
         },
         SnippetField {
-            name: "trace",
+            name: "hand",
             blend: ParameterKind::Blend,
         },
         SnippetField {
@@ -80,81 +79,64 @@ impl Effect for Magic {
         p.vec4(self.ward);
         p.vec4(self.source);
         p.vec4(self.heart);
-        p.vec4(self.trace);
-        p.vec4(self.one);
-        p.vec4(self.two);
-        p.vec4(self.three);
-        p.vec4(self.four);
+        p.vec4(self.hand);
+        for plume in [self.one, self.two, self.three, self.four] {
+            p.vec4(plume);
+        }
     }
 }
 
 fn magic(s: &Walk) -> Option<Magic> {
     let q = s.quest;
-    let contact = ward::contact(s);
-    let offset = q.frame as i32 - q.contact_frame() as i32;
-    let cutting = q.cutting() && (-10..=15).contains(&offset);
     let drawing = q.action == Action::Draw && q.frame < 18;
-    let lift = q.action == Action::Finish && q.frame < FINISH;
-    if !cutting && !drawing && !lift && q.shield == 0 && q.resonance == 0 && contact >= 53. {
+    let mut smoke = [[0.; 4]; 4];
+    // Corpses keep their own clocks even when combat focus changes.
+    let mut count = 0;
+    for h in &s.pack.hunters {
+        if h.alive()
+            || h.clock >= crate::hunt::SMOKE
+            || (h.at - s.position).length_squared() > 65. * 65.
+        {
+            continue;
+        }
+        smoke[count] = [
+            h.at.x,
+            h.at.y,
+            h.at.z,
+            (h.clock + 1) as f32 / crate::hunt::SMOKE as f32,
+        ];
+        count += 1;
+        if count == smoke.len() {
+            break;
+        }
+    }
+    if !drawing && q.shield == 0 && q.resonance == 0 && count == 0 {
         return None;
     }
-    // Position samples use xyz. The fourth components carry the envelopes
-    // so the hand, blade and storm all fit in Exact's eight effect uniforms.
-    let trace = |ago, value| {
-        let v = if cutting {
-            ward::tip_at(s, q.frame.saturating_sub(ago))
-        } else {
-            Vec3::ZERO
-        };
-        [v.x, v.y, v.z, value]
-    };
-    let power = ward::ease((offset + 10) as f32 / 7.) * ward::ease((15 - offset) as f32 / 11.);
-    let charge = if drawing {
-        (q.frame + 1) as f32 / 18.
+    let center = if drawing { q.target } else { q.spring };
+    let (a, charge) = if drawing {
+        (ward::stream(s)?.0, (q.frame + 1) as f32 / 18.)
     } else {
-        0.
-    };
-    let pulse = q.resonance as f32 / 64.;
-    let storm = if !cutting && !drawing { pulse } else { 0. };
-    let center = if drawing {
-        q.target
-    } else if storm > 0. {
-        q.spring
-    } else if q.fighting() || q.released() {
-        q.hart
-    } else {
-        s.position + crate::forward(s.heading) * 2.
-    };
-    let gather = if lift {
-        ward::ease(q.frame as f32 / FINISH as f32)
-    } else {
-        0.
-    };
-    let tip = if drawing {
-        let (hand, _, _) = ward::stream(s)?;
-        [hand.x, hand.y, hand.z, 0.]
-    } else {
-        trace(0, if cutting { power } else { 0. })
+        (Vec3::ZERO, 0.)
     };
     Some(Magic {
         ward: [s.position.x, s.position.z, q.veil_radius(), q.surge()],
         source: [
             s.position.y,
             center.y,
-            q.resonance as f32 / 64.,
-            q.water_time(),
+            if drawing {
+                0.
+            } else {
+                q.resonance as f32 / 64.
+            },
+            s.ticks as f32 / 60.,
         ],
-        heart: [
-            center.x,
-            center.z,
-            (1. - contact / 53.).max(0.),
-            q.released() as u8 as f32,
-        ],
-        trace: tip,
-        one: trace(2, charge),
-        two: trace(4, storm),
-        three: trace(6, gather),
-        four: trace(8, q.spell as f32),
+        heart: [center.x, center.z, charge, q.spell as f32],
+        hand: [a.x, a.y, a.z, s.heading],
+        one: smoke[0],
+        two: smoke[1],
+        three: smoke[2],
+        four: smoke[3],
     })
 }
 impl Effect for Edge {
@@ -463,7 +445,7 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             q.ward() * (105000. + q.parry as f32 * 8100.),
         );
     }
-    if q.resonance > 0 && !q.released() {
+    if q.resonance > 0 {
         let age = 1. - q.resonance as f32 / 64.;
         let storm = q.spell == 1;
         let flash = if storm {
@@ -487,27 +469,12 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             );
         }
     }
-    if q.fighting() || q.released() {
-        let contact = ward::contact(s);
-        let power = if contact < 40. {
-            205000. * (1. - ward::ease(contact / 40.)) + 1150000. * ward::ease(1. - contact / 7.)
-        } else if q.beat == Beat::Open {
-            133000. + 18000. * cos(t * 6.)
-        } else {
-            38500.
-        };
-        let hue = if contact < 12. || q.released() {
-            [1., 0.54, 0.18]
-        } else if matches!(q.beat, Beat::Paw | Beat::Rush | Beat::Sweep | Beat::Coil) {
-            [1., 0.212, 0.049]
-        } else {
-            aqua
-        };
+    if q.fighting() && q.beat == Beat::Open {
         lamp(
-            "Jewel",
-            q.hart + Vec3::Y * 1.35 + crate::forward(q.facing) * 1.31,
-            hue,
-            power,
+            "Upwell light",
+            q.hart + Vec3::Y * 1.35,
+            [0.11, 0.85, 1.],
+            103000. + 18000. * cos(t * 6.),
         );
     }
     if q.flow > 0 {
@@ -609,11 +576,9 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
     }
     view.post(look.grade);
     let q = s.quest;
-    let (a, b, v) = ward::stream(s)
-        .filter(|_| !q.released())
-        .unwrap_or_default();
+    let (a, b, v) = ward::stream(s).unwrap_or_default();
     let dir = crate::forward(q.facing);
-    let impact = ward::contact(s);
+
     let clock = q.clock as f32;
     let warning = if q.fighting() && q.parry == 0 {
         match q.beat {
@@ -628,14 +593,12 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
     };
     let glow = if q.fighting() && q.beat == Beat::Open {
         1.
-    } else if q.fighting() && q.beat == Beat::Tired {
-        0.35
     } else {
         0.
     };
     view.post(River {
         hart: [q.hart.x, q.hart.z, dir.x, dir.z],
-        warning: [warning, q.run, glow, ward::ease(1. - impact / 39.)],
+        warning: [warning, q.run, glow, 0.],
         palm: [a.x, a.y, a.z, v],
         aim: [b.x, b.y, b.z, q.aimed as u8 as f32],
         tide: [q.water(), q.flow as f32, s.position.y, q.hurt as f32],

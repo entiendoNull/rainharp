@@ -64,14 +64,12 @@ pub fn output(
     exact_game_native_sound::consumer(&bank(), run, reader)
 }
 #[cfg(not(target_arch = "wasm32"))]
-const SPELLS: [(&str, &[u8]); 7] = [
+const SPELLS: [(&str, &[u8]); 5] = [
     ("gather", include_bytes!("../assets/storm/gather.pcm")),
     ("storm", include_bytes!("../assets/storm/storm.pcm")),
     ("ward", include_bytes!("../assets/storm/ward.pcm")),
     ("deflect", include_bytes!("../assets/storm/deflect.pcm")),
-    ("swell", include_bytes!("../assets/storm/swell.pcm")),
     ("break", include_bytes!("../assets/storm/break.pcm")),
-    ("release", include_bytes!("../assets/storm/release.pcm")),
 ];
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -92,11 +90,11 @@ pub fn bank() -> exact_game_audio::Audio {
         ("sole", 1),
         ("hoof", 1),
         ("splash", 1),
-        ("lift", 2),
+        ("steel", 1),
         ("unsling", 1),
         ("stone", 2),
         ("scrape", 2),
-        ("breath", 2),
+        ("ash", 2),
         ("channel", 6),
         ("slip", 1),
         ("pour", 3),
@@ -151,13 +149,14 @@ pub fn bank() -> exact_game_audio::Audio {
                         draw * ((v - mid) * 0.14 + 0.6 * mid + 0.4 * low)
                             + 0.085 * (phase * (566. + 182. * t)).sin() * (-8. * t).exp()
                     }
-                    "lift" => {
-                        let a = (-5.8 * (t - 0.266).abs()).exp();
-                        a * (low * 1.35 + 0.27 * mid + 0.178 * (phase * (172. + 221. * t)).sin())
-                            + 0.175
-                                * (phase * 440. + 0.76 * (phase * 3.1).sin()).sin()
-                                * (t * 3.1).min(1.)
-                                * (-2.7 * t).exp()
+                    "steel" => {
+                        let attack = (t * 2600.).min(1.);
+                        let low_hit = (phase * 78. + 4.8 * (1. - (-126. * t).exp())).sin();
+                        let ring = (phase * 1109.).sin() + 0.62 * (phase * 1763.).sin();
+                        attack
+                            * (0.55 * low_hit * (-22. * t).exp()
+                                + 0.21 * ring * (-19. * t).exp()
+                                + (0.71 * v + 0.44 * mid) * (-73. * t).exp())
                     }
                     "resolve" => {
                         let a = (t * 4.).min(1.) * (-0.944 * t).exp();
@@ -183,7 +182,7 @@ pub fn bank() -> exact_game_audio::Audio {
                                 * (phase * (66. - 6.7 * t)).sin()
                                 * (-4.3 * (t - 0.52).abs()).exp()
                     }
-                    "breath" => (0.273 * mid + 1.16 * low) * (-7. * (t - 0.214).abs()).exp(),
+                    "ash" => (0.37 * mid + 1.85 * low) * (-3.75 * (t - 0.35).abs()).exp(),
                     "stone" | "thud" => {
                         let pitch = if name == "stone" { 129. } else { 82. };
                         let bass = 0.58

@@ -69,13 +69,9 @@ fn the_market_is_peaceful_and_has_room_to_explore_both_sides() {
     assert!(state(&s).position.z > 7.);
 }
 
-#[test]
-fn the_native_keys_and_mouse_play_the_entire_encounter() {
+fn replay(input: &str, duration: u64, mut check: impl FnMut(u64, Walk)) {
     use exact_game_native::{held, Command, Options, Start};
-    use rainharp::{
-        quest::{Action, Stage},
-        sound,
-    };
+
     let options = Options::<TheGame> {
         title: "Patrol",
         start: Start::new(IDENTITY, Args::default()).seed(SEED),
@@ -90,14 +86,9 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
         },
     )
     .unwrap();
-    let mut keys = held::script(include_str!("quest.input"))
-        .unwrap()
-        .into_iter()
-        .peekable();
-    let mut orbit = 0.0f32;
+    let mut keys = held::script(input).unwrap().into_iter().peekable();
     let mut before = None;
-    let mut hits = 0;
-    for t in 0..2780 {
+    for t in 0..duration {
         while let Some((_, line)) = keys.next_if(|(at, _)| *at == t) {
             let held::Line::Event(event) = line else {
                 unreachable!()
@@ -107,13 +98,27 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
         }
         game.session.advance(1).unwrap();
         let s = state(game.sim());
-        let q = s.quest;
-        let h = s.pack.hunters;
+
         if let Some(p) = before {
             let d: exact_game_core::math::Vec3 = s.position - p;
             assert!(d.length() < 0.3, "jump on tick {t}");
         }
         before = Some(s.position);
+        check(t, s);
+    }
+}
+
+#[test]
+fn the_native_keys_and_mouse_play_the_entire_encounter() {
+    use rainharp::{
+        quest::{Action, Stage},
+        sound,
+    };
+    let mut orbit = 0.0f32;
+    let mut hits = 0;
+    replay(include_str!("quest.input"), 2780, |t, s| {
+        let q = s.quest;
+        let h = s.pack.hunters;
         if q.cutting() && q.frame == q.contact_frame() {
             hits += 1;
         }
@@ -137,7 +142,7 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
             2380 => {
                 assert!(q.fighting() && sound::music(&s)[4] > 0.3 && !h[0].alive() && h[1].alive())
             }
-            2480 => assert_eq!(q.action, Action::Finish),
+            2420 => assert_eq!(q.action, Action::Finish),
             2559 => assert!(q.heal > 0 && q.reuse[3] > 0 && !h[0].alive() && !h[1].alive()),
             2779 => assert!(
                 q.stage == Stage::Explore
@@ -146,6 +151,86 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
             ),
             _ => {}
         }
-    }
-    assert!(orbit > 0.4 && hits >= 3);
+    });
+    assert!(orbit > 0.4 && hits == 1, "orbit {orbit} hits {hits}");
+}
+
+#[test]
+fn the_patrol_can_be_beaten_with_only_the_sword() {
+    use rainharp::quest::{Action, Stage};
+    let mut swings = 0;
+    let mut overheads = 0;
+    replay(include_str!("steel.input"), 2620, |t, s| {
+        let q = s.quest;
+        assert!(q.action != Action::Draw && q.resonance == 0 && q.shield == 0);
+        assert!(rainharp::ward::stream(&s).is_none());
+        if q.cutting() && q.frame == q.contact_frame() {
+            if q.action == Action::Finish {
+                overheads += 1;
+            } else {
+                swings += 1;
+            }
+        }
+        let h = &s.pack.hunters;
+        if t == 2298 {
+            assert!(q.fighting() && !h[0].alive() && h[1].alive());
+            assert!(h[0].visible(s.position));
+        }
+        if t == 2430 {
+            assert!(q.aftermath() && !h[0].visible(s.position) && h[1].visible(s.position));
+        }
+        if t == 2619 {
+            assert_eq!(q.stage, Stage::Explore);
+            for foe in &h[..2] {
+                assert!(!foe.alive() && !foe.visible(s.position));
+            }
+        }
+    });
+    assert_eq!((swings, overheads), (4, 2));
+}
+
+#[test]
+fn grazing_yields_to_riding_and_the_loose_horse_stays_close() {
+    let mut last = None;
+    let mut home = None;
+    let mut walked = false;
+    let mut grazed = false;
+    replay(include_str!("pasture.input"), 4080, |t, s| {
+        let m = s.horse_motion();
+        if t < 1700 {
+            assert_ne!(m.second.0, "courser-graze");
+        }
+        if t == 2800 {
+            assert!(s.riding() && m.second.0 == "courser-graze" && m.weight > 0.98);
+        }
+        if t == 2840 {
+            assert!(s.velocity.length() > 0.1);
+        }
+        if t == 2848 {
+            assert!(m.second.0 == "courser-graze" && (0.1..0.8).contains(&m.weight));
+        }
+        if t == 2858 {
+            assert_ne!(m.second.0, "courser-graze");
+        }
+        if (2830..2860).contains(&t) {
+            s.tack(|name, id, pose| {
+                if name == "@rein" && id == 1 {
+                    if let Some(p) = last {
+                        let step: exact_game_core::math::Vec3 = pose.translation - p;
+                        assert!(step.length() < 0.25, "bridle at {t} moved {step:?}");
+                    }
+                    last = Some(pose.translation);
+                }
+            });
+        }
+        if t >= 3160 {
+            assert!(!s.riding());
+            let start = *home.get_or_insert(s.rowan.at);
+            let d = (s.rowan.at - start).length();
+            assert!(d < 2.71);
+            walked |= m.second.0 == "courser-walk" && d > 0.75;
+            grazed |= m.second.0 == "courser-graze" && m.weight > 0.98;
+        }
+    });
+    assert!(walked && grazed);
 }

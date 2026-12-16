@@ -112,7 +112,7 @@ fn main() -> Result<(), String> {
             previous = Some(event);
         }
         let mut joint = |name: &str, k: usize, p: exact_game_core::math::Pose| {
-            if matches!(name, "@rain" | "@shed") {
+            if name == "@rain" {
                 return;
             }
 
@@ -163,15 +163,25 @@ fn main() -> Result<(), String> {
             .unwrap();
         }
         if (s.rowan.at - s.position).length() < 68. {
-            let (moving, fast) = s.horse_gait();
-            let phase = s.horse_phase() * 60.;
-            let idle = (s.ticks % 720) as f32 * 0.5;
-            let (a, t, b, w) = if moving < 1. {
-                ("courser-rest", idle, "courser-trot", moving)
-            } else {
-                ("courser-trot", phase, "courser-gallop", fast)
+            let motion = s.horse_motion();
+            let at = |(name, tick, _)| {
+                (
+                    name,
+                    if matches!(name, "courser-rest" | "courser-graze") {
+                        tick * 0.5
+                    } else {
+                        tick
+                    },
+                )
             };
-            writeln!(joints, "{frame} rowan 0 {a} {t} {b} {phase} {w}").unwrap();
+            let (a, t) = at(motion.first);
+            let (b, phase) = at(motion.second);
+            writeln!(
+                joints,
+                "{frame} rowan 0 {a} {t} {b} {phase} {}",
+                motion.weight
+            )
+            .unwrap();
         }
         let pose = s.camera().pose;
         let v = pose.translation;

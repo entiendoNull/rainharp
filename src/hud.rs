@@ -144,8 +144,10 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
     let h = dims.height / scale;
     let x = w * 0.5;
     let mut p = Page { view, scale, i: 0 };
-    let left = x - 192.;
-    let base = h - 107.;
+    let zoom = 1.30;
+    p.scale *= zoom;
+    let left = x / zoom - 192.;
+    let base = h / zoom - 104.;
     p.art([0, 0, 768, 208], [left, base], 0.5, WHITE, 1);
     for (i, t) in [q.life as f32 / MAX_LIFE as f32, q.mana / 100.]
         .into_iter()
@@ -170,8 +172,8 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         };
         p.text(&value, x + 32., base + 48., 12., IVORY, true, true);
     }
-    for i in 0..4 {
-        let at = left + 101. + 46. * i as f32;
+    for (slot, i) in [0, 2, 1, 3].into_iter().enumerate() {
+        let at = left + 101. + 46. * slot as f32;
         let y = base + 33.;
         let selected = q.selected == i as u32 + 1
             || q.selected == 0
@@ -181,7 +183,7 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
                     _ => q.action == Action::Draw && q.spell == i as u32 + 1,
                 };
         let tint = if s.riding() || q.mana < COST[i] {
-            [105, 103, 112, 255]
+            [144, 143, 151, 255]
         } else {
             WHITE
         };
@@ -193,8 +195,8 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             p.text(
                 &format!("{:.1}", time / 60.),
                 at + 22.,
-                y + 14.,
-                14.,
+                y + 13.,
+                16.,
                 IVORY,
                 true,
                 true,
@@ -204,6 +206,8 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             p.art([448, 336, 104, 128], [at - 4., base + 23.], 0.5, WHITE, 4);
         }
     }
+    p.scale = scale;
+    let base = base * zoom;
     let stamp = s.realm.banner;
     if stamp > 0 && !q.controls && !q.aimed {
         let age = 246 - stamp;
@@ -273,8 +277,6 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             "{}     Left click to cast     Right click to cancel",
             SPELLS[q.selected.max(1) as usize - 1]
         )
-    } else if s.rowan.seat == crate::ride::SWING {
-        "E   Dismount".into()
     } else if s.can_mount() {
         "E   Mount Rowan".into()
     } else if q.retry > 0 {
@@ -286,9 +288,13 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
     };
     if !message.is_empty() && !q.controls {
         p.shade(x, base - 3., message.len() as f32 * 10. + 130., 43.);
-        p.text(&message, x, base - 11., 13., IVORY, true, true);
+        p.text(&message, x, base - 12., 15., IVORY, true, true);
     }
-    p.text("H   Controls", w - 60., h - 31., 11., GOLD, true, true);
+    if s.rowan.seat == crate::ride::SWING && !q.controls {
+        p.shade(w - 60., h - 46., 164., 36.);
+        p.text("E   Dismount", w - 60., h - 53., 13., IVORY, true, true);
+    }
+    p.text("H   Controls", w - 60., h - 31., 13., GOLD, true, true);
     if q.controls {
         let y = h * 0.5 - 178.;
         p.rect(x - 231., y, 462., 320., [18, 12, 16, 243], 1);

@@ -4,7 +4,7 @@ use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
     for name in [
-        "realm", "terrace", "skywalk", "grove", "palace", "mesh", "reach", "district", "hart",
+        "realm", "terrace", "skywalk", "grove", "palace", "mesh", "reach", "district", "spells",
     ] {
         println!("cargo:rerun-if-changed=art/{name}.py");
     }

@@ -7,7 +7,7 @@ use crate::{
     Walk,
 };
 use exact_game_core::{
-    math::{cos, sin, Pose, Quat, Vec3},
+    math::{cos, sin, Lerp, Pose, Quat, Vec3},
     Data,
 };
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
@@ -27,6 +27,7 @@ pub struct Rowan {
     shelter: Vec3,
     pub trot: f32,
     phase: f32,
+    idle: Idle,
 }
 impl Default for Rowan {
     fn default() -> Self {
@@ -43,10 +44,233 @@ impl Default for Rowan {
             shelter: Vec3::ZERO,
             trot: 0.,
             phase: 0.,
+            idle: Idle::default(),
         }
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
+struct Idle {
+    rest: f32,
+    elapsed: u32,
+    pause: u32,
+    graze: f32,
+    blend: f32,
+    home: Vec3,
+    steps: u32,
+    turn: f32,
+    walk: f32,
+}
+
 impl Walk {
+    pub fn idle_horse(&mut self, cues: &mut quest::Cues) {
+        let riding = self.riding();
+        let busy = self.quest.fighting() || self.pack.focus != crate::hunt::NONE;
+        let r = &mut self.rowan;
+        let a = &mut r.idle;
+        // A separate clock keeps the tail and ears out of step with breathing.
+        a.rest = (a.rest + 1. + 0.19 * sin(self.ticks as f32 * 0.0107)) % 720.;
+        if (a.elapsed == 0 && a.blend > 0.)
+            || r.approach
+            || r.trot > 0.
+            || busy
+            || riding
+                && (self.gait > 0.04
+                    || self.velocity.length() > 0.03
+                    || r.seat < SWING
+                    || r.braking)
+        {
+            a.elapsed = 0;
+            a.steps = 0;
+            a.walk = (a.walk - 0.12).max(0.);
+            a.blend = (a.blend - 0.065).max(0.);
+            if a.blend == 0. {
+                a.graze = 0.;
+            }
+            return;
+        }
+        if a.elapsed == 0 {
+            a.home = r.at;
+            a.pause = if riding {
+                183
+            } else if r.at.x < 184. {
+                932
+            } else {
+                127
+            };
+        }
+        a.elapsed = a.elapsed.saturating_add(1);
+        let muzzle = r.at + forward(r.heading) * 1.41;
+        let grass = crate::realm::pasture(muzzle)
+            && (crate::realm::ground(muzzle.x, muzzle.z) - r.at.y).abs() < 0.31;
+        let distance = (r.at - self.position).length();
+        let room = !riding && distance > 1.92 && distance < 42.;
+        if a.graze > 0. {
+            a.graze += 1. + 0.13 * sin(self.ticks as f32 * 0.019);
+            a.blend = ease(a.graze / 22.) * ease((480. - a.graze) / 22.);
+            if a.graze >= 480. {
+                a.graze = 0.;
+            }
+            return;
+        }
+        let market = (a.home.x - 40.).abs() < 1.1 && (a.home.z - 1.62).abs() < 0.8;
+        if a.steps > 0 || a.walk > 0. {
+            if !room {
+                a.steps = 0;
+            }
+            let step = if a.steps > 0 {
+                ease(a.steps as f32 / 24.)
+            } else {
+                0.
+            };
+            a.walk += (step - a.walk).clamp(-0.08, 0.06);
+            a.steps = a.steps.saturating_sub(1);
+            let heading = quest::turn(r.heading, a.turn, 0.022 * a.walk);
+            let goal = r.at + forward(heading) * (a.walk * 0.016);
+            let next = if market {
+                quest::walkable(r.at, goal)
+            } else {
+                crate::realm::land(goal, 0.92)
+            };
+            let d = (next - r.at).length();
+            if (next - a.home).length() > if market { 1.12 } else { 2.7 }
+                || (next - self.position).length() < 1.85
+                || d > 0.024
+                || !market && !crate::realm::pasture(next)
+            {
+                a.steps = 0;
+                if room {
+                    r.heading = heading;
+                }
+                return;
+            }
+            r.at = next;
+            r.heading = heading;
+            let old = r.phase;
+            r.phase = (old + d / 1.48) % 1.;
+            if (old * 4.) as i32 != (r.phase * 4.) as i32 {
+                cues.push("hoof");
+            }
+            return;
+        }
+        if !grass && !(market && room) {
+            return;
+        }
+        a.pause = a.pause.saturating_sub(1);
+        if a.pause == 0 {
+            let roll = sin(self.ticks as f32 * 0.811);
+            if room && (market || a.elapsed < 180 || roll > 0.13) {
+                let home = a.home - r.at;
+                a.turn = if home.length() > 0.8 {
+                    quest::angle(home)
+                } else {
+                    r.heading + 0.93 * roll
+                };
+                a.steps = if market {
+                    68
+                } else {
+                    (123. + 31. * roll) as u32
+                };
+                a.pause = if market {
+                    (736. + 200. * roll) as u32
+                } else {
+                    117
+                };
+            } else {
+                a.graze = 1.;
+                a.pause = (484. + 209. * roll) as u32;
+            }
+        }
+    }
+
+    pub fn horse_motion(&self) -> crate::traveller::Performance {
+        let r = self.rowan;
+        let a = r.idle;
+        let (moving, fast) = self.horse_gait();
+        let phase = self.horse_phase() * 60.;
+        let speed = if self.riding() {
+            self.velocity.length() / self.horse_stride()
+        } else {
+            r.trot / 3.45
+        };
+        let rest = ("courser-rest", a.rest, 1.);
+        let trot = ("courser-trot", phase, speed);
+        let (first, second, weight) = if a.blend > 0. {
+            (
+                if moving > 0.01 { trot } else { rest },
+                ("courser-graze", a.graze, 1.),
+                ease(a.blend),
+            )
+        } else if a.walk > 0. {
+            (
+                rest,
+                ("courser-walk", phase, a.walk * 0.96 / 1.48),
+                ease(a.walk),
+            )
+        } else if moving < 1. {
+            (rest, trot, moving)
+        } else {
+            (trot, ("courser-gallop", phase, speed), fast)
+        };
+        crate::traveller::Performance {
+            first,
+            second,
+            weight,
+        }
+    }
+
+    // Follow the neck and poll of the same takes used by the skin.
+    fn bit(&self, side: f32) -> Vec3 {
+        let perf = self.horse_motion();
+        let sample = |(clip, tick, _): (&str, f32, f32)| {
+            let phase = tick
+                / match clip {
+                    "courser-rest" => 240.,
+                    "courser-graze" => 480.,
+                    _ => 60.,
+                };
+            let t = phase * TAU;
+            let rot = |x: f32, y: f32| {
+                Quat::from_axis_angle(Vec3::Y, y * PI / 180.)
+                    * Quat::from_axis_angle(Vec3::X, x * PI / 180.)
+            };
+            let (shift, neck, poll) = if clip == "courser-graze" {
+                let drop = ease(phase.min(1. - phase) * 5.);
+                (
+                    Vec3::new(0., -0.072, 0.165) * drop,
+                    rot(98. * drop + 2. * cos(t * 4.), 7. * sin(t * 2.)),
+                    rot(-55. * drop + 3. * drop * sin(t * 9.), 4. * sin(t * 3.)),
+                )
+            } else if clip == "courser-rest" {
+                (
+                    Vec3::ZERO,
+                    rot(2. * cos(t), 5. * sin(t)),
+                    rot(2.4 * sin(2. * t), 3. * sin(t + 0.4)),
+                )
+            } else {
+                let (pace, n) = match clip {
+                    "courser-walk" => (0.38, 2.),
+                    "courser-trot" => (0.52, 2.),
+                    _ => (1., 1.),
+                };
+                (
+                    Vec3::ZERO,
+                    rot(2. * cos(t) + pace * 5. * sin(n * t - 0.9), 1.2 * sin(t)),
+                    rot(0., 0.),
+                )
+            };
+            (shift, neck, poll)
+        };
+        let (offset, a, b) = sample(perf.first);
+        let (next, c, d) = sample(perf.second);
+        let shift = offset.lerp(next, perf.weight);
+        let neck = a.lerp(c, perf.weight);
+        let poll = b.lerp(d, perf.weight);
+        let base = Vec3::new(0., 1.32, 0.48);
+        let head = Vec3::new(0., 1.80, 1.09);
+        let bit = Vec3::new(side * 0.112, 1.486, 1.311);
+        base + shift + neck.rotate(head - base + poll.rotate(bit - head))
+    }
+
     pub fn riding(&self) -> bool {
         self.rowan.mounted || self.rowan.seat > 0
     }
@@ -307,10 +531,14 @@ impl Walk {
             -0.056 - 0.038 * cos(2. * t - 1.94779),
             -0.058 + 0.068 * cos(t - 5.5292),
         );
+        let breathe = (1. - moving) * (1. - self.rowan.idle.walk);
+        let rest = self.ticks as f32;
+        let shift = (0.007 * sin(rest * 0.019) + 0.005 * sin(rest * 0.0281)) * breathe;
         Pose {
             translation: self.rowan.at + Vec3::Y * (bounce * 1.08),
             rotation: Quat::from_axis_angle(Vec3::Y, PI - self.rowan.heading)
-                * Quat::from_axis_angle(Vec3::X, tilt),
+                * Quat::from_axis_angle(Vec3::X, tilt)
+                * Quat::from_axis_angle(Vec3::Z, shift),
             scale: Vec3::splat(1.08),
         }
     }
@@ -337,22 +565,24 @@ impl Walk {
         let slack = ease((self.rowan.seat as f32 - 63.) / 26.);
         for i in 0..2 {
             let sign = i as f32 * 2. - 1.;
-            let bit = Vec3::new(
-                sign * 0.112,
-                1.486 - moving * (0.03 * cos(t) + 0.068 * nod),
-                1.311,
-            );
+            let bit = self.bit(sign);
             let held = Vec3::new(
                 sign * 0.144,
                 1.808 - 0.04 * moving * nod,
                 0.30 + moving * (0.02 + 0.05 * fast),
             );
             let grip = held * slack + Vec3::new(sign * 0.206, 1.428, 0.034) * (1. - slack);
+            let lowered = ease((1.36 - bit.y) / 0.82);
             let mut a = p.transform(bit);
             for j in 1..=8 {
                 let v = j as f32 / 8.;
                 let b = p.transform(
-                    bit + (grip - bit) * v + Vec3::new(sign * 0.093, -0.095, 0.) * sin(v * PI),
+                    bit + (grip - bit) * v
+                        + Vec3::new(
+                            sign * (0.093 + 0.115 * lowered),
+                            -0.095 + 0.07 * lowered,
+                            0.29 * lowered,
+                        ) * sin(v * PI),
                 );
                 let axis = (b - a).normalize_or_zero();
                 let side = axis.cross(Vec3::Y).normalize_or_zero();

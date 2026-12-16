@@ -14,8 +14,9 @@ pub const MAX_LIFE: u32 = 6;
 pub const COST: [f32; 4] = [16., 18., 32., 28.];
 pub const DELAY: [u32; 4] = [70, 150, 230, 520];
 pub const REACH: f32 = 4.2;
-pub const WINDUP: u32 = 84;
-pub const SWEEP: u32 = 65;
+pub const WINDUP: u32 = 59;
+pub const SWEEP: u32 = 46;
+pub const OPEN: u32 = 61;
 pub const CONTACT: u32 = 14;
 pub const FINISH: u32 = 41;
 pub const EQUIPPED: u32 = 59;
@@ -30,7 +31,7 @@ pub enum Stage {
     #[default]
     Explore,
     Fight,
-    Freed,
+    Aftermath,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub enum Beat {
@@ -44,7 +45,7 @@ pub enum Beat {
     Tired,
     Open,
     Break,
-    Leap,
+    Fallen,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub enum Action {
@@ -103,8 +104,8 @@ impl Quest {
     pub fn fighting(&self) -> bool {
         self.stage == Stage::Fight
     }
-    pub fn released(&self) -> bool {
-        self.stage == Stage::Freed && self.age < 140
+    pub fn aftermath(&self) -> bool {
+        self.stage == Stage::Aftermath && self.age < 94
     }
     pub fn water(&self) -> f32 {
         SEAL.x - self.flow as f32 * 0.175
@@ -177,7 +178,7 @@ impl Quest {
             0.68 * self.ward() * ease((7.7 - distance) / 3.2)
         } else if distance > REACH + 0.4 {
             0.
-        } else if self.released() {
+        } else if self.aftermath() {
             ease((58. - self.age as f32) / 42.)
         } else if self.fighting() {
             let frame = self.frame as f32;
@@ -325,7 +326,7 @@ impl Walk {
                 if q.equip == 23 {
                     cues.push("unsling")
                 }
-            } else if !q.released() || q.age > 58 {
+            } else if !q.aftermath() || q.age > 58 {
                 q.equip = q.equip.saturating_sub(1);
             }
         }
@@ -424,9 +425,6 @@ impl Walk {
         if q.action == Action::Free && q.queued && q.equip == EQUIPPED && q.fighting() {
             q.act(q.strike());
             q.target = q.hart;
-        }
-        if q.action == Action::Finish && q.frame == 5 {
-            cues.push("swell");
         }
         if q.cutting() && q.frame + 7 == q.contact_frame() {
             cues.push("slip");

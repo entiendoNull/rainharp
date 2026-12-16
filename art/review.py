@@ -14,7 +14,8 @@ output = base / "target"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 track = Path(sys.argv[-2])
-quest = track.name.startswith("quest-")
+pasture = track.name.startswith("pasture-")
+quest = pasture or track.name.startswith("quest-")
 hall = track.name.startswith("hall-")
 scene.name = (
     "Rainharp | Harp Hall"
@@ -149,11 +150,7 @@ if quest or hall:
         channels.setdefault((name, k), {})[int(tick)] = list(map(float, values))
 parts = {}
 for name, k in channels:
-    folder = (
-        "Hart"
-        if name in ("@brow", "@hart", "@fore", "@hind", "@shin", "@hock", "@neck")
-        else "Quest"
-    )
+    folder = "Effects"
     part = attach(name[1:].title() + " " + k, None, folder)
     part.empty_display_size = 0.07
     part.rotation_mode = "QUATERNION"
@@ -453,7 +450,14 @@ if quest:
         "06  Market conversation", (36.99, 1.14, 1.43), (34.68, 3.92, 1.12)
     )
     neighbours.data.lens = 46
-scene.frame_set(501 if hall else 398 if quest else 86)
+if pasture:
+    side = camera("07  The saddle", (-3.15, 1.66, 1.82), (0, 0.12, 1.91))
+    side.data.lens = 48
+    whole = camera("08  Rowan", (-4.2, 0.64, 1.45), (0, -0.17, 1.28))
+    whole.data.lens = 33
+    for shot in (side, whole):
+        shot.parent = parts["@tack", "0"]
+scene.frame_set(1304 if pasture else 501 if hall else 398 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -486,8 +490,8 @@ quest_marks = [
     (1102, "Sunburst"),
     (1113, "The Veil"),
     (1162, "Upwell"),
-    (1185, "First cut"),
-    (1245, "Overhead"),
+    (1185, "Overhead"),
+    (1199, "Last hit"),
     (1271, "Renewal"),
 ]
 hall_marks = [
@@ -505,13 +509,28 @@ hall_marks = [
     (1140, "Root Walk"),
     (1280, "Silk Market"),
 ]
+if pasture:
+    quest_marks = quest_marks[:10] + [
+        (1210, "Check the reins"),
+        (1304, "The mantle at rest"),
+        (1340, "Lower the head"),
+        (1408, "Graze"),
+        (1421, "Riding input"),
+        (1464, "Gallop"),
+        (1530, "Step down"),
+        (1640, "A few steps"),
+        (1810, "Return to grass"),
+    ]
 for frame, label in hall_marks if hall else quest_marks if quest else traveller_marks:
     mark = scene.timeline_markers.new(label, frame=frame)
     if quest and frame in (1, 354, 448, 1006, 1054):
         mark.camera = {354: stance, 1006: landing}.get(frame, player)
 
+    if pasture and frame in (1210, 1340, 1464, 1530):
+        mark.camera = side if frame in (1210, 1464) else whole
+
 if quest:
-    scene.camera = stance
+    scene.camera = side if pasture else stance
 
 for screen in bpy.data.screens:
     for area in screen.areas:
@@ -560,7 +579,12 @@ if quest:
     market["Review"] = (
         "Play the conversation with Space. Switch scenes to The east road for Rowan and the mountain road."
     )
-    bpy.context.view_layer.objects.active = stance
+    bpy.context.view_layer.objects.active = side if pasture else stance
+    if pasture:
+        scene["Review"] = (
+            "Space plays from the saddle. Frame 1408 shows grazing, 1421 the first step, 1464 the gallop and 1530 the dismount. Check the loose horse from 1640."
+        )
+
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(
     filepath=str(
@@ -568,6 +592,8 @@ bpy.ops.wm.save_as_mainfile(
         / (
             "Rainharp-Hall.blend"
             if hall
+            else "Rainharp-Pasture.blend"
+            if pasture
             else "Rainharp-Rowan.blend"
             if quest
             else "Rainharp-Hero.blend"
