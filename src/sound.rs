@@ -194,10 +194,8 @@ pub fn bank() -> exact_game_audio::Audio {
         bank = bank.sound(name, Source::Samples(Samples::mono(24000, samples)));
     }
     for name in crate::score::STEMS.into_iter().chain(["downbeat"]) {
-        bank = bank.sound(
-            name,
-            Source::Samples(Samples::stereo(24000, crate::score::render(name))),
-        );
+        let (hz, samples) = crate::score::render(name);
+        bank = bank.sound(name, Source::Samples(Samples::stereo(hz, samples)));
     }
     bank
 }

@@ -189,7 +189,7 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
     };
     let mut orbit = 0.0f32;
     let mut hits = 0;
-    replay(include_str!("quest.input"), 2780, |t, s| {
+    replay(include_str!("quest.input"), 2940, |t, s| {
         check_finisher(&s, 2459 - t as i64);
         let q = s.quest;
         let h = s.pack.hunters;
@@ -232,7 +232,8 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
                     .any(|n| n.xp == 25 && n.amount == 6 && n.age == 0));
             }
             2559 => assert!(q.heal > 0 && q.reuse[3] > 0 && !h[0].alive() && !h[1].alive()),
-            2779 => assert!(
+            2750 => assert_eq!(sound::music(&s), [0., 0., 0., 0., 0.34]),
+            2939 => assert!(
                 q.stage == Stage::Explore
                     && sound::music(&s)[2] > 0.23
                     && sound::music(&s)[4] == 0.
@@ -361,6 +362,21 @@ fn casting_at_a_distant_patrol_costs_nothing() {
 }
 
 #[test]
+fn rowan_splashes_only_inside_the_hollow_on_the_ride_to_the_gate() {
+    let mut contacts = 0;
+    replay(include_str!("crossing.input"), 1920, |_, s| {
+        let [x, z, age, power] = s.realm.rings[(s.realm.next as usize + 5) % 6];
+        if age == 0. && power > 0. {
+            assert!(s.rowan.mounted && power == 1.);
+            assert!((x - 177.).hypot(z + 1.) < 4.5);
+            assert!(s.position.y < 0.);
+            contacts += 1;
+        }
+    });
+    assert!(contacts >= 3, "{contacts} contacts");
+}
+
+#[test]
 fn the_ford_tracks_each_boot_and_galloping_hoof() {
     for (path, hoof) in [
         (include_str!("ford.input"), false),
@@ -390,10 +406,11 @@ fn the_high_ride_changes_score_and_footing_then_dismounts_on_ice() {
     replay(include_str!("crossing.input"), 5400, |t, mut s| {
         let score = rainharp::sound::music(&s);
         match t {
-            2840 => assert!(score[2] > 0.23 && score[3] == 0.),
-            3010 => assert!(score[2] > 0.1 && score[3] > 0.1),
-            3120 | 3900 | 5100 => assert!(score[3] > 0.22 && score[4] == 0.),
-            3310 | 3500 | 4270 => assert!(score[3] == 0. && score[4] > 0.33),
+            2800 | 3310 | 3500 | 3900 | 4270 => assert_eq!(score, [0., 0., 0., 0., 0.34]),
+            2840 => assert!(score[2] > 0. && score[3] == 0. && score[4] > 0.3),
+            3010 => assert!(score[2] > 0.1 && score[3] > 0.1 && score[4] == 0.),
+            3120 | 5100 => assert!(score[3] > 0.22 && score[4] == 0.),
+            4000 => assert!(score[3] > 0. && score[4] > 0.3),
             _ => {}
         }
         if previous == s.footfalls {

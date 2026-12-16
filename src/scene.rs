@@ -401,6 +401,7 @@ fn material(kind: &str) -> Material {
             .rim(0.41)
             .emissive([250., 3100., 4800.]),
         "cloth" => m.roughness(0.86).rim(0.21),
+        "banner" => m.roughness(0.78).translucency(0.16).rim(0.23).sway(0.86),
         "trim" => m.metallic(0.36).roughness(0.39),
         "stone" => m.roughness(0.64).pattern(SurfacePattern::Stone, 1.63, 0.14),
         "reed" => m.roughness(0.92).sway(7.7).translucency(0.63).casts(false),
@@ -459,7 +460,17 @@ pub fn register(r: &mut Renderer) -> AnimationState {
     batches(|i, _, kind, v, ix| {
         let vertices = v
             .chunks_exact(28)
-            .map(|p| Vertex::new(vec(p), vec(&p[12..])).colour(p[24..28].try_into().unwrap()))
+            .map(|p| {
+                let (mut point, mut normal) = (vec(p), vec(&p[12..]));
+                if kind == "banner" {
+                    // Exact weights wind by positive local height. Invert about the rail
+                    // so the entire top row has zero weight, even high in the mountains.
+                    let flip = |v: Vec3| Vec3::new(v.x, -v.y, -v.z);
+                    point = flip(point - vec(v));
+                    normal = flip(normal);
+                }
+                Vertex::new(point, normal).colour(p[24..28].try_into().unwrap())
+            })
             .collect();
         let indices = ix.chunks_exact(4).map(|k| word(k) as u32).collect();
         assert_eq!(solids.shape(Shape { vertices, indices }), ShapeId(i));
@@ -484,6 +495,16 @@ pub fn register(r: &mut Renderer) -> AnimationState {
 }
 fn sun() -> Vec3 {
     Vec3::new(-0.68, -0.82, 0.56).normalize_or_zero()
+}
+fn banner_pose(rail: Vec3, ticks: u32) -> Pose {
+    let phase = ticks as f32 * (2.4 / 60.) + rail.x * 0.47 + rail.z * 0.63;
+    let lift = 0.058 + 0.067 * sin(phase + 1.41) + 0.024 * sin(phase * 2.31 + 2.6);
+    Pose {
+        translation: rail,
+        rotation: Quat::from_axis_angle(Vec3::Z, lift)
+            * Quat::from_axis_angle(Vec3::X, std::f32::consts::PI),
+        ..Pose::IDENTITY
+    }
 }
 pub fn place(out: &mut GlobalOut, s: &Walk) {
     let wood = ward::ease((s.position.x - 55.) / 45.);
@@ -518,7 +539,7 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
     }
     l.atmosphere.wind = [0.6, 0.56, 0.052, 2.4];
     l.present_with_atmosphere(out);
-    batches(|i, name, _, _, _| {
+    batches(|i, name, kind, v, _| {
         if name.starts_with("@") || matches!(name, "Seed" | "Kiln sparks") {
             return;
         }
@@ -531,8 +552,13 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
         if s.position.x < 91. && wild && crate::forward(s.yaw).x < 0.44 {
             return;
         }
+        let pose = if kind == "banner" {
+            banner_pose(vec(v), s.ticks)
+        } else {
+            Pose::IDENTITY
+        };
         out.instance(&format!("{name}{i}"))
-            .look(Place(Pose::IDENTITY))
+            .look(Place(pose))
             .look(Solid::new(ShapeId(i), MaterialId(i)));
     });
 }
@@ -941,4 +967,38 @@ fn the_east_ramp_has_headroom_between_both_rails() {
             }
         }
     });
+}
+
+#[test]
+fn gate_banners_pivot_at_the_rail_and_lift_at_the_hem() {
+    let mut count = 0;
+    batches(|_, name, kind, v, _| {
+        if kind != "banner" {
+            return;
+        }
+        count += 1;
+        let rail = vec(v);
+        let mut pinned = 0;
+        let mut drop = 0.0_f32;
+        for vertex in v.chunks_exact(28) {
+            let at = vec(vertex);
+            assert!(at.y <= rail.y);
+            drop = drop.max(rail.y - at.y);
+            if at.y == rail.y {
+                assert_eq!(at.x, rail.x, "{name}");
+                pinned += 1;
+            }
+        }
+        assert!(pinned >= 2 && drop > 5., "{name}");
+        let mut travel = 0.0_f32;
+        for tick in (0..180).step_by(5) {
+            let pose = banner_pose(rail, tick);
+            let edge = pose.rotation.rotate(Vec3::Z);
+            assert!((edge + Vec3::Z).length() < 0.00001);
+            assert_eq!(pose.translation, rail);
+            travel = travel.max(pose.rotation.rotate(Vec3::Y * drop).x);
+        }
+        assert!(travel > 0.43, "{name} {travel}");
+    });
+    assert_eq!(count, 8);
 }

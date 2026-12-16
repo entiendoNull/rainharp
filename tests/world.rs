@@ -185,7 +185,7 @@ fn climbing_into_an_ambush_and_retreating_returns_the_local_score() {
     assert!(s.quest.life < MAX_LIFE);
     assert!(sound::music(&s)[4] > 0.32);
     s.position = point(578., 0.);
-    for _ in 0..190 {
+    for _ in 0..460 {
         s.resolve(&mut vec![]);
         s.realm.update(s.position.x, s.quest.fighting());
     }
@@ -422,10 +422,21 @@ fn battle_drums_bridge_a_short_break_in_sight() {
     for _ in 0..90 {
         r.update(300., true);
     }
-    for _ in 0..40 {
+    for quiet in [299, 300] {
+        for _ in 0..quiet {
+            r.update(300., false);
+            assert_eq!(r.tension, 1.);
+        }
+        if quiet == 299 {
+            r.update(300., true);
+        }
+    }
+    r.update(300., false);
+    assert!((0.9..1.).contains(&r.tension));
+    for _ in 0..140 {
         r.update(300., false);
     }
-    assert_eq!(r.tension, 1.);
+    assert_eq!(r.tension, 0.);
 }
 
 #[test]

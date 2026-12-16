@@ -333,17 +333,30 @@ def road():
     )
 
 
+# Five courses of basalt slope into the spring. The fourth joint is the waterline.
+SPRING = (177, 1, 4.48, 4.48, -0.069)
+
+
 def ruin():
     group("Ash hollow")
-    p = (177, 1, 0)
-    # Faults radiate from a buried spring. Dark slabs give the storm a surface to rake.
-    lathe("rock", p, [(-1, 15), (-0.062, 14), (-0.062, 0.001)], umber, 64)
+    x, y, radius, _, _ = SPRING
+    p = (x, y, 0)
+    course = radius / 4
+    lathe("rock", p, [(-1, 15), (-0.27, 14), (-0.27, 0.001)], umber, 64)
     for i in range(10):
         n = 6 + i * 4
         for j in range(n):
             a = (j + 0.37 * (i % 2)) * tau / n
             rows = [
-                [radial(p, (i + f) * 1.12, a + (1 - v / 5) * tau / n, h) for v in range(6)]
+                [
+                    radial(
+                        p,
+                        (i + f) * course,
+                        a + (1 - v / 5) * tau / n,
+                        h - 0.06 * min(3, max(0, 5 - i - f)),
+                    )
+                    for v in range(6)
+                ]
                 for f, h in ((0, -0.08), (0.016, -0.009), (0.984, -0.009), (1, -0.08))
             ]
             grid(

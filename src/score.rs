@@ -1,5 +1,4 @@
-//! All five parts keep the same forty-second clock, even across a retreat.
-//! Eight bars of six beats at 72 bpm become a double-time pulse in combat.
+//! The four exploration parts share a forty-second clock. The drum loop runs independently.
 pub const STEMS: [&str; 5] = ["harmony", "counterpoint", "plains", "mountains", "combat"];
 
 pub fn gains(outskirts: f32, altitude: f32, combat: f32, answer: f32) -> [f32; 5] {
@@ -36,7 +35,6 @@ mod studio {
         Air,
         Reed,
         Silk,
-        Bow,
         Bass,
         Horn,
     }
@@ -55,7 +53,6 @@ mod studio {
                 Air => (1.38, 2.55, 0.15, 0.),
                 Reed => (0.25, 1.45, 0.13, 0.08),
                 Silk => (0.42, 1.84, 0.11, 0.13),
-                Bow => (0.054, 0.21, 0.53, 0.),
                 Bass => (0.24, 0.82, 0.46, 0.),
                 Horn => (1.63, 2.56, 0.48, 0.07),
             };
@@ -98,38 +95,7 @@ mod studio {
             }
         }
 
-        fn drum(&mut self, beat: f32, pitch: f32, level: f32) {
-            let at = (beat * BEAT as f32) as usize;
-            let mut seed = (at as u32).wrapping_add(191);
-            let mut head = 0.;
-            let mut mallet = 0.;
-            let pan = if pitch < 60. {
-                0.
-            } else if pitch < 90. {
-                -0.33
-            } else {
-                0.38
-            };
-            let decay = 4.2 + pitch * 0.024;
-            for i in 0..33600 {
-                let t = i as f32 / RATE;
-                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                head += 0.083 * ((seed >> 9) as f32 / 4194304. - 1. - head);
-                let ph = TAU * pitch * t + 4.65 * (1. - (-47. * t).exp());
-                let membrane = ph.sin() + 0.31 * (ph * 1.526).sin() + 0.17 * (ph * 2.114).sin();
-                mallet += 0.14 * (head - mallet);
-                let beater = (0.24 * (ph * 3.65).sin() + mallet * 2.2) * (-35. * t).exp();
-                let v = level
-                    * ease(t * 370.)
-                    * (membrane * (-decay * t).exp() + beater)
-                    * ease((1.4 - t) * 4.);
-                for (ch, dir) in [-1., 1.].into_iter().enumerate() {
-                    self.0[(at + i) % FRAMES][ch] += v * (1. + pan * dir);
-                }
-            }
-        }
-
-        fn finish(self, room: f32) -> Vec<i16> {
+        fn finish(self) -> Vec<i16> {
             // Carry both releases and reflections around the seam.
             let mut wet = self.0.clone();
             for (ms, gain) in [
@@ -142,7 +108,7 @@ mod studio {
             ] {
                 for (i, v) in self.0.iter().enumerate() {
                     for ch in 0..2 {
-                        wet[(i + 24 * ms + ch * 317) % FRAMES][ch] += room * gain * v[1 - ch];
+                        wet[(i + 24 * ms + ch * 317) % FRAMES][ch] += gain * v[1 - ch];
                     }
                 }
             }
@@ -255,18 +221,6 @@ mod studio {
         }
     }
 
-    // Relative minor. Leave the low fifth under the melody when the drums come in.
-    const RIDGE: [[i32; 3]; 8] = [
-        [35, 42, 50],
-        [35, 42, 49],
-        [31, 38, 47],
-        [33, 40, 47],
-        [35, 42, 50],
-        [30, 37, 45],
-        [28, 35, 43],
-        [30, 37, 47],
-    ];
-
     fn mountains(p: &mut Part) {
         // A low B pedal under an alternating minor second, answered across
         // the pass by two slow horn calls. No city melody in the high country.
@@ -298,90 +252,35 @@ mod studio {
         }
     }
 
-    fn combat(p: &mut Part) {
-        for (bar, [root, fifth, high]) in RIDGE.into_iter().enumerate() {
-            let beat = 6. * bar as f32;
-            p.note(Bass, beat, 5.65, root, 0., 0.136);
-            p.note(Air, beat, 4.74, fifth, -0.22, 0.082);
-            p.note(Silk, beat + 0.13, 2.49, high + 12, 0.19, 0.111);
-            p.note(
-                Silk,
-                beat + 3.,
-                1.89,
-                [66, 64, 62, 64, 69, 66, 64, 61][bar],
-                0.27,
-                0.119,
-            );
-            for (j, key) in [
-                root, fifth, high, fifth, root, high, root, fifth, high, fifth, high, fifth,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let accent = matches!(j, 0 | 3 | 6 | 8 | 10);
-                let pan = if j % 2 == 0 { -0.33 } else { 0.18 };
-                let start = beat + j as f32 * 0.5;
-                p.note(
-                    Bow,
-                    start,
-                    if accent { 0.33 } else { 0.19 },
-                    key + 12,
-                    pan,
-                    if accent { 0.17 } else { 0.093 },
-                );
-                if accent {
-                    p.note(Bow, start + 0.25, 0.13, fifth + 12, 0.45, 0.064);
+    pub fn render(name: &str) -> (u32, Vec<i16>) {
+        if matches!(name, "combat" | "downbeat") {
+            let kit = include_bytes!("../assets/drums.pcm");
+            // Strike on the alert tick even if the running loop is between beats.
+            let attack = name == "downbeat";
+            let frames = if attack { 20400 } else { kit.len() / 4 };
+            let mut pcm: Vec<_> = kit[..frames * 4]
+                .chunks_exact(2)
+                .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+                .collect();
+            if attack {
+                for (i, pair) in pcm.chunks_exact_mut(2).enumerate() {
+                    let gain = ease(i as f32 / 64.) * ease((frames - 1 - i) as f32 / 4800.);
+                    for sample in pair {
+                        *sample = (*sample as f32 * gain) as i16;
+                    }
                 }
             }
-            // Bass drum in groups of three, answered by two smaller skins.
-            for (when, pitch, level) in [
-                (0., 49., 0.46),
-                (0.52, 98., 0.17),
-                (1.02, 62., 0.21),
-                (1.49, 73., 0.27),
-                (2.01, 109., 0.18),
-                (2.47, 79., 0.16),
-                (3., 55., 0.39),
-                (3.52, 82., 0.21),
-                (3.98, 103., 0.15),
-                (4.5, 73., 0.23),
-                (5., 55., 0.29),
-            ] {
-                p.drum(beat + when, pitch, level);
-            }
-            if bar % 2 == 1 {
-                for (i, key) in [122., 98., 82., 73.].into_iter().enumerate() {
-                    p.drum(beat + 5.25 + i as f32 * 0.18, key, 0.12 + 0.024 * i as f32);
-                }
-            } else {
-                p.drum(beat + 5.58, 84., 0.18);
-            }
+            return (48000, pcm);
         }
-    }
-
-    pub fn render(name: &str) -> Vec<i16> {
         let mut p = Part(vec![[0.; 2]; FRAMES]);
         match name {
             "harmony" => city(&mut p),
             "counterpoint" => answer(&mut p),
             "plains" => plains(&mut p),
             "mountains" => mountains(&mut p),
-            "combat" => combat(&mut p),
-            "downbeat" => {
-                p.drum(0., 51., 0.55);
-                p.drum(0.055, 97., 0.21);
-                p.drum(0.27, 73., 0.19);
-                p.0.truncate(40_000);
-                return p
-                    .0
-                    .into_iter()
-                    .flatten()
-                    .map(|x| (x * 24500.) as i16)
-                    .collect();
-            }
             _ => unreachable!(),
         }
-        p.finish(if name == "combat" { 0.38 } else { 1. })
+        (RATE as u32, p.finish())
     }
 }
 
@@ -392,8 +291,16 @@ mod tests {
     #[test]
     fn the_score_keeps_time_and_every_part_loops_cleanly() {
         for name in STEMS {
-            let pcm = render(name);
-            assert_eq!(pcm.len(), 40 * 24000 * 2, "{name}");
+            let (hz, pcm) = render(name);
+            let (frames, max_step) = if name == "combat" {
+                assert_eq!(hz, 48000);
+                // Eight bars at 108 bpm, with sharper hide attacks than the strings.
+                (32 * 60 * hz as usize / 108, 7000)
+            } else {
+                assert_eq!(hz, 24000);
+                (40 * hz as usize, 2200)
+            };
+            assert_eq!(pcm.len(), frames * 2, "{name}");
             for ch in 0..2 {
                 let side = &pcm[ch..];
                 let peak = side
@@ -410,7 +317,7 @@ mod tests {
                 assert!(
                     side.windows(3)
                         .step_by(2)
-                        .all(|s| s[0].abs_diff(s[2]) < 2200),
+                        .all(|s| s[0].abs_diff(s[2]) < max_step),
                     "{name} click"
                 );
             }

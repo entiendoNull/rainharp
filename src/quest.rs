@@ -767,6 +767,9 @@ pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
             next = base + (next - base).normalize_or_zero() * r;
         }
     }
+    if next.x > 170. {
+        next.y = crate::realm::ground(next.x, next.z);
+    }
     next
 }
 pub fn road(x: f32) -> f32 {

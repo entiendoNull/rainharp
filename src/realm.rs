@@ -64,18 +64,25 @@ impl Realm {
             self.banner = self.banner.saturating_sub(1);
         }
         if danger {
-            self.hold = 48;
-            self.tension = (self.tension + 0.022).min(1.);
-        } else if self.hold > 0 {
-            self.hold -= 1;
+            self.hold = 5 * 60;
+        }
+        // Finish the crossfade even when the first impact ends the encounter.
+        if self.hold > 0 {
+            self.tension = (self.tension + 1. / 36.).min(1.);
+            if !danger {
+                self.hold -= 1;
+            }
         } else {
-            self.tension = (self.tension - 0.0075).max(0.);
+            self.tension = (self.tension - 1. / 120.).max(0.);
         }
     }
 }
 pub fn ground(x: f32, z: f32) -> f32 {
     if x <= 184. {
-        return 0.;
+        // Match the three sloping courses of basalt cut into Ash Hollow.
+        let [cx, cz, radius, _, _] = POOLS[0];
+        let r = Vec3::new(x - cx, 0., z - cz).length();
+        return -0.06 * (5. - 4. * r / radius).clamp(0., 3.);
     }
     sample(x, z, |n| {
         let a = 4 * n;

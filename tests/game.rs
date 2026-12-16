@@ -60,6 +60,12 @@ pub fn drive() -> Scenario {
                 .count()
                 == 2
         ))
+        .expect(check!("water stays inside the Ash Hollow spring", |_w| {
+            let wet = |x| {
+                rainharp::realm::waterline(exact_game_core::math::Vec3::new(x, 0., -1.)).is_some()
+            };
+            !wet(41.) && !wet(171.) && wet(177.) && !wet(183.)
+        }))
         .step(key("right", 522))
         .step(Step::advance(30))
         .step(key("use", 2))
@@ -81,12 +87,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0x0da9c32d4a0c570a, 0x726326a2d121203d))
+        .expect(pin(0x86cf8e91a1f57ee8, 0x42bc2bda526ff47f))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0x6a237b8c53f36e82, 0x4d6be2c5a3f46c44))
+        .expect(pin(0x62cbd0ca014efd02, 0xbc9834a9307a2589))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -117,7 +123,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0x21dac581ae10edde, 0x663239977115244a))
+        .expect(pin(0x59a77a36962e7b76, 0xa4ea4bbc30640ef4))
 }
 #[test]
 fn the_walk_matches_its_pins() {

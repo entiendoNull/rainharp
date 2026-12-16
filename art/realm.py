@@ -116,10 +116,12 @@ def altitude(x, y):
 
 
 def ground(path):
+    from district import SPRING
+
     with path.with_name("pools.rs").open("w") as f:
         f.write("&[")
-        for a, b, rx, ry, level in POOLS:
-            f.write(f"[{a:.1f},{-b:.1f},{rx:.1f},{ry:.1f},{level:.6f}],")
+        for a, b, rx, ry, level in [SPRING, *POOLS]:
+            f.write(f"[{a:.2f},{-b:.2f},{rx:.2f},{ry:.2f},{level:.6f}],")
         f.write("]")
 
     heights = []
@@ -519,18 +521,44 @@ def gate(x, y, scale, blocks):
                 7,
                 18,
             )
-        prev = None
-        for k in range(13):
-            a = k / 12
-            t = add(q, (0, -s * (0.65 + 0.27 * sin(a * 4)), (9.0 - 5.2 * a) * scale))
-            b = add(t, (0.91 + 0.76 * sin(a * 6), -s * 1.72, 0.23 * cos(a * 8)))
-            if prev is not None:
-                patch(
-                    "cloth",
-                    [prev[0], prev[1], b, t],
-                    (0.46, 0.036, 0.027) if k < 12 else gold,
+        # Hang the full width from a bronze rail in front of the stone ribs.
+        bar = add(q, (0.34 * scale, 0, 9.0 * scale))
+        end = add(bar, (0, -s * 2.94 * scale, 0))
+        tube("gold", [bar, end], 0.056 * scale, bronze, 8)
+        orb("gold", end, 0.108 * scale, gold, 8)
+        group(f"Grove banner {x} {s}")
+        rows = []
+        for j in range(41):
+            t = j / 40
+            row = []
+            for i in range(25):
+                u = i / 24
+                # A shallow gather at the staff opens into longer folds below.
+                fold = 0.079 * sin(14 * u + 2.9 * t) + 0.036 * sin(28 * u - 5 * t)
+                billow = 0.39 * sin(4.8 * t + u) + 0.68 * t + fold
+                down = 5.13 * t + t**4 * (0.25 * sin(u * tau / 2) + 0.04 * cos(13 * u))
+                row.append(
+                    add(
+                        bar,
+                        mul(
+                            (ease(0, 0.16, t) * billow, -s * (0.91 + 1.91 * u), -down),
+                            scale,
+                        ),
+                    )
                 )
-            prev = t, b
+            rows.append(row)
+        # Share the seam positions so the gold hem follows the folds.
+        grid(
+            "banner",
+            rows[:37],
+            (0.48, 0.023, 0.031),
+            False,
+            lambda j, i: 0.86 + 0.12 * sin(i * 0.59 + j * 0.074),
+        )
+        grid("banner", rows[36:38], gold, False)
+        grid("banner", rows[37:40], (0.27, 0.012, 0.025), False)
+        grid("banner", rows[39:], gold, False)
+        group("Gates of the wind")
     tube("gold", [(x, y, h + 10 * scale), (x, y, h + 8.66 * scale)], 0.088, bronze)
     orb("window", (x, y, h + 8.37 * scale), 0.444 * scale, light, 9, 1, 1.88)
 
