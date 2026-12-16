@@ -751,13 +751,13 @@ def bezel():
     return im
 
 
-ORDER = (0, 2, 1, 3)
+ORDER = (1, 3, 0, 2)
 
 
 def roles(im):
     for x, name, shade, ink in [
-        (293, "ATTACK", (42, 15, 12), (255, 209, 127)),
-        (475, "DEFENCE", (7, 27, 34), (175, 247, 236)),
+        (475, "ATTACK", (42, 15, 12), (255, 209, 127)),
+        (293, "DEFENCE", (7, 27, 34), (175, 247, 236)),
     ]:
         edge = mask(im)
         plate = mask(im)
@@ -879,7 +879,7 @@ def railing():
         digit = mask(im)
         f = ImageFont.truetype(FONT, round(30 * S), index=1)
         ImageDraw.Draw(digit).text(
-            (xx * S, 170 * S), str(ORDER[k] + 1), font=f, anchor="mm", fill=255
+            (xx * S, 170 * S), str(k + 1), font=f, anchor="mm", fill=255
         )
         colour(im, blur(digit, 2.0), (255, 169, 74), 0.63)
         colour(im, digit, (255, 243, 202))

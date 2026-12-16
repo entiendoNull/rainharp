@@ -109,6 +109,29 @@ fn replay(input: &str, duration: u64, mut check: impl FnMut(u64, Walk)) {
 }
 
 #[test]
+fn one_raises_only_the_veil_even_during_an_upwell_cast() {
+    for prior in [
+        "",
+        "2 key Digit3 down\n3 key Digit3 up\n",
+        "2 key Digit3 down\n3 key Digit3 up\n5 button MouseLeft down\n7 button MouseLeft up\n",
+        "2 key Digit3 down\n3 key Digit3 up\n12 button MouseLeft down\n12 key KeyF down\n",
+    ] {
+        let input = format!("0 lock granted\n{prior}12 key Digit1 down\n14 key Digit1 up\n");
+        replay(&input, 64, |t, s| {
+            let q = s.quest;
+            if t == 10 && prior.contains("5 button") {
+                assert!(rainharp::ward::stream(&s).is_some());
+            }
+            if t > 12 {
+                assert!(q.shield > 0 && q.reuse[1] > 0 && !q.aimed && q.selected == 0);
+                assert!(rainharp::ward::stream(&s).is_none() && q.resonance == 0);
+                assert_eq!(q.reuse[0] > 0, prior.contains("5 button"));
+            }
+        });
+    }
+}
+
+#[test]
 fn the_native_keys_and_mouse_play_the_entire_encounter() {
     use rainharp::{
         quest::{Action, Stage},
@@ -119,7 +142,7 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
     replay(include_str!("quest.input"), 2780, |t, s| {
         let q = s.quest;
         let h = s.pack.hunters;
-        if q.cutting() && q.frame == q.contact_frame() {
+        if q.cutting() && q.frame == q.contact_frame() && q.freeze == 0 && !q.half {
             hits += 1;
         }
         orbit = orbit.max(q.orbit);
@@ -134,15 +157,29 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
             2198 => assert!(q.spell == 3 && q.action == Action::Draw && q.reuse[2] > 0 && !q.aimed),
             2240 => assert!(
                 q.shield > 0
-                    && h[0].hp == 1
-                    && h[1].hp == 3
+                    && h[0].hp == 18
+                    && h[1].hp == 48
                     && (s.rowan.at - s.position).length() > 6.
             ),
             2310 => assert!(q.spell == 1 && q.action == Action::Draw && q.reuse[0] > 0),
             2380 => {
                 assert!(q.fighting() && sound::music(&s)[4] > 0.3 && !h[0].alive() && h[1].alive())
             }
-            2420 => assert_eq!(q.action, Action::Finish),
+            2420 => {
+                assert_eq!(q.action, Action::Finish);
+                assert_eq!(h[1].hp, 6);
+                assert_eq!(s.pack.xp, 25);
+            }
+            2443 => {
+                assert_eq!(q.action, Action::Finish);
+                assert_eq!(q.frame, q.contact_frame());
+                assert_eq!(s.pack.xp, 50);
+                assert!(s
+                    .pack
+                    .notices
+                    .iter()
+                    .any(|n| n.xp == 25 && n.amount == 6 && n.age == 0));
+            }
             2559 => assert!(q.heal > 0 && q.reuse[3] > 0 && !h[0].alive() && !h[1].alive()),
             2779 => assert!(
                 q.stage == Stage::Explore
@@ -152,31 +189,47 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
             _ => {}
         }
     });
-    assert!(orbit > 0.4 && hits == 1, "orbit {orbit} hits {hits}");
+    assert!(orbit > 0.4 && hits == 2, "orbit {orbit} hits {hits}");
 }
 
 #[test]
 fn the_patrol_can_be_beaten_with_only_the_sword() {
     use rainharp::quest::{Action, Stage};
     let mut swings = 0;
-    let mut overheads = 0;
+    let mut spins = 0;
+    let mut returns = 0;
     replay(include_str!("steel.input"), 2620, |t, s| {
         let q = s.quest;
         assert!(q.action != Action::Draw && q.resonance == 0 && q.shield == 0);
         assert!(rainharp::ward::stream(&s).is_none());
-        if q.cutting() && q.frame == q.contact_frame() {
-            if q.action == Action::Finish {
-                overheads += 1;
+        assert!(rainharp::ward::charge(&s).is_none());
+        if q.cutting() && q.frame == q.contact_frame() && q.freeze == 0 && !q.half {
+            if q.action == Action::Spin {
+                spins += 1;
             } else {
+                assert_eq!(q.action, Action::Swing);
+                returns += q.backhand as u32;
                 swings += 1;
             }
         }
         let h = &s.pack.hunters;
-        if t == 2298 {
+        if t == 2290 {
+            assert_eq!(q.action, Action::Swing);
             assert!(q.fighting() && !h[0].alive() && h[1].alive());
             assert!(h[0].visible(s.position));
         }
-        if t == 2430 {
+        if t == 2444 {
+            assert_eq!(q.action, Action::Spin);
+            assert!(h[1].alive() && h[1].hp == 12 && s.pack.xp == 25);
+        }
+        if t == 2446 {
+            assert_eq!(q.frame, q.contact_frame());
+            assert!(q.landed && q.freeze > 0 && q.finisher_cooldown > 0 && s.pack.xp == 50);
+            assert!(s
+                .pack
+                .notices
+                .iter()
+                .any(|n| n.xp == 25 && n.amount == 12 && n.age == 0));
             assert!(q.aftermath() && !h[0].visible(s.position) && h[1].visible(s.position));
         }
         if t == 2619 {
@@ -186,7 +239,7 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
             }
         }
     });
-    assert_eq!((swings, overheads), (4, 2));
+    assert_eq!((swings, returns, spins), (7, 3, 1));
 }
 
 #[test]
@@ -233,4 +286,70 @@ fn grazing_yields_to_riding_and_the_loose_horse_stays_close() {
         }
     });
     assert!(walked && grazed);
+}
+
+#[test]
+fn casting_at_a_distant_patrol_costs_nothing() {
+    replay(include_str!("range.input"), 2170, |t, s| {
+        if (2100..2155).contains(&t) {
+            assert!(s.quest.aimed && s.quest.selected == 3);
+            let (p, lock, far) = s.aim_for(3);
+            assert!(!lock && far && (p - s.position).length() <= 11.001);
+            assert_eq!(s.quest.mana, 100.);
+            assert_eq!(s.quest.reuse, [0; 4]);
+        }
+        if t == 2165 {
+            assert!(!s.quest.aimed && s.quest.shield == 0);
+        }
+    });
+}
+
+#[test]
+fn the_ford_tracks_each_boot_and_galloping_hoof() {
+    for (path, hoof) in [
+        (include_str!("ford.input"), false),
+        (include_str!("crossing.input"), true),
+    ] {
+        let mut contacts = 0;
+        replay(path, if hoof { 2345 } else { 2620 }, |t, s| {
+            if t > 2200 && s.ripple_age == 0 && s.rowan.mounted == hoof {
+                let i = (s.realm.next as usize + 5) % 6;
+                let [x, z, age, strength] = s.realm.rings[i];
+                assert_eq!((x, z, age), (s.ripple.x, s.ripple.z, 0.));
+                assert_eq!(strength, if hoof { 1. } else { 0.76 });
+                assert_eq!(rainharp::realm::surface(s.ripple), "water");
+                contacts += 1;
+            }
+        });
+        assert!(contacts >= 6, "{contacts} contacts");
+    }
+}
+
+#[test]
+fn the_high_ride_changes_score_and_footing_then_dismounts_on_ice() {
+    let mut previous = 0;
+    let mut feet = [0; 3];
+    replay(include_str!("crossing.input"), 5400, |t, mut s| {
+        let score = rainharp::sound::music(&s);
+        match t {
+            2840 => assert!(score[2] > 0.23 && score[3] == 0.),
+            3010 => assert!(score[2] > 0.1 && score[3] > 0.1),
+            3120 | 3900 | 5100 => assert!(score[3] > 0.22 && score[4] == 0.),
+            3310 | 3500 | 4270 => assert!(score[3] == 0. && score[4] > 0.33),
+            _ => {}
+        }
+        if previous == s.footfalls {
+            return;
+        }
+        previous = s.footfalls;
+        let (i, p, name) = match t {
+            3952..=4000 => (0, s.rowan.at, "hoofice"),
+            4085..=4140 => (1, s.rowan.at, "hoofgrass"),
+            5000..=5370 => (2, rainharp::traveller::footfall(&s), "bootice"),
+            _ => return,
+        };
+        assert_eq!(s.footstep(p, s.riding(), 1.).0, name, "tick {t} at {p:?}");
+        feet[i] += 1;
+    });
+    assert!(feet.iter().all(|n| *n >= 5), "{feet:?}");
 }

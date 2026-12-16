@@ -7,6 +7,8 @@ grep -Fq "engine = \"$pin\"" Cargo.toml && test -z "$(git -C engine status --por
 cargo build --locked --release --bin rainharp --target-dir "target/$pin"
 app=target/Rainharp.app/Contents
 mkdir -p "$app/MacOS"
+mkdir -p "$app/Resources"
+cp assets/AUDIO.md "$app/Resources/Audio Credits.md"
 cp mac/Info.plist "$app/"
 cp "target/$pin/release/rainharp" "$app/MacOS/Rainharp.next"
 mv "$app/MacOS/Rainharp.next" "$app/MacOS/Rainharp"

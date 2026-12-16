@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_1335,
+    logic: 0x62da_7702_891b_1337,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -39,6 +39,7 @@ pub struct Walk {
     pub stride: f32,
     pub gait: f32,
     pub ticks: u32,
+    pub footfalls: u32,
     pub ripple: Vec3,
     pub ripple_age: u32,
     pub arm_length: f32,
@@ -143,7 +144,7 @@ impl Walk {
                 self.yaw = self.heading;
             }
             demo = match self.ticks % 540 {
-                104 | 337 => "shield",
+                131 | 337 => "shield",
                 85 | 298 => "cast",
                 149 | 202 | 280 | 362 | 430 | 520 => "primary",
                 _ => "",
@@ -174,7 +175,7 @@ impl Walk {
             cues.push("slip");
         }
         if self.rowan.seat == 30 || self.rowan.seat == 82 {
-            cues.push("hoof");
+            cues.push("leather");
         }
         if riding {
             self.resolve(cues);
@@ -188,7 +189,9 @@ impl Walk {
         {
             speed *= 0.51;
         }
-        if q.action == Action::Step {
+        if q.finishing() {
+            self.velocity = Vec3::ZERO;
+        } else if q.action == Action::Step {
             self.velocity = q.dash * q.step_speed();
         } else {
             self.velocity += (wish.normalize_or_zero() * speed - self.velocity) * 0.26;
@@ -197,12 +200,12 @@ impl Walk {
         let mut next = prev + self.velocity * (1. / 60.);
         // Step into physical reach before contact. Manual retreat
         // and a dodge can still break the approach.
-        if q.cutting() && q.fighting() && q.frame < q.contact_frame() {
+        if q.action == Action::Swing && q.fighting() && q.frame < q.contact_frame() {
             let gap = q.hart - prev;
             let remaining = q.contact_frame() - q.frame;
             if gap.length() <= quest::REACH && gap.dot(wish) >= 0. && remaining <= 13 {
-                let step = ((gap.length() - 2.03) / remaining as f32).clamp(0., 0.17);
-                if gap.length() >= 2.03 {
+                let step = ((gap.length() - 1.82) / remaining as f32).clamp(0., 0.17);
+                if gap.length() >= 1.82 {
                     next = prev + gap.normalize_or_zero() * step;
                 }
             }
@@ -237,7 +240,7 @@ impl Walk {
             || (q.action == Action::Draw || q.cutting() || q.shield > 0)
             || (q.fighting() && q.action == Action::Step)
         {
-            let at = if q.action == Action::Draw {
+            let at = if q.action == Action::Draw || q.finishing() {
                 q.target
             } else if q.cutting() {
                 q.hart
@@ -294,16 +297,30 @@ impl Walk {
             }
         }
         let lift = cover * (1. - self.seated()) * (1. - close) * (1. - self.portrait);
+        // Lift the view over the grass and leave the kneeling pose above the belt.
+        let finish = if q.finishing() {
+            a * ward::ease(q.pose_frame() / 20.)
+                * ward::ease((q.contact_frame() as f32 + 34. - q.pose_frame()) / 19.)
+        } else {
+            0.
+        };
         let pitch = (self.pitch - 0.40 * lift - 0.05236 - self.seated() * 0.093 + 0.73 * slope)
             * (1. - a)
-            + 0.111 * a;
+            + 0.111 * a
+            - 0.36 * finish;
         let line = forward(angle) * cos(pitch) + Vec3::Y * sin(pitch);
         let side = right(angle);
         let seat = self.seated();
-        let pivot = self.position + Vec3::Y * (1.95 + 0.35 * seat - 0.574 * close - 0.08 * a);
+        let pivot = self.position
+            + Vec3::Y * (1.95 + 0.35 * seat - 0.574 * close - 0.08 * a - 0.15 * finish);
         let shoulder = 0.80 + 0.17 * close - 0.95 * a;
         let arm = side * shoulder + relative * (0.49 * a)
-            - line * (4.5 + 2.7 * seat - 0.94 * close + 0.32 * dodge + 0.37 * recoil + 0.28 * a);
+            - line
+                * (4.5 + 2.7 * seat - 0.94 * close
+                    + 0.32 * dodge
+                    + 0.37 * recoil
+                    + 0.28 * a
+                    + 0.38 * finish);
         let mut len = 1f32;
         let h = Vec3::new(arm.x, 0., arm.z);
         let distance = h.length();
@@ -387,8 +404,8 @@ impl Walk {
         let zoom = if q.steady || q.steer > 0 {
             0.
         } else {
-            let raise = if q.action == Action::Finish {
-                ward::ease((41. - q.frame as f32) / 8.)
+            let raise = if q.finishing() {
+                ward::ease((q.contact_frame() as f32 + 6. - q.frame as f32) / 9.)
             } else {
                 0.
             };
@@ -397,10 +414,20 @@ impl Walk {
                 - 0.067 * ward::ease(1. - ward::contact(self) / 12.)
                 - 0.045 * q.surge()
         };
-        0.96 - 0.31 * ward::ease(self.portrait) - zoom * (1. - self.portrait)
+        let impulse = q.kick() * (0.068 - 0.108 * ward::ease((q.jolt as f32 - 10.) / 7.));
+        0.96 - impulse - 0.31 * ward::ease(self.portrait) - zoom * (1. - self.portrait)
     }
     pub fn camera(&self) -> Camera {
-        let (pivot, arm, side, line, limit) = self.camera_arm();
+        let (pivot, arm, mut side, mut line, limit) = self.camera_arm();
+        let kick = self.quest.kick() * (1. - self.portrait);
+        if kick > 0. {
+            let time = (quest::KICK - self.quest.jolt) as f32;
+            let up = side.cross(line);
+            let lateral = self.quest.direction * 0.012 * cos(time * 0.91);
+            line = (line + (side * lateral + up * (0.018 * cos(time * 1.35))) * kick * kick)
+                .normalize_or_zero();
+            side = line.cross(Vec3::Y).normalize_or_zero();
+        }
         let len = self.arm_length.min(limit);
         let mut eye = pivot + arm * len;
         eye.y = eye.y.max(self.position.y + 0.45) + 0.4 * (1. - len);
@@ -477,37 +504,43 @@ impl Game for TheGame {
             s.idle_horse(&mut cues);
             let x = s.position.x;
             let danger = s.quest.fighting() || s.pack.focus != hunt::NONE;
+            if danger && s.realm.hold == 0 && s.realm.tension < 0.25 {
+                cues.push("downbeat");
+            }
             s.realm.update(x, danger);
             ticks = s.ticks;
-            if s.rowan.mounted {
-                let crossed = |phase| {
-                    if before > s.stride {
-                        phase > before || phase <= s.stride
-                    } else {
-                        phase > before && phase <= s.stride
-                    }
-                };
-                let contacts = if s.gait > 7.5 {
-                    [0., 0.14, 0.39, 0.53]
+            let crossed = |phase| {
+                if before > s.stride {
+                    phase > before || phase <= s.stride
                 } else {
-                    [0., 0.5, 0., 0.5]
+                    phase > before && phase <= s.stride
+                }
+            };
+            let mut footprint = None;
+            if s.rowan.mounted && s.rowan.seat == ride::SWING && s.gait > 0.4 {
+                // In the gallop the hind pair land first. The trot is diagonal.
+                let phases = if s.gait > 7.5 {
+                    [0.39, 0.53, 0., 0.14]
+                } else {
+                    [0., 0.5, 0.5, 0.]
                 };
-                if s.gait > 0.4 && contacts.into_iter().any(crossed) {
-                    step = Some("hoof");
+                if let Some(leg) = phases.iter().position(|&t| crossed(t)) {
+                    let at = s.rowan.at
+                        + forward(s.rowan.heading) * if leg < 2 { 1.19 } else { -0.17 }
+                        + right(s.rowan.heading) * if leg % 2 == 0 { -0.21 } else { 0.21 };
+                    footprint = Some((at, true, 0.12 + 0.078 * ward::ease(s.gait / 11.)));
                 }
-            } else if (before < 0.5 && s.stride >= 0.5) || before > s.stride {
-                let boot = traveller::footfall(&s);
-                let radius = (boot - Vec3::new(-2., 0., -1.)).length();
-                let wet = (3.38..3.93).contains(&radius)
-                    || (s.quest.flow > 0
-                        && boot.x > s.quest.water().max(4.37)
-                        && boot.x < 185.
-                        && (boot.z + 1.).abs() < 0.42);
-                if wet {
-                    s.ripple = boot;
-                    s.ripple_age = 0;
-                }
-                step = Some(if wet { "splash" } else { "sole" });
+            } else if !s.riding() && (crossed(0.) || crossed(0.5)) {
+                footprint = Some((traveller::footfall(&s), false, 0.165));
+            }
+            if let Some((at, hoof, volume)) = footprint {
+                step = Some(s.footstep(at, hoof, volume));
+            }
+            if cues.contains(&"hoof") {
+                let at = s.rowan.at;
+                let gain = 0.13 / (1. + 0.16 * (at - s.position).length());
+                let (name, volume, variation) = s.footstep(at, true, gain);
+                step = step.or(Some((name, volume, variation)));
             }
         }
         // Several attackers can connect on one tick. Play coincident samples
@@ -516,23 +549,38 @@ impl Game for TheGame {
             if cues[..i].contains(&name) {
                 continue;
             }
+            if name == "hoof" {
+                continue;
+            }
             let gain = match name {
-                "storm" | "break" => 0.67,
-                "steel" => 0.74,
-                "ash" => 0.38,
-                "gather" | "deflect" | "ward" => 0.60,
-                "stone" | "thud" | "scrape" => 0.45,
-                _ => 0.52,
+                "storm" | "break" => 0.64,
+                "ash" => 0.31,
+                "gather" | "ward" => 0.57,
+                "deflect" => 0.32,
+                "stone" => 0.32,
+                "downbeat" => 0.41,
+                "leather" => 0.18,
+                "flesh" | "armor" | "wood" | "rock" | "clash" | "block" | "crush" | "rake"
+                | "slash" | "cleave" | "tread" | "snarl" | "lunge" => {
+                    let level = match name {
+                        "snarl" => 0.25,
+                        "lunge" => 0.33,
+                        "tread" => 0.17,
+                        "rake" | "slash" => 0.34,
+                        "cleave" => 0.46,
+                        "block" => 0.48,
+                        "crush" => 0.55,
+                        _ => 0.52,
+                    };
+                    sound::variant(w, name, level, ticks);
+                    continue;
+                }
+                _ => 0.48,
             };
-            sound::cue(w, name, gain, 1.);
+            sound::cue(w, if name == "leather" { "slip" } else { name }, gain, 1.);
         }
-        if let Some(name) = step {
-            sound::cue(
-                w,
-                name,
-                if name == "hoof" { 0.35 } else { 0.22 },
-                0.9 + (ticks % 7) as f32 * 0.031,
-            );
+        if let Some((name, gain, n)) = step {
+            sound::variant(w, &name, gain, n);
         }
     }
     fn present(read: &Read, p: &mut Present, _: &Settings) {
@@ -566,12 +614,15 @@ exact_game_web::export!(TheGame);
 #[cfg(not(target_arch = "wasm32"))]
 pub fn bindings() -> exact_game_native::Bindings {
     let mut b = exact_game_native::Bindings::new();
+    for (id, digit) in quest::BELT
+        .into_iter()
+        .zip(["Digit1", "Digit2", "Digit3", "Digit4"])
+    {
+        b.bind_action(Player(0), quest::ABILITIES[id], digit)
+            .unwrap();
+    }
     for (a, k) in [
         ("use", "KeyE"),
-        ("upwell", "Digit1"),
-        ("veil", "Digit2"),
-        ("sunburst", "Digit3"),
-        ("renewal", "Digit4"),
         ("cancel", "Escape"),
         ("cast", "KeyF"),
         ("dodge", "KeyQ"),

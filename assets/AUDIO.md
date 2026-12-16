@@ -1,0 +1,21 @@
+# Rainharp audio credits
+
+Rainharp adapts the local 24 kHz recordings credited in Rimewatch’s `art/AUDIO.md`. The source files stay in that checkout. Run `python3 art/foley.py` with NumPy and SciPy to rebuild the mono contact bank.
+
+## Hooves
+
+[Horse Gallop on Different Surfaces](https://opengameart.org/content/horse-gallop-on-different-surfaces) by congusbongus is licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). Rimewatch cut, filtered and levelled individual contacts. Rainharp retimes them, filters them for distance and footing, layers original surface sounds and varies the pitch and level in play.
+
+The collection credits three original recordings under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+- [Single Horse Galopp](https://freesound.org/people/D4XX/sounds/564628/) by D4XX
+- [SRS Foley Horse Galloping](https://freesound.org/people/StephenSaldanha/sounds/165532/) by StephenSaldanha
+- [SFX Horse Trot](https://freesound.org/people/MrFizzywig/sounds/581834/) by MrFizzywig
+
+## Footsteps, clothing and combat
+
+[50 RPG Sound Effects](https://opengameart.org/content/50-rpg-sound-effects) by Kenney and [RPG Sound Pack](https://opengameart.org/content/rpg-sound-pack) by artisticdude are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Rainharp uses filtered and layered excerpts from Rimewatch’s footstep, cloth, leather, swing and contact edits.
+
+## Spells and music
+
+Rainharp layers procedural cues from the local Exact RPG demo with original spray, low-frequency impacts and early reflections. The five synchronized music parts are composed and synthesized in `src/score.rs`.

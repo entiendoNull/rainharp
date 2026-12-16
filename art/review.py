@@ -1,6 +1,7 @@
 """Load the game mesh and Exact poses in Blender. Run via mac/review.sh."""
 
 import math
+import re
 import struct
 import sys
 from array import array
@@ -15,7 +16,8 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 track = Path(sys.argv[-2])
 pasture = track.name.startswith("pasture-")
-quest = pasture or track.name.startswith("quest-")
+steel = track.name.startswith("steel-")
+quest = pasture or steel or track.name.startswith("quest-")
 hall = track.name.startswith("hall-")
 scene.name = (
     "Rainharp | Harp Hall"
@@ -156,6 +158,22 @@ for name, k in channels:
     part.rotation_mode = "QUATERNION"
     parts[name, k] = part
 
+# Instance the same trees as the game without baking every leaf into a separate mesh.
+woodland = {}
+if quest:
+    sys.path.insert(0, str(base / "art"))
+    from realm import altitude
+
+    for name, row in re.findall(
+        r'\("(@\w+)",".*?",\[([^\]]+)\]\)',
+        Path(sys.argv[-1]).with_name("trees.rs").read_text(),
+    ):
+        x, z, size, yaw = map(float, row.split(","))
+        if x < 455:
+            pose = ((x, -z, altitude(x, -z)), size, yaw)
+            woodland.setdefault(name, []).append(pose)
+            if name.startswith("@oak"):
+                woodland.setdefault(f"@sprigs{name[-1]}", []).append(pose)
 with open(sys.argv[-1], "rb") as f:
     while header := f.read(48):
         name, kind, n, indices = struct.unpack("<24s16sII", header)
@@ -173,7 +191,14 @@ with open(sys.argv[-1], "rb") as f:
             normals.append((nx, -nz, ny))
             rgba.extend((r / 255.0, g / 255.0, b / 255.0, a / 255.0))
         faces = list(struct.iter_unpack("<3I", tris))
-        if name.startswith("@"):
+        if name in woodland:
+            tree = make(name[1:], kind, "Wildwood", coords, faces, rgba, normals)
+            for i, (location, size, yaw) in enumerate(woodland[name]):
+                ob = tree if i == 0 else attach(name[1:], tree.data, "Wildwood")
+                ob.location = location
+                ob.scale = (size,) * 3
+                ob.rotation_euler.z = yaw
+        elif name.startswith("@"):
             for (base_name, k), part in parts.items():
                 if name == base_name:
                     obj = make(
@@ -457,7 +482,7 @@ if pasture:
     whole.data.lens = 33
     for shot in (side, whole):
         shot.parent = parts["@tack", "0"]
-scene.frame_set(1304 if pasture else 501 if hall else 398 if quest else 86)
+scene.frame_set(1203 if steel else 1304 if pasture else 501 if hall else 1070 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -486,14 +511,34 @@ quest_marks = [
     (1040, "Weight returns to the ground"),
     (1054, "The patrol"),
     (1061, "Aim Upwell"),
+    (1070, "The loaded shoulder"),
+    (1073, "Talons at contact"),
     (1074, "Cancel"),
     (1102, "Sunburst"),
     (1113, "The Veil"),
+    (1138, "Veil catches the return"),
     (1162, "Upwell"),
-    (1185, "Overhead"),
-    (1199, "Last hit"),
+    (1185, "Cut across the opening"),
+    (1201, "Take the second grip"),
+    (1214, "High hold"),
+    (1222, "Overhead contact"),
+    (1231, "Follow through"),
+    (1238, "Return to stance"),
     (1271, "Renewal"),
 ]
+if steel:
+    quest_marks = quest_marks[:13] + [
+        (1089, "Forehand"),
+        (1106, "Return cut"),
+        (1141, "First foe falls"),
+        (1204, "Plant"),
+        (1210, "Wind up"),
+        (1217, "Pivot"),
+        (1224, "Spin contact"),
+        (1232, "Low finish"),
+        (1238, "Recover over the front boot"),
+        (1246, "Return to stance"),
+    ]
 hall_marks = [
     (1, "The terrace"),
     (83, "West landing"),
@@ -530,7 +575,7 @@ for frame, label in hall_marks if hall else quest_marks if quest else traveller_
         mark.camera = side if frame in (1210, 1464) else whole
 
 if quest:
-    scene.camera = side if pasture else stance
+    scene.camera = side if pasture else player
 
 for screen in bpy.data.screens:
     for area in screen.areas:
@@ -562,7 +607,11 @@ if hall:
     )
 if quest:
     scene["Review"] = (
-        "Scrub 375–420 to mount and 1006–1054 to dismount. Press Space to play. The game renders the wind, spell light, shield and score."
+        "Play from 1070 for the sweep and 1138 for the block. The finishing blow lands at 1222. The game renders the wind, spell light, shield and score."
+    )
+if steel:
+    scene["Review"] = (
+        "Play from 1203 for the turn. Watch the grip at 1224, the bent knee at 1232 and the cape settling at 1246. The game adds the air, dust and smoke."
     )
 bpy.context.view_layer.objects.active = player
 if quest:
@@ -579,7 +628,7 @@ if quest:
     market["Review"] = (
         "Play the conversation with Space. Switch scenes to The east road for Rowan and the mountain road."
     )
-    bpy.context.view_layer.objects.active = side if pasture else stance
+    bpy.context.view_layer.objects.active = side if pasture else player
     if pasture:
         scene["Review"] = (
             "Space plays from the saddle. Frame 1408 shows grazing, 1421 the first step, 1464 the gallop and 1530 the dismount. Check the loose horse from 1640."
@@ -594,7 +643,9 @@ bpy.ops.wm.save_as_mainfile(
             if hall
             else "Rainharp-Pasture.blend"
             if pasture
-            else "Rainharp-Rowan.blend"
+            else "Rainharp-Spin.blend"
+            if steel
+            else "Rainharp-Ashbound.blend"
             if quest
             else "Rainharp-Hero.blend"
         )

@@ -2,13 +2,47 @@
 
 from math import cos, pi, sin, tau
 
-from mesh import group, orb, tube
+from mesh import group, meshes, orb, tube
 from palace import light
 
 shine = (0.73, 0.98, 1)
 
 
+def charge():
+    # The two veils share the tapered profile of exact-rpg-demo's spell_charge.
+    vertices, indices = meshes[("@coil", "radiance")]
+    for row in range(97):
+        t = row / 96
+        a = tau * (1.44 * t + 0.17 * sin(t * pi))
+        edge = sin(t * pi)
+        r = 1.17 - 0.85 * t**2 + 0.12 * sin(t * tau * 2)
+        h = 0.12 + 0.67 * t + 1.27 * t**2
+        n = cos(a), -sin(a), 0
+        for col in range(13):
+            v = col / 6 - 1
+            arc = v * edge * 0.32
+            radius = r + arc * 0.42
+            point = radius * n[0], radius * n[1], h + arc
+            core = (1 - v * v) ** 2
+            alpha = (core * 0.24 + core**9 * 0.76) * edge
+            k = len(vertices)
+            vertices.append((point, n, (0.91, 0.96, 1, alpha)))
+            if row < 96 and col < 12:
+                indices.extend((k, k + 13, k + 1, k + 1, k + 13, k + 14))
+    # Taper the sparks in the direction of their orbit.
+    vertices, indices = meshes[("@glint", "radiance")]
+    for j in range(7):
+        a = tau * j / 6
+        for i, (z, r, strength) in enumerate([(-1, 0, 0), (0.35, 1, 0.98), (1, 0, 0)]):
+            k = len(vertices)
+            normal = (cos(a), sin(a), 0)
+            vertices.append(((r * cos(a), r * sin(a), z), normal, (1, 1, 1, strength)))
+            if i == 1 and j < 6:
+                indices.extend((k - 1, k, k + 3, k, k + 1, k + 3))
+
+
 def build():
+    charge()
     group("@rain")
     orb("spray", (0, 0, 0), 1, shine, 6, 1, 1.6)
     group("@bud")

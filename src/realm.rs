@@ -9,9 +9,24 @@ use exact_game_core::{
 const GRID: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ground.bin"));
 #[allow(
     clippy::excessive_precision,
+    clippy::approx_constant,
     reason = "The generated colliders use the terrain exporter's fixed decimal precision."
 )]
 pub const COVER: &[[f32; 4]] = include!(concat!(env!("OUT_DIR"), "/rocks.rs"));
+pub const POOLS: &[[f32; 5]] = include!(concat!(env!("OUT_DIR"), "/pools.rs"));
+pub fn waterline(p: Vec3) -> Option<f32> {
+    for &[x, z, rx, rz, y] in POOLS {
+        let u = (p.x - x) / rx;
+        let v = (p.z - z) / rz;
+        if u * u + v * v < 1.48 && ground(p.x, p.z) < y {
+            return Some(y);
+        }
+    }
+    None
+}
+pub fn width(x: f32) -> f32 {
+    2.08 + 0.38 * sin(x * 0.13) + 0.22 * sin(x * 0.47) + 0.13 * cos(x * 0.87)
+}
 pub const PASS: f32 = 193.;
 pub const FOOTHILLS: f32 = 434.;
 pub const END: f32 = 744.;
@@ -21,9 +36,19 @@ pub struct Realm {
     pub from: u32,
     pub banner: u32,
     pub tension: f32,
+    pub hold: u32,
+    pub rings: [[f32; 4]; 6],
+    pub next: u32,
 }
 impl Realm {
+    pub fn ripple(&mut self, p: Vec3, hoof: bool) {
+        self.rings[self.next as usize] = [p.x, p.z, 0., if hoof { 1. } else { 0.76 }];
+        self.next = (self.next + 1) % self.rings.len() as u32;
+    }
     pub fn update(&mut self, x: f32, danger: bool) {
+        for ring in &mut self.rings {
+            ring[2] = (ring[2] + 1. / 60.).min(2.);
+        }
         let after = match self.region {
             0 if x > PASS + 3. => 1,
             1 if x < PASS - 3. => 0,
@@ -38,20 +63,34 @@ impl Realm {
         } else {
             self.banner = self.banner.saturating_sub(1);
         }
-        self.tension = (self.tension + if danger { 0.018 } else { -0.006 }).clamp(0., 1.);
+        if danger {
+            self.hold = 48;
+            self.tension = (self.tension + 0.022).min(1.);
+        } else if self.hold > 0 {
+            self.hold -= 1;
+        } else {
+            self.tension = (self.tension - 0.0075).max(0.);
+        }
     }
 }
 pub fn ground(x: f32, z: f32) -> f32 {
     if x <= 184. {
         return 0.;
     }
+    sample(x, z, |n| {
+        let a = 4 * n;
+        f32::from_le_bytes(GRID[a..a + 4].try_into().unwrap())
+    })
+}
+fn coating(x: f32, z: f32, layer: usize) -> f32 {
+    const MAP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/cover.bin"));
+    sample(x, z, |n| MAP[2 * n + layer] as f32) / 255.
+}
+fn sample(x: f32, z: f32, value: impl Fn(usize) -> f32) -> f32 {
     let u = ((x - 184.) * 0.5).clamp(0., 319.999);
     let v = ((192. - z) * 0.5).clamp(0., 191.999);
-    let cell = (u as usize * 193 + v as usize) * 4;
-    let read = |n: usize| {
-        let a = cell + 4 * n;
-        f32::from_le_bytes(GRID[a..a + 4].try_into().unwrap())
-    };
+    let cell = u as usize * 193 + v as usize;
+    let read = |n: usize| value(cell + n);
     let (a, b) = (u - u as usize as f32, v - v as usize as f32);
     if a + b <= 1. {
         read(0) * (1. - a - b) + read(193) * a + read(1) * b
@@ -110,15 +149,125 @@ pub fn visible(a: Vec3, b: Vec3) -> bool {
     }
     true
 }
+#[allow(
+    clippy::excessive_precision,
+    reason = "The generated poses use the same precision as the terrain export."
+)]
+const TREES: &[(&str, &str, [f32; 4])] = include!(concat!(env!("OUT_DIR"), "/trees.rs"));
+pub fn grove(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
+    if s.position.x < 35. {
+        return;
+    }
+    for (id, &(name, extra, [x, z, scale, angle])) in TREES.iter().enumerate() {
+        let at = point(x, z);
+        let distance = (at - s.position).length();
+        let size = scale * ease((distance - 296.) / -70.);
+        if size < 0.003 {
+            continue;
+        }
+        let pose = Pose {
+            translation: at,
+            rotation: Quat::from_axis_angle(Vec3::Y, angle),
+            scale: Vec3::ONE * size,
+        };
+        if name.starts_with("@oak") {
+            add(name, id, pose);
+            if distance < 38. + 16. * scale {
+                add(extra, id, pose);
+            }
+        } else {
+            add(
+                if distance > 32. + 13. * scale {
+                    extra
+                } else {
+                    name
+                },
+                id,
+                pose,
+            );
+        }
+    }
+}
+pub fn strike_surface(origin: Vec3, tip: Vec3) -> Option<&'static str> {
+    for &[x, z, r, h] in COVER {
+        if (tip.x - x) * (tip.x - x) + (tip.z - z) * (tip.z - z) < (r + 0.28) * (r + 0.28)
+            && tip.y < ground(x, z) + h
+        {
+            return Some(
+                if TREES
+                    .iter()
+                    .any(|&(_, _, [a, b, _, _])| (a - x).abs() + (b - z).abs() < 0.001)
+                {
+                    "wood"
+                } else {
+                    "rock"
+                },
+            );
+        }
+    }
+    if origin.x > 184. && tip.y <= ground(tip.x, tip.z) + 0.06 {
+        Some("rock")
+    } else {
+        None
+    }
+}
 fn trail(x: f32) -> f32 {
     ease((x - 199.) / 70.) * (7. * sin((x - 209.) / 34.) + 5. * sin((x - 215.) / 22.))
 }
+pub fn surface(p: Vec3) -> &'static str {
+    if waterline(p).is_some() {
+        "water"
+    } else if p.x < 56. || (168.0..=185.).contains(&p.x) {
+        "stone"
+    } else if p.x < 197. || coating(p.x, p.z, 1) > 0.42 {
+        "dirt"
+    } else if coating(p.x, p.z, 0) >= 0.49 {
+        "ice"
+    } else {
+        "grass"
+    }
+}
 pub fn pasture(p: Vec3) -> bool {
-    p.x >= 198. && p.y < 49. && (p.z + trail(p.x)).abs() > 1.
+    surface(p) == "grass"
 }
 pub fn grass(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     if s.position.x < 84. {
         return;
+    }
+    let centre = (s.position.x / 1.49).round() as i32;
+    for i in centre - 46..=centre + 46 {
+        let x = i as f32 * 1.49;
+        if !(197.0..=764.).contains(&x) {
+            continue;
+        }
+        for k in 0..4 {
+            let id = (i * 4 + k) as usize;
+            let phase = id as f32 * 13.384;
+            let x = x + 0.261 * cos(phase * 0.49);
+            let edge = if k < 2 { 0.411 } else { 1.86 };
+            let z = -trail(x)
+                + (width(x) + edge + 0.46 * sin(phase)) * if k % 2 == 0 { 1. } else { -1. };
+            let at = point(x, z);
+            let d = (at - s.position).length();
+            if d > 66. || at.y > 61. || waterline(at).is_some() {
+                continue;
+            }
+            let amount = ease((66. - d) / 21.)
+                * (if k < 2 { 0.51 } else { 0.91 })
+                * (0.78 + 0.32 * cos(phase));
+            if amount < 0.005 {
+                continue;
+            }
+            add(
+                if x < 465. { "@verge0" } else { "@verge1" },
+                id,
+                Pose {
+                    translation: at - Vec3::Y * 0.025,
+                    rotation: Quat::from_axis_angle(Vec3::Y, phase),
+                    scale: Vec3::new(1., amount, 1.),
+                },
+            );
+        }
     }
     // Overlap two continuous height envelopes. Keep origins and instance
     // identities in world space so the wind never restarts with a cell change.
@@ -148,8 +297,24 @@ pub fn grass(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
                 } else {
                     ease((radius - d) / 25.)
                 };
-                let life = fade * (1. - ease((at.y - 41.) / 27.));
-                let amount = life * (0.06 + 0.94 * ease(((z + path).abs() - 0.65) / 3.2));
+                let exposed = if at.y < 34. {
+                    1.
+                } else {
+                    ease((0.49 - coating(x, z, 0)) / 0.24)
+                };
+                let life = fade * exposed * (1. - ease((at.y - 47.) / 21.));
+                let mut bank = 1.0_f32;
+                for &[a, b, rx, rz, _] in POOLS {
+                    if (a - x).abs() > rx + 12. || (b - z).abs() > rz + 12. {
+                        continue;
+                    }
+                    let u = (x - a) / rx;
+                    let v = (z - b) / rz;
+                    bank = bank.min(ease(
+                        ((u * u + v * v).sqrt() - 0.94 - 0.037 * spacing) / 0.42,
+                    ));
+                }
+                let amount = life * bank * ease(((z + path).abs() - width(x) + 0.4) / 2.9);
                 if amount < 0.008 {
                     continue;
                 }

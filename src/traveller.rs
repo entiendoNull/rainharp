@@ -1,5 +1,5 @@
 use crate::{
-    quest::{Action, Beat, EQUIPPED, PARRY, REBOUND, SHIELD},
+    quest::{Action, Beat, EQUIPPED, SHIELD},
     Walk,
 };
 use exact_game_3d::{Animate, ModelAssets, ModelLook, Solids};
@@ -86,15 +86,17 @@ pub fn blend(s: &Walk) -> (&'static str, &'static str, f32) {
 fn unarmed(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     let name = match s.quest.action {
         Action::Draw => "upwell",
+        Action::Swing if s.quest.backhand => "backhand",
         Action::Swing => "sweep",
         Action::Finish => "finish",
+        Action::Spin => "spin",
         Action::Step => "sidestep",
         Action::Free => {
             let (a, b, w) = blend(s);
             return (a, b, w, s.stride * 60.);
         }
     };
-    (name, name, 1., s.quest.frame as f32)
+    (name, name, 1., s.quest.pose_frame())
 }
 pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     if s.riding() {
@@ -212,6 +214,13 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
                     } else {
                         -1.
                     }
+                } else if s.quest.freeze > 0 {
+                    0.
+                } else if s.quest.finishing()
+                    && s.quest.frame.abs_diff(s.quest.contact_frame()) <= 3
+                    && !s.quest.steady
+                {
+                    0.5
                 } else if s.quest.action == Action::Free {
                     speed
                 } else {
@@ -276,7 +285,7 @@ pub struct Performance {
 }
 
 // The second pose eases in as the Ashbound pulls back its arm. At the
-// eighth tick of Sweep, clip frame 26 coincides with the danger arc.
+// eighth tick of Sweep, clip frame 26 coincides with the planted foot.
 pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
     let q = crate::quest::Quest {
         beat: h.beat,
@@ -296,6 +305,11 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
         weight,
     };
     let one = |sample| fade(sample, sample, 0.);
+    let swipe = if h.reverse {
+        "ash-low-reverse"
+    } else {
+        "ash-low"
+    };
     let spent = ("stagger", 21., 0.);
     // The stagger clip steps back on one heel and rocks the chest away.
     let rise = (SHIELD - q.shield) as f32;
@@ -314,16 +328,6 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             ("ash-rush", 0., 0.),
             ease(3., crate::quest::WINDUP as f32 - 6., f),
         ),
-        Beat::Rush | Beat::Sweep if q.parry > 0 => {
-            // Hold at contact, then fold the arm back away from the Veil.
-            let t = (PARRY - q.parry) as f32;
-            let blocked = if q.beat == Beat::Sweep {
-                ("ash-low", 23. - 5. * ease(1., 9., t), 0.)
-            } else {
-                ("ash-rush", (f * 0.246 * 60. / (scale * 4.38)) % 60., 0.)
-            };
-            fade(blocked, spent, ease(2., REBOUND as f32, t))
-        }
         Beat::Rush => {
             let speed = 0.246 * 60. / (scale * 4.38);
             fade(
@@ -333,16 +337,17 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             )
         }
         Beat::Coil if press > 0. && f >= 25. => fade(
-            ("ash-low", 18. * ease(0., crate::quest::SWEEP as f32, f), 0.),
+            (swipe, 18. * ease(0., crate::quest::SWEEP as f32, f), 0.),
             rocked,
             press * ease(25., 31., f) * ease(crate::quest::SWEEP as f32, 34., f),
         ),
         Beat::Coil => fade(
             idle,
-            ("ash-low", 18. * ease(0., crate::quest::SWEEP as f32, f), 0.),
+            (swipe, 18. * ease(0., crate::quest::SWEEP as f32, f), 0.),
             ease(0., 25., f),
         ),
-        Beat::Sweep => fade(("ash-low", 18. + f, 1.), spent, ease(13., 25., f)),
+        Beat::Sweep => one((swipe, 18. + f, if h.pause > 0 { 0. } else { 1. })),
+        Beat::Tired if h.recover => fade((swipe, (48. + f).min(56.), 1.), idle, ease(2., 11., f)),
         Beat::Tired if press > 0. && q.parry == 0 => fade(spent, rocked, press),
         Beat::Tired => one((
             "stagger",
@@ -505,12 +510,16 @@ mod tests {
                 continue;
             }
             let tip = placement(&s).transform(at(blade, Vec3::new(0., 0., 1.14)));
-            assert!((tip - crate::ward::tip_at(&s, s.quest.frame)).length() < 0.002);
+            if !s.quest.half {
+                assert!((tip - crate::ward::tip_at(&s, s.quest.frame)).length() < 0.002);
+            }
             assert!(stream.is_none());
-            hits += 1;
+            if s.quest.freeze == 0 && !s.quest.half {
+                hits += 1;
+            }
         }
-        assert_eq!(hits, 5);
-        assert_eq!(cast_ticks, 38);
+        assert_eq!(hits, 7);
+        assert_eq!(cast_ticks, 2 * 38);
     }
 
     #[test]

@@ -323,33 +323,12 @@ def road():
                             moss,
                             4,
                         )
-    group("Stone rill")
+    group("Copperwood threshold")
     patch(
         "rock",
         [(54, -6, -0.084), (62, -6, -0.084), (62, 8, -0.084), (54, 8, -0.084)],
         slate,
     )
-    for i in range(32):
-        x = 56 + 3.5 * i
-        patch(
-            "stone",
-            [
-                (x, 0.645, 0.009),
-                (x + 3.5, 0.645, 0.009),
-                (x + 3.5, 1.355, 0.009),
-                (x, 1.355, 0.009),
-            ],
-            (0.05, 0.085, 0.081),
-        )
-        for s in (-1, 1):
-            y = 1 + s * 0.4
-            tube(
-                "rock",
-                [(x, y, -0.041), (x + 3.47, y, -0.041)],
-                0.086,
-                mul(slate, rand(0.64, 1.17)),
-                7,
-            )
 
 
 def ruin():
@@ -509,17 +488,6 @@ def ruin():
                 choice([ash, umber, slate]),
                 5,
             )
-    # Keep the channel bed dry until the sluice opens.
-    patch(
-        "rock",
-        [
-            (168, 0.644, 0.008),
-            (185, 0.644, 0.008),
-            (185, 1.356, 0.008),
-            (168, 1.356, 0.008),
-        ],
-        (0.062, 0.076, 0.08),
-    )
 
 
 def build(court, arch, lamp):

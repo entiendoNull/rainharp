@@ -5,16 +5,12 @@ cd "$(dirname "$0")/.."
 pin=$(git -C engine rev-parse HEAD)
 track=target/traveller-1920x1080.tsv
 clip=tests/traveller.input
-if test "${1:-}" = quest; then
-    track=target/quest-1920x1080.tsv
-    clip=tests/quest.input
-elif test "${1:-}" = pasture; then
-    track=target/pasture-1920x1080.tsv
-    clip=tests/pasture.input
-elif test "${1:-}" = hall; then
-    track=target/hall-1920x1080.tsv
-    clip=tests/hall.input
-fi
+case "${1:-}" in
+    quest|steel|pasture|hall)
+        track="target/$1-1920x1080.tsv"
+        clip="tests/$1.input"
+        ;;
+esac
 test -s "$track" || RAINHARP_INPUT="$clip" ./mac/take.sh
 mesh=$(ls -t "target/$pin/release/build/rainharp/"*/out/terrace.mesh | head -1)
 test -f "$mesh" || { echo "fix: run ./mac/take.sh first";exit 1; }

@@ -31,7 +31,11 @@ def unit(a):
 
 
 def cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+    return (
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    )
 
 
 def radial(p, r, a, h=0):
@@ -47,7 +51,10 @@ def grid(mat, rows, col, loop=True, tint=None):
             a = row[(i + 1) % n if loop else min(i + 1, n - 1)]
             b = row[i - 1 if loop else max(i - 1, 0)]
             normal = unit(
-                cross(sub(a, b), sub(rows[min(j + 1, len(rows) - 1)][i], rows[max(0, j - 1)][i]))
+                cross(
+                    sub(a, b),
+                    sub(rows[min(j + 1, len(rows) - 1)][i], rows[max(0, j - 1)][i]),
+                )
             )
             vs.append((p, normal, mul(col, tint(j, i)) if tint else col))
             if j and (loop or i < n - 1):
@@ -69,7 +76,14 @@ def lathe(mat, p, profile, c, n=16, stretch=1, angle=0, flute=0):
             a = r * cos(t) * (1 + flute * (i % 2))
             b = r * sin(t) * stretch * (1 + flute * (i % 2))
             row.append(
-                add(p, (a * cos(angle) - b * sin(angle), a * sin(angle) + b * cos(angle), h))
+                add(
+                    p,
+                    (
+                        a * cos(angle) - b * sin(angle),
+                        a * sin(angle) + b * cos(angle),
+                        h,
+                    ),
+                )
             )
         rows.append(row)
     grid(mat, rows, c)
@@ -104,7 +118,11 @@ def tube(mat, path, r, c, n=7, ridge=0):
             a = radius * (
                 1
                 + ridge
-                * (0.54 * sin(5 * t + j * 0.3) + 0.36 * cos(t * 9 - j * 0.18) + 0.36 * sin(3 * t))
+                * (
+                    0.54 * sin(5 * t + j * 0.3)
+                    + 0.36 * cos(t * 9 - j * 0.18)
+                    + 0.36 * sin(3 * t)
+                )
             )
             row.append(add(p, add(mul(side, a * cos(t)), mul(up, a * sin(t)))))
         rows.append(row)
@@ -132,20 +150,27 @@ def ring(mat, p, r, w, c, n=36):
 def save(file):
     with open(file, "wb") as f:
         for (name, mat), (v, ix) in meshes.items():
-            f.write(struct.pack("<24s16sII", name.encode(), mat.encode(), len(v), len(ix)))
-            for p, n, c in v:
-                f.write(
-                    struct.pack(
-                        "<6f4B",
-                        p[0],
-                        p[2],
-                        -p[1],
-                        n[0],
-                        n[2],
-                        -n[1],
-                        *(min(255, max(0, round(x * 255))) for x in c),
-                        255,
-                    )
+            f.write(
+                struct.pack("<24s16sII", name.encode(), mat.encode(), len(v), len(ix))
+            )
+            f.writelines(
+                struct.pack(
+                    "<6f4B",
+                    p[0],
+                    p[2],
+                    -p[1],
+                    n[0],
+                    n[2],
+                    -n[1],
+                    *(min(255, max(0, round(x * 255))) for x in c[:3]),
+                    round(255 * c[3]) if len(c) == 4 else 255,
                 )
-            f.write(struct.pack("<%dI" % len(ix), *ix))
-    print(len(meshes), "batches,", sum(len(t) // 3 for v, t in meshes.values()), "triangles")
+                for p, n, c in v
+            )
+            f.write(struct.pack(f"<{len(ix)}I", *ix))
+    print(
+        len(meshes),
+        "batches,",
+        sum(len(t) // 3 for v, t in meshes.values()),
+        "triangles",
+    )

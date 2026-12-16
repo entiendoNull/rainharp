@@ -21,14 +21,19 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     let space = 1. - 0.62 * hit.max(surge);
     let gains = music(s);
     for (name, gain) in crate::score::STEMS.into_iter().zip(gains) {
-        out.instance(name).look(
-            Voice::new(SoundId::named(name)).gain(gain * space * (s.ticks as f32 / 96.).min(1.)),
-        );
+        out.instance(name)
+            .look(Voice::new(SoundId::named(name)).gain(
+                gain * (if name == "combat" {
+                    1.04 + 0.20 * space
+                } else {
+                    space
+                }) * (s.ticks as f32 / 96.).min(1.),
+            ));
     }
     for (name, gain) in [
         (
             "channel",
-            0.152 * current * (1. - crate::ward::ease((s.position.x - 174.) / 18.)),
+            0.152 * current * (1. - crate::ward::ease((s.position.x - 48.) / 8.)),
         ),
         (
             "spill",
@@ -49,6 +54,56 @@ pub fn music(s: &Walk) -> [f32; 5] {
         crate::ward::ease(s.realm.tension),
         crate::skywalk::bloom(s.position) * 0.82,
     )
+}
+impl Walk {
+    pub fn footstep(
+        &mut self,
+        p: exact_game_core::math::Vec3,
+        hoof: bool,
+        gain: f32,
+    ) -> (String, f32, u32) {
+        let radius = (p - exact_game_core::math::Vec3::new(-2., 0., -1.)).length();
+        let city = (3.38..3.93).contains(&radius)
+            || (self.quest.flow > 0
+                && p.x > self.quest.water().max(4.37)
+                && p.x < 55.55
+                && (p.z + 1.).abs() < 0.38);
+        let floor = if city {
+            "water"
+        } else {
+            crate::realm::surface(p)
+        };
+        if floor == "water" {
+            self.ripple = p;
+            self.ripple_age = 0;
+            if !city {
+                self.realm.ripple(p, hoof);
+            }
+        }
+        self.footfalls = self.footfalls.wrapping_add(1);
+        let gain = gain
+            * match (hoof, floor) {
+                (false, "grass") => 0.31,
+                (false, "dirt") => 0.52,
+                (true, "grass") => 0.65,
+                (true, "dirt") => 0.82,
+                (_, "ice") => 0.79,
+                (_, "water") => 1.14,
+                _ => 1.,
+            };
+        let leg = if hoof { "hoof" } else { "boot" };
+        (format!("{leg}{floor}"), gain, self.footfalls)
+    }
+}
+pub fn variant(w: &World, name: &str, gain: f32, index: u32) {
+    let n = index.wrapping_mul(2654435761);
+    let pitch = 0.92 + 0.014 * ((n >> 8) % 12) as f32;
+    cue(
+        w,
+        &format!("{name}{}", index % 3),
+        gain * (0.90 + 0.012 * ((n >> 16) % 12) as f32),
+        pitch,
+    );
 }
 pub fn cue(w: &World, name: &str, gain: f32, pitch: f32) {
     exact_game_audio::play(w, SoundId::named(name))
@@ -77,28 +132,36 @@ pub fn bank() -> exact_game_audio::Audio {
     use exact_game_audio::{Audio, Samples, Source};
     use std::f32::consts::TAU;
     let mut bank = Audio::new();
+    let mut bank_data = &include_bytes!("../assets/foley.pcm")[..];
+    while !bank_data.is_empty() {
+        let name = std::str::from_utf8(&bank_data[..12]).unwrap().trim_end();
+        let size = u32::from_le_bytes(bank_data[12..16].try_into().unwrap()) as usize * 2;
+        let samples: Vec<_> = bank_data[16..16 + size]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| i16::from_le_bytes(*p))
+            .collect();
+        bank = bank.sound(name, Source::Samples(Samples::mono(24000, samples)));
+        bank_data = &bank_data[16 + size..];
+    }
     for (name, pcm) in SPELLS {
         let samples: Vec<_> = pcm
-            .chunks_exact(2)
-            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| i16::from_le_bytes(*pair))
             .collect();
         bank = bank.sound(name, Source::Samples(Samples::stereo(24000, samples)));
     }
     for (name, len) in [
         ("spill", 8),
         ("coals", 6),
-        ("sole", 1),
-        ("hoof", 1),
-        ("splash", 1),
-        ("steel", 1),
         ("unsling", 1),
         ("stone", 2),
-        ("scrape", 2),
         ("ash", 2),
         ("channel", 6),
         ("slip", 1),
-        ("pour", 3),
-        ("thud", 1),
         ("resolve", 5),
     ] {
         let mut seed = 62u32;
@@ -124,67 +187,19 @@ pub fn bank() -> exact_game_audio::Audio {
                             * (0.86 + 0.12 * (phase * 0.625).sin() + 0.09 * (phase * 1.5).sin())
                     }
                     "coals" => low * 0.72 + v * pop * 0.86 + mid * 0.064,
-                    "hoof" => {
-                        let knock =
-                            (phase * (189. - 420. * t)).sin() * 0.43 + (phase * 371.).sin() * 0.28;
-                        knock * (-53. * t).exp()
-                            + (phase * (91. - 119. * t)).sin() * 0.49 * (-22. * t).exp()
-                            + (mid * 0.49 + low * 1.5) * (-31. * t).exp()
-                            + 0.22 * v * (-136. * (t - 0.016).abs()).exp()
-                    }
-                    "sole" => {
-                        (phase * (127. - 67. * t)).sin() * 0.49 * (-35. * t).exp()
-                            + (low * 2. + mid * 0.28) * (-23. * t).exp()
-                            + mid * 0.21 * (-61. * (t - 0.058).abs()).exp()
-                    }
-                    "splash" => {
-                        (mid * 0.79 + low * 1.4) * (-13. * t).exp()
-                            + 0.112
-                                * (phase * (900. + 840. * t)).sin()
-                                * (-23. * (t - 0.042).abs()).exp()
-                    }
                     "channel" => 0.67 * low + 0.56 * mid + 0.19 * pop * v,
                     "unsling" => {
-                        let draw = (-11. * (t - 0.13).abs()).exp();
-                        draw * ((v - mid) * 0.14 + 0.6 * mid + 0.4 * low)
-                            + 0.085 * (phase * (566. + 182. * t)).sin() * (-8. * t).exp()
-                    }
-                    "steel" => {
-                        let attack = (t * 2600.).min(1.);
-                        let low_hit = (phase * 78. + 4.8 * (1. - (-126. * t).exp())).sin();
-                        let ring = (phase * 1109.).sin() + 0.62 * (phase * 1763.).sin();
-                        attack
-                            * (0.55 * low_hit * (-22. * t).exp()
-                                + 0.21 * ring * (-19. * t).exp()
-                                + (0.71 * v + 0.44 * mid) * (-73. * t).exp())
+                        let draw = (-14. * (t - 0.113).abs()).exp();
+                        draw * ((v - mid) * 0.084 + mid * 0.49 + low * 0.46)
                     }
                     "resolve" => {
-                        let a = (t * 4.).min(1.) * (-0.944 * t).exp();
-                        a * (0.31 * (phase * 293.665).sin()
-                            + 0.189 * (phase * 294.16 + 0.2).sin()
-                            + 0.15 * (phase * 440. + 0.09 * (phase * 1.74).sin()).sin()
-                            + 0.24 * (phase * 587.33).sin() * (t * 0.97).min(1.))
-                    }
-                    "pour" => {
-                        (0.24 * mid + 1.6 * low + 0.064 * v) * (-2.51 * (t - 0.422).abs()).exp()
-                            + 0.126
-                                * (phase * 220. + 0.76 * (phase * 1.23).sin()).sin()
-                                * (t * 6.).min(1.)
-                                * (-1.75 * t).exp()
+                        let breath = (t * 2.9).min(1.) * (-1.75 * t).exp();
+                        breath * (low * 1.52 + mid * 0.31) * (0.85 + 0.15 * (phase * 1.8).cos())
                     }
                     "slip" => (low * 1.87 + mid * 0.56) * (-18. * (t - 0.118).abs()).exp(),
-                    "scrape" => {
-                        let u = (t - 0.06).max(0.) % 0.286;
-                        (mid * 0.54 + low * 1.75 + 0.19 * v)
-                            * (-24. * (u - 0.141).abs()).exp()
-                            * (-1.32 * t).exp()
-                            + 0.24
-                                * (phase * (66. - 6.7 * t)).sin()
-                                * (-4.3 * (t - 0.52).abs()).exp()
-                    }
                     "ash" => (0.37 * mid + 1.85 * low) * (-3.75 * (t - 0.35).abs()).exp(),
-                    "stone" | "thud" => {
-                        let pitch = if name == "stone" { 129. } else { 82. };
+                    "stone" => {
+                        let pitch = 129.;
                         let bass = 0.58
                             * (phase * (pitch * 0.61) + 7. * (1. - (-84. * t).exp())).sin()
                             * (-7. * t).exp();
@@ -204,7 +219,7 @@ pub fn bank() -> exact_game_audio::Audio {
             .collect();
         bank = bank.sound(name, Source::Samples(Samples::mono(24000, samples)));
     }
-    for name in crate::score::STEMS {
+    for name in crate::score::STEMS.into_iter().chain(["downbeat"]) {
         bank = bank.sound(
             name,
             Source::Samples(Samples::stereo(24000, crate::score::render(name))),

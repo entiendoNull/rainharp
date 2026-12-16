@@ -35,7 +35,155 @@ pub struct Magic {
     three: [f32; 4],
     four: [f32; 4],
 }
-components! {looks:[River,Magic,Edge]}
+#[derive(Clone, Copy, Debug, PartialEq, Data)]
+pub struct Pool {
+    bank: [f32; 4],
+    level: [f32; 4],
+    one: [f32; 4],
+    two: [f32; 4],
+    three: [f32; 4],
+    four: [f32; 4],
+    five: [f32; 4],
+    six: [f32; 4],
+}
+#[derive(Clone, Copy, Debug, PartialEq, Data)]
+pub struct Wake {
+    origin: [f32; 4],
+    tip: [f32; 4],
+    one: [f32; 4],
+    two: [f32; 4],
+    three: [f32; 4],
+    four: [f32; 4],
+    five: [f32; 4],
+    six: [f32; 4],
+}
+components! {looks:[River,Magic,Edge,Pool,Wake]}
+impl Effect for Wake {
+    const NAME: &'static str = "rainharp.wind";
+    const GLOBALS: bool = true;
+    const DEPTH: bool = true;
+    const WGSL: &'static str = include_str!("wake.wgsl");
+    const FIELDS: &'static [SnippetField] = &[
+        SnippetField {
+            name: "origin",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "tip",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "one",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "two",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "three",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "four",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "five",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "six",
+            blend: ParameterKind::Blend,
+        },
+    ];
+    fn parameters(&self, p: &mut Parameters) {
+        p.vec4(self.origin);
+        for xyz in [
+            self.tip, self.one, self.two, self.three, self.four, self.five, self.six,
+        ] {
+            p.vec4(xyz);
+        }
+    }
+}
+fn wake(s: &Walk) -> Option<Wake> {
+    let q = s.quest;
+    if !q.finishing() {
+        return None;
+    }
+    let age = q.pose_frame() - q.contact_frame() as f32;
+    let start = if q.action == Action::Spin { -14. } else { -7. };
+    if age < start || age >= 22. {
+        return None;
+    }
+    let strength = ward::ease((age - start) / 5.) * ward::ease((10. - age) / 6.);
+    let [tip, one, two, three, four, five, six] = std::array::from_fn(|i| {
+        let f = q.frame - i as u32;
+        let mut tip = ward::tip_at(s, f);
+        if q.half {
+            tip = (tip + ward::tip_at(s, f + 1)) * 0.5;
+        }
+        [tip.x, tip.y, tip.z, strength * (1. - i as f32 / 6.)]
+    });
+    let pos = s.position;
+    Some(Wake {
+        origin: [pos.x, pos.y, pos.z, age],
+        tip,
+        one,
+        two,
+        three,
+        four,
+        five,
+        six,
+    })
+}
+impl Effect for Pool {
+    const NAME: &'static str = "rainharp.pool";
+    const GLOBALS: bool = true;
+    const DEPTH: bool = true;
+    const WGSL: &'static str = concat!(include_str!("water.wgsl"), include_str!("pool.wgsl"));
+    const FIELDS: &'static [SnippetField] = &[
+        SnippetField {
+            name: "bank",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "level",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "one",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "two",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "three",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "four",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "five",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "six",
+            blend: ParameterKind::Blend,
+        },
+    ];
+    fn parameters(&self, p: &mut Parameters) {
+        for v in [
+            self.bank, self.level, self.one, self.two, self.three, self.four, self.five, self.six,
+        ] {
+            p.vec4(v);
+        }
+    }
+}
 impl Effect for Magic {
     const NAME: &'static str = "rainharp.magic";
     const GLOBALS: bool = true;
@@ -113,7 +261,11 @@ fn magic(s: &Walk) -> Option<Magic> {
     if !drawing && q.shield == 0 && q.resonance == 0 && count == 0 {
         return None;
     }
-    let center = if drawing { q.target } else { q.spring };
+    let center = if drawing {
+        q.cast_point(s.position)
+    } else {
+        q.spring
+    };
     let (a, charge) = if drawing {
         (ward::stream(s)?.0, (q.frame + 1) as f32 / 18.)
     } else {
@@ -159,7 +311,7 @@ impl Effect for River {
     const NAME: &'static str = "rainharp.river";
     const GLOBALS: bool = true;
     const DEPTH: bool = true;
-    const WGSL: &'static str = include_str!("river.wgsl");
+    const WGSL: &'static str = concat!(include_str!("water.wgsl"), include_str!("river.wgsl"));
     const FIELDS: &'static [SnippetField] = &[
         SnippetField {
             name: "time",
@@ -235,6 +387,7 @@ fn vec(bytes: &[u8]) -> Vec3 {
 fn material(kind: &str) -> Material {
     let m = Material::new([1.; 3]).double_sided(true);
     match kind {
+        "radiance" => m.alpha(AlphaMode::Blended).casts(false).receives(false),
         "hide" => m
             .roughness(0.55)
             .pattern(SurfacePattern::Stone, 2.1, 0.21)
@@ -251,6 +404,12 @@ fn material(kind: &str) -> Material {
         "trim" => m.metallic(0.36).roughness(0.39),
         "stone" => m.roughness(0.64).pattern(SurfacePattern::Stone, 1.63, 0.14),
         "reed" => m.roughness(0.92).sway(7.7).translucency(0.63).casts(false),
+        "canopy" => m.roughness(0.89).sway(0.024).translucency(0.42).pattern(
+            SurfacePattern::Grass,
+            1.84,
+            0.68,
+        ),
+        "needles" => m.roughness(0.84).sway(0.04).translucency(0.34),
         "fir" => m.roughness(0.81).translucency(0.31),
         "heath" => m.roughness(0.97).pattern(SurfacePattern::Grass, 1.9, 0.62),
         "rock" => m.roughness(0.94).pattern(SurfacePattern::Stucco, 2.1, 0.61),
@@ -313,6 +472,8 @@ pub fn register(r: &mut Renderer) -> AnimationState {
             .effect::<AmbientOcclusion>()
             .effect::<ContactShadows>()
             .effect::<River>()
+            .effect::<Pool>()
+            .effect::<Wake>()
             .effect::<Magic>()
             .effect::<Bloom>()
             .effect::<Edge>(),
@@ -375,10 +536,94 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
             .look(Solid::new(ShapeId(i), MaterialId(i)));
     });
 }
+fn windup(out: &mut GlobalOut, s: &Walk, light: &ward::Charge, mesh: u32, coil: bool) {
+    // Match the twin rotating veils in exact-rpg-demo, scaled to daylight.
+    let ward::Charge {
+        tip,
+        bloom,
+        gather,
+        progress: t,
+        colour,
+    } = *light;
+    let base = s.position + Vec3::Y * 0.035;
+    let mut draw = |key: usize, pose, opacity: f32, brightness: f32, white: f32| {
+        let tint = colour.map(|v| v + (1. - v) * white);
+        let mut solid = Solid::new(ShapeId(mesh), MaterialId(mesh)).base([
+            tint[0],
+            tint[1],
+            tint[2],
+            opacity * bloom,
+        ]);
+        solid.over.emissive = Some(tint.map(|v| v * brightness));
+        out.instance(&format!("charge/{mesh}/{key}"))
+            .look(Place(pose))
+            .look(solid);
+    };
+    if coil {
+        for (i, (phase, size, alpha)) in [(0., 1.20, 0.95), (2.59, 0.83, 0.72)]
+            .into_iter()
+            .enumerate()
+        {
+            let scale = size * (0.78 + 0.30 * t - 0.48 * gather);
+            let at = base + (tip - Vec3::Y * 0.46 - base) * (0.86 * gather);
+            draw(
+                i,
+                Pose {
+                    translation: at,
+                    rotation: Quat::from_axis_angle(
+                        Vec3::Y,
+                        std::f32::consts::PI - s.heading + phase + t * (4.4 + phase * 0.25),
+                    ),
+                    scale: Vec3::new(scale, scale * (0.80 + t * 0.43), scale),
+                },
+                alpha * (1. - 0.48 * gather),
+                111000. + 145000. * gather,
+                0.068 * i as f32,
+            );
+        }
+    } else {
+        for i in 0..10 {
+            let n = i as f32;
+            let a = n * 2.39996 + t * (4. + n * 0.09);
+            let v = n * 0.61 % 1.;
+            let r = (0.68 + v * 0.56) * (0.78 + 0.40 * bloom);
+            let orbit = base + Vec3::new(cos(a) * r, 0.27 + 0.68 * v + t * 0.35, sin(a) * r);
+            let at = orbit + (tip - orbit) * (gather * (0.75 + 0.20 * (n * 0.34 % 1.)));
+            let size = (0.040 + (n * 0.31 % 1.) * 0.053) * (1. - gather * 0.60) * bloom;
+            draw(
+                i,
+                Pose {
+                    translation: at,
+                    rotation: Quat::from_axis_angle(Vec3::Y, -a)
+                        * Quat::from_axis_angle(Vec3::X, -0.33),
+                    scale: Vec3::new(0.34, 0.34, 1.86) * size,
+                },
+                0.93,
+                161000.,
+                0.08,
+            );
+        }
+    }
+}
+
 pub fn moving(out: &mut GlobalOut, s: &Walk) {
     let t = s.ticks as f32 / 60.;
     let mut parts = Vec::new();
-    crate::realm::grass(s, |n, k, p| parts.push((n, k, p)));
+    if s.position.x > 35. {
+        let camera = s.camera().pose;
+        let facing = camera.rotation.rotate(-Vec3::Z);
+        let ahead = |at: Vec3, r: f32| (at - camera.translation).dot(facing) > -r;
+        crate::realm::grove(s, |n, k, p| {
+            if ahead(p.translation, 34.) {
+                parts.push((n, k, p))
+            }
+        });
+        crate::realm::grass(s, |n, k, p| {
+            if ahead(p.translation, 9.) {
+                parts.push((n, k, p))
+            }
+        });
+    }
     ward::parts(s, |n, k, p| parts.push((n, k, p)));
     ward::water(s, |n, k, p| parts.push((n, k, p)));
     let q = s.quest;
@@ -418,6 +663,16 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
                 188000. * flicker,
             );
         }
+    }
+    let charge = ward::charge(s);
+    if let Some(c) = &charge {
+        let at = s.position + (c.tip - s.position) * (c.progress * c.progress) + Vec3::Y * 0.46;
+        lamp(
+            "Gather",
+            at,
+            c.colour,
+            (87000. * c.progress + 187000. * c.gather) * c.bloom,
+        );
     }
     let aqua = if q.spell == 3 && (q.resonance > 0 || q.action == Action::Draw) {
         [1., 0.267, 0.039]
@@ -494,6 +749,12 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
         );
     }
     batches(|i, name, _, _, _| {
+        if matches!(name, "@coil" | "@glint") {
+            if let Some(c) = &charge {
+                windup(out, s, c, i, name == "@coil");
+            }
+            return;
+        }
         if name.starts_with('@') {
             for &(n, k, pose) in &parts {
                 if n == name {
@@ -620,6 +881,31 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
         ],
         boots: [s.ripple.x, s.ripple.z, s.ripple_age as f32 / 60., q.hart.y],
     });
+    if enabled("water") {
+        for &[x, z, rx, rz, y] in crate::realm::POOLS {
+            let cam = s.camera().pose;
+            let v = Vec3::new(x, y, z) - cam.translation;
+            if v.length_squared() > 80. * 80.
+                || v.dot(cam.rotation.rotate(-Vec3::Z)) < 0.44 * v.length() - 15.
+            {
+                continue;
+            }
+            let [one, two, three, four, five, six] = s.realm.rings;
+            view.post(Pool {
+                bank: [x, z, rx, rz],
+                level: [y, s.ticks as f32 / 60., 0., 0.],
+                one,
+                two,
+                three,
+                four,
+                five,
+                six,
+            });
+        }
+    }
+    if let Some(air) = wake(s) {
+        view.post(air);
+    }
     if let Some(spell) = magic(s) {
         view.post(spell);
     }

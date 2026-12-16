@@ -40,6 +40,15 @@ class Take:
         phase = TAU * (hz * t + 5.3 * (1 - np.exp(-28 * t)))
         wave = np.sin(phase) + 0.39 * np.sin(2 * phase) + 0.2 * np.sin(3 * phase)
         self.put(gain * wave * (1 - np.exp(-460 * t)) * np.exp(-t / decay))
+        # The pressure front follows the initial crack. Give it a centred
+        # fundamental and a shorter, ragged second octave.
+        u = np.maximum(t - 0.021, 0)
+        thump = TAU * (max(42, hz * 0.81) * u + 1.8 * (1 - np.exp(-21 * u)))
+        air = band(self.rng.normal(size=len(t)), 55, 152)
+        body = np.sin(thump) + 0.45 * np.sin(2 * thump) + 0.24 * air / air.std()
+        self.put(
+            gain * 1.29 * body * (1 - np.exp(-90 * u)) * np.exp(-u / (decay * 1.26))
+        )
 
     def spray(self, start, gain):
         # The leading sheet breaks up into smaller, higher drops across the stereo field.
@@ -74,7 +83,7 @@ class Take:
         audio *= np.clip(self.t * 4100, 0, 1)[:, None]
         assert np.isfinite(audio).all()
         (audio * 32767).round().astype("<i2").tofile(OUT / f"{name}.pcm")
-        print(name, "peak %.2f rms %.3f" % (abs(audio).max(), np.mean(audio**2) ** 0.5))
+        print(name, f"peak {abs(audio).max():.2f} rms {np.mean(audio**2) ** 0.5:.3f}")
 
 
 def charge(name, ticks, peak):
@@ -85,7 +94,10 @@ def charge(name, ticks, peak):
     a.layer("fireball-launch", 0.33, speed=0.448 / t[-1], reverse=True, lo=180)
     for pan in (-0.63, 0.63):
         hz = 146.83 + pan
-        a.put(0.19 * np.sin(TAU * hz * t * (0.64 + 0.45 * u)) * np.sin(np.pi * u), pan=pan)
+        a.put(
+            0.19 * np.sin(TAU * hz * t * (0.64 + 0.45 * u)) * np.sin(np.pi * u), pan=pan
+        )
+    a.put(0.27 * np.sin(TAU * t * (44 + 24 * u)) * np.sin(np.pi * u))
     # A short pocket of silence separates intake and impact.
     a.mix *= np.clip((0.965 - u) * 13, 0, 1)[:, None]
     a.print(name, peak, wet=0.06, fade=0.034)
@@ -98,8 +110,14 @@ def impact(name, heavy=False):
     a.layer("hail-impact", 0.59, 0.012, lo=370)
     a.undertow(36.71 if heavy else 55.0, 0.42, 0.245)
     for i, t in enumerate([0.063, 0.104, 0.19, 0.31]):
-        a.layer(f"hail-stone-{i+1}", 0.39 - 0.064 * i, t, 0.88 + i * 0.117,
-                (-1) ** i * 0.72, lo=530)
+        a.layer(
+            f"hail-stone-{i + 1}",
+            0.39 - 0.064 * i,
+            t,
+            0.88 + i * 0.117,
+            (-1) ** i * 0.72,
+            lo=530,
+        )
     if heavy:
         a.layer("bomb-contact", 0.52, 0.152, speed=0.94, lo=70)
         a.layer("lightning-contact", 0.36, 0.19, speed=0.68, lo=800)
@@ -127,10 +145,9 @@ if __name__ == "__main__":
 
     a = Take(77, 471)
     a.layer("fireball-launch", 0.59, speed=1.16)
-    a.layer("spell-pulse", 0.56, 0.096, speed=1.2)
-    for hz, pan in [(146.83, -0.4), (220.2, 0.35), (293.66, 0.5)]:
-        phase = TAU * hz * a.t - 9 * (1 - np.exp(-24 * a.t))
-        a.put(0.11 * np.sin(phase) * np.exp(-2.2 * a.t), 0.02, pan)
+    a.layer("explosion-charge", 0.46, 0.027, speed=0.78, hi=840)
+    a.undertow(64.0, 0.32, 0.114)
+    a.spray(0.056, 0.087)
     a.print("ward", 0.64)
 
     a = Take(79, 267)

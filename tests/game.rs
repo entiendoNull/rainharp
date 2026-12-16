@@ -48,7 +48,13 @@ pub fn drive() -> Scenario {
         .step(key("use", 2))
         .step(Step::advance(164))
         .expect(check!("in the saddle", |w| w.seated() == 1. && w.rowan.mounted))
-        .expect(pin(0x585a9f584bf20b31, 0xf249f3a8e73dfa0e))
+        .expect(check!("mountain hunters have more endurance", |w| w
+            .pack
+            .hunters[0]
+            .hp
+            == 48
+            && w.pack.hunters[5].hp == 84))
+        .expect(pin(0xf9cb4c8238f2044a, 0x24524f36c6529ed6))
         .step(key("right", 1810))
         .expect(check!("past the city", |w| w.realm.region == 1 && w.rowan.mounted))
         .expect(check!("meadow extends to the middle distance", |w| {
@@ -58,12 +64,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0x1631a4e8b1a9edb9, 0xf28419a4671cfd7f))
+        .expect(pin(0x5f5be0553948c762, 0xfc5a3a515041b7e2))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0x05e6c3c6080c648c, 0x7a42aaa71a8ba208))
+        .expect(pin(0x56dd792a06594ded, 0x92b71a125b748c09))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -72,14 +78,23 @@ pub fn drive() -> Scenario {
             && w.quest.aimed))
         .step(key("cancel", 1))
         .step(key("veil", 1))
+        .expect(check!("Veil raises only the shield", |w| w.quest.shield
+            > 0
+            && w.quest.reuse[0] == 0
+            && !w.quest.aimed
+            && rainharp::ward::stream(&w).is_none()))
         .step(key("upwell", 1))
         .step(key("primary", 1))
         .step(Step::advance(23))
+        .expect(check!("upwell stays within reach", |w| (w.quest.target
+            - w.position)
+            .length()
+            <= 16.01))
         .expect(check!("two spells used", |w| !w.quest.aimed
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0x934d35bcd3440a5f, 0x5bf60628a136bd9a))
+        .expect(pin(0xfc60b9ea09295376, 0x3f597282477c5237))
 }
 #[test]
 fn the_walk_matches_its_pins() {

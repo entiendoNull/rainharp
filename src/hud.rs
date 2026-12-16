@@ -1,7 +1,10 @@
 //! Glyph spacing and small-type coverage adapted from Rimewatch.
 use crate::{quest::*, Walk};
 use exact_game_2d::{Atlas, HudRect, HudSprite};
-use exact_game_core::{math::Vec2, ViewTick};
+use exact_game_core::{
+    math::{cos, sin, Vec2, Vec3},
+    ViewTick,
+};
 type Ink = [u8; 4];
 const IVORY: Ink = [255, 251, 231, 255];
 const GOLD: Ink = [255, 218, 139, 255];
@@ -133,6 +136,76 @@ impl Page<'_, '_> {
 }
 const WHITE: Ink = [255; 4];
 const SPELLS: [&str; 4] = ["Upwell", "Veil", "Sunburst", "Renewal"];
+fn rewards(s: &Walk, p: &mut Page, w: f32, h: f32) {
+    let xp = s.pack.xp;
+    let y = h - 30.;
+    p.shade(77., y, 180., 50.);
+    p.diamond(28., y - 2., 15., GOLD, false);
+    p.diamond(28., y - 2., 6., IVORY, true);
+    p.text(&format!("{xp}  XP"), 43., y + 4., 16., GOLD, false, true);
+    p.rect(20., y + 13., 112., 2.8, DARK, 1);
+    let total = (0..crate::hunt::POSTS.len())
+        .map(crate::hunt::reward)
+        .sum::<u32>() as f32;
+    if xp > 0 {
+        p.rect(20., y + 13., 112. * xp as f32 / total, 1.8, GOLD, 2);
+    }
+    let cam = s.camera().pose;
+    let lens = s.field_of_view() * 0.5;
+    let focal = h * 0.5 * cos(lens) / sin(lens);
+    let mut placed: Vec<(f32, f32)> = Vec::new();
+    for n in &s.pack.notices {
+        if n.amount == 0 || n.age >= 90 {
+            continue;
+        }
+        let v = n.at + Vec3::Y * 2.7 - cam.translation;
+        let z = v.dot(cam.rotation.rotate(-Vec3::Z));
+        if z < 0.7 {
+            continue;
+        }
+        let x = w * 0.5 + v.dot(cam.rotation.rotate(Vec3::X)) * focal / z;
+        let t = n.age as f32;
+        let mut y = h * 0.5 - v.dot(cam.rotation.rotate(Vec3::Y)) * focal / z;
+        if x < 0. || x > w || y > h || y < -108. {
+            continue;
+        }
+        let x = x.clamp(45., w - 45.);
+        let top = if (x - w * 0.5).abs() < 110. { 75. } else { 37. };
+        y = (y - top).max(46.) + top - 44. * crate::ward::ease(t / 79.);
+        while placed
+            .iter()
+            .any(|&(u, v)| (x - u).abs() < 69. && (y - v).abs() < 41.)
+        {
+            y += 42.;
+        }
+        placed.push((x, y));
+        let alpha = |end: f32| (255. * crate::ward::ease((end - t) / 25.)) as u8;
+        if t < 61. {
+            let mut ink = if n.amount > SLASH {
+                [255, 182, 98, 255]
+            } else {
+                IVORY
+            };
+            ink[3] = alpha(61.);
+            let size = if n.amount > SLASH { 26. } else { 21. };
+            p.text(
+                &n.amount.to_string(),
+                x,
+                y,
+                size + 5. * crate::ward::ease(1. - t / 11.),
+                ink,
+                true,
+                true,
+            );
+        }
+        if n.xp > 0 && t >= 5. {
+            let a = alpha(90.).min(((t - 5.) * 37.) as u8);
+            let ink = [255, 215, 112, a];
+            p.tile(192, x - 55., y + 5., 110., 34., [12, 8, 6, a], 4);
+            p.text(&format!("+{} XP", n.xp), x, y + 22., 16., ink, true, true);
+        }
+    }
+}
 pub fn draw(s: &Walk, view: &mut ViewTick) {
     let q = &s.quest;
     if q.hidden {
@@ -172,7 +245,7 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         };
         p.text(&value, x + 32., base + 48., 12., IVORY, true, true);
     }
-    for (slot, i) in [0, 2, 1, 3].into_iter().enumerate() {
+    for (slot, i) in BELT.into_iter().enumerate() {
         let at = left + 101. + 46. * slot as f32;
         let y = base + 33.;
         let selected = q.selected == i as u32 + 1
@@ -208,6 +281,9 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
     }
     p.scale = scale;
     let base = base * zoom;
+    if !q.controls {
+        rewards(s, &mut p, w, h);
+    }
     let stamp = s.realm.banner;
     if stamp > 0 && !q.controls && !q.aimed {
         let age = 246 - stamp;
@@ -232,7 +308,20 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         }
     }
     if q.aimed {
-        let color = if s.aim_point().1 {
+        let (_, locked, far) = s.aim_for(q.selected);
+        let color = if far {
+            p.shade(x, h * 0.5 + 35., 207., 41.);
+            p.text(
+                &format!("Out of range   {} m", reach(q.selected)),
+                x,
+                h * 0.5 + 39.,
+                14.,
+                [255, 199, 147, 255],
+                true,
+                true,
+            );
+            [252, 90, 64, 255]
+        } else if locked {
             [255, 132, 64, 255]
         } else {
             IVORY
@@ -262,7 +351,17 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         p.text(&name, x, 14., 16., GOLD, true, false);
 
         p.rect(x - 74., 35., 148., 4., [37, 11, 15, 255], 2);
-        let total = crate::hunt::health(s.pack.focus as usize) as f32;
+        let hp = crate::hunt::health(s.pack.focus as usize);
+        p.text(
+            &format!("{} / {}", q.seams, hp),
+            x,
+            49.,
+            13.,
+            IVORY,
+            true,
+            true,
+        );
+        let total = hp as f32;
         p.rect(
             x - 74.,
             35.,
@@ -307,10 +406,10 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             ("Left click", "Strike or cast the aimed spell"),
             ("Right click", "Cancel aim or raise the Veil"),
             ("Space", "Dodge"),
-            ("1    Upwell", "Aim a bolt that staggers enemies"),
-            ("2    Veil", "Repel attackers and block a blow"),
-            ("3    Sunburst", "Aim an explosion at a group"),
-            ("4    Renewal", "Recover three health"),
+            ("1    Veil", "Repel attackers and block a blow"),
+            ("2    Renewal", "Recover up to three health"),
+            ("3    Upwell", "Stagger a target within 16 m"),
+            ("4    Sunburst", "Blast a group within 11 m"),
             ("P    V    H", "Hide HUD     Steady camera     Close help"),
         ]
         .into_iter()

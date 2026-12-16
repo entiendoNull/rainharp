@@ -38,6 +38,7 @@ mod studio {
         Silk,
         Bow,
         Bass,
+        Horn,
     }
 
     fn ease(t: f32) -> f32 {
@@ -56,6 +57,7 @@ mod studio {
                 Silk => (0.42, 1.84, 0.11, 0.13),
                 Bow => (0.054, 0.21, 0.53, 0.),
                 Bass => (0.24, 0.82, 0.46, 0.),
+                Horn => (1.63, 2.56, 0.48, 0.07),
             };
             for i in 0..((hold + fall) * RATE) as usize {
                 let t = i as f32 / RATE;
@@ -65,8 +67,15 @@ mod studio {
                     ph += vibrato * ease(t - 0.15) * (TAU * 4.65 * t).sin();
                 }
                 let breath = body * (0.68 + 0.32 * (t * 1.83 + pan).sin());
-                let core =
+                let mut core =
                     0.70 * ph.sin() + breath * (ph * 2.).sin() + body * 0.38 * (ph * 3.).sin();
+                if matches!(voice, Horn) {
+                    let swell = 0.59 + 0.41 * (t * 1.18 + pan).sin();
+                    core += swell
+                        * (0.27 * (4. * ph).sin()
+                            + 0.16 * (5. * ph).sin()
+                            + 0.11 * (7. * ph + 0.51 * (13. * t).sin()).sin());
+                }
                 let pair = &mut self.0[(at + i) % FRAMES];
                 for (ch, dir) in [-1., 1.].into_iter().enumerate() {
                     let v = core + 0.30 * (ph * (1. + dir * 0.00155) + dir * 0.69).sin();
@@ -91,13 +100,31 @@ mod studio {
 
         fn drum(&mut self, beat: f32, pitch: f32, level: f32) {
             let at = (beat * BEAT as f32) as usize;
-            for i in 0..18000 {
+            let mut seed = (at as u32).wrapping_add(191);
+            let mut head = 0.;
+            let mut mallet = 0.;
+            let pan = if pitch < 60. {
+                0.
+            } else if pitch < 90. {
+                -0.33
+            } else {
+                0.38
+            };
+            let decay = 4.2 + pitch * 0.024;
+            for i in 0..33600 {
                 let t = i as f32 / RATE;
-                let ph = TAU * pitch * t + 5.2 * (1. - (-41. * t).exp());
-                let skin = ph.sin() + 0.31 * (ph * 1.53).sin() + 0.18 * (ph * 2.04).sin();
-                let v = level * skin * ease(t * 190.) * (-8.4 * t).exp() * ease((0.75 - t) * 5.);
-                for ch in &mut self.0[(at + i) % FRAMES] {
-                    *ch += v;
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                head += 0.083 * ((seed >> 9) as f32 / 4194304. - 1. - head);
+                let ph = TAU * pitch * t + 4.65 * (1. - (-47. * t).exp());
+                let membrane = ph.sin() + 0.31 * (ph * 1.526).sin() + 0.17 * (ph * 2.114).sin();
+                mallet += 0.14 * (head - mallet);
+                let beater = (0.24 * (ph * 3.65).sin() + mallet * 2.2) * (-35. * t).exp();
+                let v = level
+                    * ease(t * 370.)
+                    * (membrane * (-decay * t).exp() + beater)
+                    * ease((1.4 - t) * 4.);
+                for (ch, dir) in [-1., 1.].into_iter().enumerate() {
+                    self.0[(at + i) % FRAMES][ch] += v * (1. + pan * dir);
                 }
             }
         }
@@ -241,26 +268,33 @@ mod studio {
     ];
 
     fn mountains(p: &mut Part) {
-        for (bar, [root, fifth, high]) in RIDGE.into_iter().enumerate() {
-            let beat = 6. * bar as f32;
-            p.chord(beat, [root, fifth, high, 54, 59], 1.07);
-            p.note(Bass, beat, 4.9, root, 0., 0.097);
-            p.note(Silk, beat + 2.23, 2.7, high + 12, -0.33, 0.069);
+        // A low B pedal under an alternating minor second, answered across
+        // the pass by two slow horn calls. No city melody in the high country.
+        for (bar, root) in [35, 35, 31, 30, 35, 36, 28, 30].into_iter().enumerate() {
+            let at = bar as f32 * 6.;
+            p.note(Bass, at, 5.94, root, 0., 0.175);
+            p.note(Horn, at, 5.25, root + 7, -0.22, 0.109);
+            p.note(Air, at + 0.32, 6.4, 47, 0.13, 0.105);
+            p.note(
+                Silk,
+                at + 1.75,
+                3.86,
+                [54, 55, 50, 48, 54, 55, 52, 48][bar],
+                0.43,
+                0.074,
+            );
         }
-        for (at, key) in [
-            (0., 62),
-            (4.5, 59),
-            (10., 54),
-            (17., 52),
-            (20., 47),
-            (24., 62),
-            (28., 59),
-            (31., 57),
-            (34., 54),
-            (39.5, 52),
-            (44., 49),
+        for (at, key, pan) in [
+            (0., 47, -0.4),
+            (4.5, 48, -0.37),
+            (9., 42, 0.28),
+            (15., 38, 0.35),
+            (23., 47, -0.4),
+            (28., 50, -0.37),
+            (33., 48, 0.33),
+            (40., 42, 0.22),
         ] {
-            p.note(Reed, at, 2.83, key, 0.29, 0.098);
+            p.note(Horn, at, 4.78, key, pan, 0.121);
         }
     }
 
@@ -299,19 +333,28 @@ mod studio {
                     p.note(Bow, start + 0.25, 0.13, fifth + 12, 0.45, 0.064);
                 }
             }
-            for (when, pitch, strength) in [
-                (0., 55., 0.36),
-                (1.5, 82., 0.19),
-                (2.5, 73., 0.125),
-                (3., 55., 0.29),
-                (4., 82., 0.155),
-                (5., 73., 0.22),
+            // Bass drum in groups of three, answered by two smaller skins.
+            for (when, pitch, level) in [
+                (0., 49., 0.46),
+                (0.52, 98., 0.17),
+                (1.02, 62., 0.21),
+                (1.49, 73., 0.27),
+                (2.01, 109., 0.18),
+                (2.47, 79., 0.16),
+                (3., 55., 0.39),
+                (3.52, 82., 0.21),
+                (3.98, 103., 0.15),
+                (4.5, 73., 0.23),
+                (5., 55., 0.29),
             ] {
-                p.drum(beat + when, pitch, strength);
+                p.drum(beat + when, pitch, level);
             }
             if bar % 2 == 1 {
-                p.drum(beat + 5.5, 96., 0.14);
-                p.drum(beat + 5.75, 110., 0.12);
+                for (i, key) in [122., 98., 82., 73.].into_iter().enumerate() {
+                    p.drum(beat + 5.25 + i as f32 * 0.18, key, 0.12 + 0.024 * i as f32);
+                }
+            } else {
+                p.drum(beat + 5.58, 84., 0.18);
             }
         }
     }
@@ -324,6 +367,18 @@ mod studio {
             "plains" => plains(&mut p),
             "mountains" => mountains(&mut p),
             "combat" => combat(&mut p),
+            "downbeat" => {
+                p.drum(0., 51., 0.55);
+                p.drum(0.055, 97., 0.21);
+                p.drum(0.27, 73., 0.19);
+                p.0.truncate(40_000);
+                return p
+                    .0
+                    .into_iter()
+                    .flatten()
+                    .map(|x| (x * 24500.) as i16)
+                    .collect();
+            }
             _ => unreachable!(),
         }
         p.finish(if name == "combat" { 0.38 } else { 1. })

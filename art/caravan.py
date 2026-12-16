@@ -42,14 +42,22 @@ def mounted():
                 parent = chest
                 lift = hip[1] - 0.85
                 for j, slope in enumerate((3, 6, 28, 36)):
-                    wave = (0.65 + 1.25 * pace) * sin(t - j * 0.79)
+                    # The blade pins the yoke. Let the travelling wave grow only
+                    # below the waist, delayed on the downwind panel.
+                    loose = (0.025, 0.07, 0.38, 1)[j]
+                    wind = t - j * 0.79 + side * 0.13
+                    wave = (
+                        loose
+                        * (1.15 + 1.93 * pace)
+                        * (sin(wind) + 0.29 * sin(2 * wind + 0.6))
+                    )
                     world = angles(
-                        side * 3 + sin(t - j),
+                        side * 3 + loose * (1.1 + pace) * sin(wind),
                         slope
-                        + pace**2 * (2, 3.5, 3.5, -3)[j]
+                        + pace**2 * (2, 3.5, 4.2, -2)[j]
                         + wave
                         - (90 * lift if j == 3 else 0),
-                        side * (1.5 + j),
+                        side * (1.5 + j) + loose * (1 + pace * 1.6) * sin(wind + 0.37),
                     )
                     q[15 + 4 * i + j] = (parent.inv() * world).as_quat()
                     parent = world

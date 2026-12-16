@@ -139,7 +139,7 @@ fn a_single_sunburst_can_hit_two_attackers_and_respects_cover() {
     s.resolve(&mut sounds);
     assert_eq!(sounds.iter().filter(|n| **n == "break").count(), 1);
     let [a, b, c, ..] = s.pack.hunters;
-    assert_eq!((a.hp, b.hp, c.hp), (1, 1, 3));
+    assert_eq!((a.hp, b.hp, c.hp), (18, 18, 48));
     assert!(a.alert > 0 && b.alert > 0);
 }
 
@@ -275,20 +275,28 @@ fn a_rider_can_turn_around_above_the_pass_and_go_home() {
 }
 
 #[test]
-fn neither_cut_conjures_a_spell_or_a_spirit() {
-    for attack in [Action::Swing, Action::Finish] {
+fn no_cut_conjures_a_spell_or_a_spirit() {
+    for attack in [Action::Swing, Action::Finish, Action::Spin] {
         let mut w = field(257., -1.);
         w.quest.stage = Stage::Fight;
         w.quest.action = attack;
         w.quest.frame = w.quest.contact_frame();
+        w.heading = std::f32::consts::FRAC_PI_2;
         w.quest.hart = point(259., -1.);
         w.pack.hunters[0].at = w.quest.hart;
         w.pack.hunters[0].hp = 1;
+        // Isolate the body from the other hunter approaching the same point.
+        w.pack.hunters[1].hp = 0;
         w.pack.focus = 0;
         assert!(rainharp::ward::stream(&w).is_none());
         let mut cues = vec![];
         w.resolve(&mut cues);
-        assert!(cues.contains(&"steel"));
+        assert!(cues.contains(&if attack == Action::Swing {
+            "flesh"
+        } else {
+            "crush"
+        }));
+        assert_eq!(w.pack.xp, 25);
         assert!(!w.pack.hunters[0].alive());
         for _ in 0..105 {
             let fallen = w.pack.hunters[0];
@@ -307,6 +315,7 @@ fn neither_cut_conjures_a_spell_or_a_spirit() {
             rainharp::ward::water(&w, |name, _, _| panic!("melee effect {name}"));
         }
         assert!(!w.pack.hunters[0].visible(w.position));
+        assert_eq!(w.pack.xp, 25);
     }
 }
 
@@ -389,5 +398,204 @@ fn the_wind_tiles_grow_in_without_a_visible_edge_at_gallop() {
             }
         }
         last = tiles;
+    }
+}
+
+#[test]
+fn blast_edges_cannot_extend_the_reach_of_either_spell() {
+    for (spell, limit) in [(1, 16.), (3, 11.)] {
+        let mut w = field(257., -1.);
+        w.quest.action = Action::Draw;
+        w.quest.spell = spell;
+        w.quest.frame = 18;
+        w.quest.target = point(257. + limit - 0.1, -1.);
+        w.pack.hunters[0].at = w.quest.target;
+        w.pack.hunters[1].at = point(257. + limit + 0.2, -1.);
+        w.resolve(&mut vec![]);
+        assert!(w.pack.hunters[0].hp < 48);
+        assert_eq!(w.pack.hunters[1].hp, 48);
+    }
+}
+#[test]
+fn battle_drums_bridge_a_short_break_in_sight() {
+    let mut r = rainharp::realm::Realm::default();
+    for _ in 0..90 {
+        r.update(300., true);
+    }
+    for _ in 0..40 {
+        r.update(300., false);
+    }
+    assert_eq!(r.tension, 1.);
+}
+
+#[test]
+fn the_sweep_can_be_sidestepped_and_a_veil_has_its_own_contact() {
+    for (offset, dodge, shield, impact) in [
+        (0., false, 0, Some("crush")),
+        (1.74, false, 0, None),
+        (0., true, 0, None),
+        (0., false, 37, Some("block")),
+    ] {
+        let mut s = field(257., -1. + offset);
+        s.quest.shield = shield;
+        if dodge {
+            s.quest.action = Action::Step;
+        }
+        for h in &mut s.pack.hunters[1..] {
+            h.hp = 0;
+        }
+        let h = &mut s.pack.hunters[0];
+        h.at = point(259., -1.);
+        h.alert = 128;
+        h.beat = Beat::Sweep;
+        h.facing = -std::f32::consts::FRAC_PI_2;
+        let mut sounds = vec![];
+        for i in 1..=16 {
+            s.resolve(&mut sounds);
+            if i < 4 {
+                assert!(sounds.is_empty());
+            }
+        }
+        let contacts: Vec<_> = sounds
+            .iter()
+            .copied()
+            .filter(|n| matches!(*n, "crush" | "block"))
+            .collect();
+        assert_eq!(contacts, impact.into_iter().collect::<Vec<_>>());
+        assert_eq!(s.quest.life < MAX_LIFE, impact == Some("crush"));
+    }
+}
+#[test]
+fn moving_back_during_the_windup_does_not_lengthen_the_bolt() {
+    let mut s = field(245., -1.);
+    s.quest.action = Action::Draw;
+    s.quest.spell = 1;
+    s.quest.target = point(262., -1.);
+    for frame in 15..=26 {
+        s.quest.frame = frame;
+        let (_, b, _) = rainharp::ward::stream(&s).unwrap();
+        assert!((b - s.position).length() <= 16.01);
+    }
+}
+#[test]
+fn grass_and_dirt_are_quieter_than_the_paved_city() {
+    let mut s = field(244., 0.);
+    let mut steps = Vec::new();
+    for p in [
+        point(21., 0.),
+        point(99., 0.),
+        point(245., 21.),
+        point(300., -2.),
+    ] {
+        steps.push(s.footstep(p, false, 1.));
+    }
+    assert_eq!(
+        steps
+            .iter()
+            .map(|(name, _, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["bootstone", "bootdirt", "bootgrass", "bootwater"]
+    );
+    assert!(steps[2].1 < steps[1].1 && steps[1].1 < steps[0].1);
+}
+
+#[test]
+fn the_sword_rewards_an_opening_and_the_mountains_take_more_hits() {
+    for (id, beat, expected) in [
+        (0, Beat::Hunt, 36),
+        (0, Beat::Open, 24),
+        (5, Beat::Hunt, 72),
+    ] {
+        let mut s = field(257., -1.);
+        let h = &mut s.pack.hunters[id];
+        h.at = point(259., -1.);
+        h.beat = beat;
+        s.quest.action = Action::Swing;
+        s.quest.frame = s.quest.contact_frame();
+        s.heading = std::f32::consts::FRAC_PI_2;
+        s.quest.target = h.at;
+        s.resolve(&mut vec![]);
+        assert_eq!(s.pack.hunters[id].hp, expected);
+    }
+}
+#[test]
+fn a_rider_and_walker_hear_the_same_ground_on_both_sides_of_the_snow_line() {
+    let mut w = field(612., -1.);
+    let mut found = [false; 2];
+    for x in 600..744 {
+        let p = point(x as f32, -1.);
+        if p.y > 50. {
+            let hoof = w.footstep(p, true, 1.).0;
+            let boot = w.footstep(p + Vec3::Y * 0.1, false, 1.).0;
+            found[0] |= hoof == "hoofgrass" && boot == "bootgrass";
+            found[1] |= hoof == "hoofice" && boot == "bootice";
+        }
+    }
+    assert_eq!(found, [true, true]);
+}
+
+#[test]
+fn the_cast_light_gathers_to_the_hand_and_extinguishes_on_a_dodge() {
+    let mut s = begin();
+    key(&mut s, "upwell", 1);
+    assert!(rainharp::ward::charge(&read(&s)).is_none());
+    key(&mut s, "primary", 1);
+    s.step(6);
+    let at = read(&s);
+    let light = rainharp::ward::charge(&at).unwrap();
+    assert_eq!(light.tip, rainharp::ward::stream(&at).unwrap().0);
+    assert!(light.bloom > 0.95 && light.gather < 0.1);
+    key(&mut s, "dodge", 1);
+    s.step(1);
+    let tail = rainharp::ward::charge(&read(&s)).unwrap();
+    assert!(tail.bloom > 0. && tail.bloom < light.bloom);
+    s.step(6);
+    assert!(rainharp::ward::charge(&read(&s)).is_none());
+    s.step(23);
+    assert_eq!(read(&s).quest.resonance, 0);
+}
+
+#[test]
+fn the_oak_above_the_ford_keeps_the_same_crown_across_the_meadow() {
+    let mut trunk = None;
+    for x in [295., 260., 230., 197.] {
+        let w = field(x, -1.);
+        let mut found = false;
+        rainharp::realm::grove(&w, |name, id, p| {
+            if name.contains("oak") && p.translation.x == 297. && p.translation.z == -11. {
+                let tree = (name, id, p);
+                assert_eq!(*trunk.get_or_insert(tree), tree);
+                found = true;
+            }
+        });
+        assert!(found);
+    }
+}
+
+#[test]
+fn the_blade_crosses_the_target_and_keeps_moving_after_contact() {
+    let mut s = field(257., -1.);
+    s.heading = std::f32::consts::PI;
+    for backhand in [false, true] {
+        s.quest.action = Action::Swing;
+        s.quest.backhand = backhand;
+        let hit = s.quest.contact_frame();
+        let x = |frame| (rainharp::ward::tip_at(&s, frame) - s.position).x;
+        let dir = if backhand { -1. } else { 1. };
+        assert!(dir * x(hit - 4) < -1.45 && dir * x(hit + 4) > 1.45);
+        assert!(x(hit).abs() < 0.1);
+    }
+    for action in [Action::Spin, Action::Finish] {
+        s.quest.action = action;
+        let hit = s.quest.contact_frame();
+        let tip = |f| rainharp::ward::tip_at(&s, f) - s.position;
+        assert!(tip(hit).z > 1.9 && tip(hit).x.abs() < 0.18);
+        assert!(tip(hit + 6).y < tip(hit).y - 0.60);
+        if action == Action::Spin {
+            assert!(tip(hit - 8).z < -1.45 && tip(hit + 9).x > 1.5);
+            assert!((0.08..0.17).contains(&tip(hit + 10).y));
+        } else {
+            assert!(tip(hit - 4).y > 2.8);
+        }
     }
 }

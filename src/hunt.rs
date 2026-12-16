@@ -28,9 +28,16 @@ pub const POSTS: [(f32, f32); 12] = [
 ];
 pub fn health(id: usize) -> u32 {
     if id < 5 {
-        3
+        48
     } else {
-        4
+        84
+    }
+}
+pub fn reward(i: usize) -> u32 {
+    if i < 5 {
+        25
+    } else {
+        40
     }
 }
 pub const NONE: u32 = POSTS.len() as u32;
@@ -48,6 +55,9 @@ pub struct Hunter {
     pub alert: u32,
     pub seen: Vec3,
     pub destination: u32,
+    pub pause: u32,
+    pub reverse: bool,
+    pub recover: bool,
 }
 impl Hunter {
     fn start(&mut self, beat: Beat) {
@@ -90,7 +100,40 @@ impl Hunter {
         }
         self.follow(goal, 1.58);
     }
-    fn advance(&mut self, id: usize, p: Vec3, riding: bool, q: &mut Quest, cues: &mut Cues) {
+    // Sweep the skinned wrist and talons against the traveller's vertical capsule.
+    fn connects(&self, p: Vec3, q: &Quest) -> bool {
+        const PATH: &[u8; 57 * 24] = include_bytes!("../assets/claw.bin");
+        let joint = |frame: u32, index: usize| {
+            let coord = |axis: usize| {
+                let i = frame as usize * 24 + index * 12 + axis * 4;
+                f32::from_le_bytes(PATH[i..i + 4].try_into().unwrap()) * 1.53
+            };
+            self.at
+                + forward(self.facing) * coord(2)
+                + Vec3::Y * coord(1)
+                + crate::right(self.facing) * (coord(0) * if self.reverse { 1. } else { -1. })
+        };
+        let f = 18 + self.clock;
+        let r = 0.51 + q.veil_radius();
+        for j in 0..=1 {
+            let from = joint(f - 1, j) - p;
+            let to = joint(f, j) - p;
+            let v = to - from;
+            let flat = Vec3::new(v.x, 0., v.z);
+            let mut d =
+                from + v * ((-from.dot(flat)) / flat.length_squared().max(0.00001)).clamp(0., 1.);
+            d.y -= d.y.clamp(0.36, 1.58);
+            if d.length_squared() < r * r {
+                return true;
+            }
+        }
+        false
+    }
+    fn advance(&mut self, id: usize, p: Vec3, q: &mut Quest, cues: &mut Cues) {
+        if self.pause > 0 {
+            self.pause -= 1;
+            return;
+        }
         self.clock = self.clock.saturating_add(1);
         if !self.alive() {
             return;
@@ -101,8 +144,8 @@ impl Hunter {
         let gap = dir.length();
         let sees = self.see(p) && (base - p).length() < 48.;
         if sees {
-            if self.alert == 0 && !riding {
-                cues.push("scrape");
+            if self.alert == 0 {
+                cues.push("snarl");
             }
             self.alert = 150;
             self.seen = p;
@@ -111,6 +154,11 @@ impl Hunter {
             if p.x < 208. || gap > 42. || (base - self.at).length() > 47. {
                 self.alert = 0;
             }
+        }
+        // Keep the stagger planted while the two actors share a finishing beat.
+        if q.finishing() && !q.landed && id as u32 == q.victim {
+            self.facing = turn(self.facing, angle(dir), 0.065);
+            return;
         }
         if self.stagger > 0 {
             self.stagger -= 1;
@@ -125,20 +173,24 @@ impl Hunter {
         if self.beat == Beat::Roam {
             self.start(Beat::Hunt);
         }
+        let rush = self.beat == Beat::Rush;
         let mut hit = false;
         match self.beat {
             Beat::Hunt => {
-                if sees && gap < 3.19 {
+                if sees && gap < 2.45 + q.veil_radius() {
+                    self.reverse = !self.reverse;
+                    self.recover = false;
                     self.start(Beat::Coil);
-                    cues.push("scrape");
+                    cues.push("lunge");
                 } else if sees
                     && (5.0..11.9).contains(&gap)
                     && self.clock > 13 + (id % 3) as u32 * 11
                 {
+                    self.recover = false;
                     self.start(Beat::Paw);
-                    cues.push("scrape");
+                    cues.push("lunge");
                 } else if (self.at - self.seen).length() > 0.25 {
-                    self.follow(self.seen, if gap > 7. { 6.65 } else { 4.77 });
+                    self.follow(self.seen, if gap > 7. { 7.42 } else { 5.38 });
                 }
             }
             Beat::Paw => {
@@ -169,21 +221,21 @@ impl Hunter {
                 }
                 if self.clock >= SWEEP {
                     self.start(Beat::Sweep);
-                    cues.push("slip");
+                    cues.push("rake");
                 }
             }
             Beat::Sweep => {
-                hit = (5..=12).contains(&self.clock)
-                    && gap < 3.65
-                    && dir.dot(forward(self.facing)) > 0.;
-                if self.clock >= 25 {
+                hit = (4..=14).contains(&self.clock) && self.connects(p, q);
+                if self.clock >= 30 {
+                    self.recover = true;
                     self.start(Beat::Tired);
                 }
             }
             Beat::Open | Beat::Tired | Beat::Break
                 if self.clock
                     > match self.beat {
-                        Beat::Tired => 26,
+                        Beat::Tired if self.recover => 13,
+                        Beat::Tired => 21,
                         Beat::Break => 23,
                         _ => OPEN,
                     } =>
@@ -197,11 +249,19 @@ impl Hunter {
                 q.parry = PARRY;
                 self.start(Beat::Break);
                 self.stagger = REBOUND;
+                q.impact(0.71, if self.reverse { -1. } else { 1. });
+                self.pause = 2;
+                cues.push("block");
                 cues.push("deflect");
             } else if q.hurt == 0 && !(q.action == Action::Step && q.frame < 19) {
-                q.life = q.life.saturating_sub(1);
-                q.hurt = 64;
-                cues.push("thud");
+                q.life = q.life.saturating_sub(if rush || id >= 5 { 2 } else { 1 });
+                q.hurt = 47;
+                q.impact(
+                    if rush { 1. } else { 0.79 },
+                    if self.reverse { -1. } else { 1. },
+                );
+                self.pause = if rush { 3 } else { 2 };
+                cues.push("crush");
             }
         }
         if self.stagger > 0 {
@@ -211,13 +271,31 @@ impl Hunter {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Data)]
+pub struct Notice {
+    pub at: Vec3,
+    pub amount: u32,
+    pub xp: u32,
+    pub age: u32,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Data)]
 pub struct Pack {
+    pub xp: u32,
+    pub notices: [Notice; 10],
+    next: u32,
     pub hunters: [Hunter; POSTS.len()],
     pub focus: u32,
 }
 impl Default for Pack {
     fn default() -> Self {
         Self {
+            xp: 0,
+            notices: [Notice {
+                at: Vec3::ZERO,
+                amount: 0,
+                xp: 0,
+                age: 0,
+            }; 10],
+            next: 0,
             hunters: std::array::from_fn(|i| {
                 let (x, z) = POSTS[i];
                 Hunter {
@@ -259,31 +337,42 @@ impl Pack {
         }
         next
     }
-    fn damage(&mut self, p: Vec3, q: &mut Quest, cues: &mut Cues) -> Option<usize> {
+    fn damage(&mut self, p: Vec3, q: &mut Quest, arc: &[Vec3], cues: &mut Cues) -> Option<usize> {
         let cast = q.action == Action::Draw && q.frame == 18;
         let cut = q.cutting() && q.frame == q.contact_frame();
-        if !(cast || cut) {
+        if !(cast || cut) || q.landed {
             return None;
         }
+        q.landed = true;
         if cast {
+            q.target = q.cast_point(p);
             q.spring = q.target;
             q.resonance = 64;
             cues.push(if q.spell == 3 { "break" } else { "storm" });
         }
         let mut struck = None;
+        let mut force = 0.0_f32;
+        let mut contact = "flesh";
         for (i, h) in self.hunters.iter_mut().enumerate() {
             if !h.alive() {
                 continue;
             }
+            if q.finishing() && (q.victim != i as u32 || h.hp > melee_damage(h.beat)) {
+                continue;
+            }
             let d = h.at - p;
             let in_range = if cut {
-                d.length() < REACH
-                    && (i as u32 == self.focus
-                        || d.normalize_or_zero()
-                            .dot((q.target - p).normalize_or_zero())
-                            > 0.46)
+                // Each sample spans from the traveller to the baked blade tip.
+                // The longer approach distance never counts as a hit.
+                arc.iter().any(|tip| {
+                    let v = *tip - p;
+                    let blade = Vec3::new(v.x, 0., v.z);
+                    let along = (d.dot(blade) / blade.length_squared().max(0.001)).clamp(0., 1.);
+                    (d - blade * along).length_squared() <= 0.75 * 0.75
+                })
             } else {
-                (h.at - q.target).length() < if q.spell == 3 { 6.25 } else { 2.72 }
+                d.length() <= reach(q.spell)
+                    && (h.at - q.target).length() < if q.spell == 3 { 6.25 } else { 2.72 }
             };
             if !in_range || !realm::visible(p + Vec3::Y * 1.35, h.at + Vec3::Y * 1.35) {
                 continue;
@@ -292,33 +381,88 @@ impl Pack {
                 h.alert = 170;
                 h.seen = p;
             }
-            let amount = if q.action == Action::Finish
-                || cut && h.beat == Beat::Open
-                || cast && q.spell == 3
-            {
+            let heavy = q.finishing() || cut && h.beat == Beat::Open || cast && q.spell == 3;
+            let amount = if cast {
+                if q.spell == 3 {
+                    SUNBURST
+                } else {
+                    UPWELL
+                }
+            } else {
+                melee_damage(h.beat)
+            };
+            let braced = matches!(h.beat, Beat::Rush | Beat::Sweep)
+                || (h.beat == Beat::Coil && h.clock > SWEEP - 10);
+            let dealt = h.hp.min(amount);
+            h.hp = h.hp.saturating_sub(amount);
+            let xp = if h.alive() { 0 } else { reward(i) };
+            self.xp += xp;
+            self.notices[self.next as usize] = Notice {
+                at: h.at,
+                amount: dealt,
+                xp,
+                age: 0,
+            };
+            self.next = (self.next + 1) % self.notices.len() as u32;
+            force = force.max(if q.finishing() {
+                1.
+            } else if heavy {
+                0.80
+            } else if xp > 0 {
+                0.65
+            } else {
+                0.44
+            });
+            if braced {
+                contact = "clash";
+            } else if i >= 5 && contact != "clash" {
+                contact = "armor";
+            }
+            if !h.alive() {
+                cues.push("ash");
+            }
+            h.pause = if cut && q.finishing() {
+                4
+            } else if heavy {
                 2
             } else {
                 1
             };
-            h.hp = h.hp.saturating_sub(amount);
-            if !h.alive() {
-                cues.push("ash");
+            if !(braced && cut && !heavy && h.alive()) {
+                h.start(if !h.alive() {
+                    Beat::Fallen
+                } else if cast && q.spell == 1 {
+                    Beat::Open
+                } else {
+                    Beat::Break
+                });
+                h.stagger = if cast { REBOUND } else { 8 };
             }
-            h.start(if !h.alive() {
-                Beat::Fallen
-            } else if cast && q.spell == 1 {
-                Beat::Open
-            } else {
-                Beat::Break
-            });
-            h.stagger = if cast { REBOUND } else { 8 };
             if struck.is_none() || i as u32 == self.focus {
                 struck = Some(i);
             }
         }
+        if struck.is_some() {
+            q.impact(
+                force,
+                if q.action == Action::Swing && !q.backhand {
+                    1.
+                } else {
+                    -1.
+                },
+            );
+        }
         if cut {
             if struck.is_some() {
-                cues.push("steel");
+                if q.finishing() {
+                    q.finisher_cooldown = 300;
+                }
+                q.freeze = if q.finishing() { 2 } else { 1 };
+                cues.push(if q.finishing() && contact == "flesh" {
+                    "crush"
+                } else {
+                    contact
+                });
             } else {
                 q.miss = 25;
             }
@@ -326,13 +470,94 @@ impl Pack {
         struck
     }
 }
+fn melee_damage(beat: Beat) -> u32 {
+    SLASH + if beat == Beat::Open { OPEN_BONUS } else { 0 }
+}
+
 impl Walk {
+    pub(crate) fn choose_finisher(&mut self, wish: Vec3) {
+        let q = &self.quest;
+        let p = self.position;
+        let Some(h) = self.pack.hunters.get(self.pack.focus as usize) else {
+            return;
+        };
+        let d = h.at - p;
+        if !h.alive()
+            || h.hp > melee_damage(h.beat)
+            || q.finisher_cooldown > 0
+            || q.shield > 0
+            || q.aimed
+            || matches!(h.beat, Beat::Rush | Beat::Sweep | Beat::Paw)
+            || !(1.26..=2.24).contains(&d.length())
+            || d.y.abs() > 0.22
+            || forward(self.heading).dot(d.normalize_or_zero()) < 0.90
+            || wish.dot(d) < -0.05
+            || !realm::visible(p + Vec3::Y, h.at + Vec3::Y)
+            || self.pack.hunters.iter().enumerate().any(|(i, other)| {
+                i as u32 != self.pack.focus && other.alive() && (other.at - p).length() < 6.5
+            })
+        {
+            return;
+        }
+        // One roll per lethal input. Replays and restores take the same branch.
+        let action = match self.ticks.wrapping_mul(0x9e37_79b9) >> 30 {
+            0 => Action::Spin,
+            1 => Action::Finish,
+            _ => return,
+        };
+        let mut pose = *self;
+        pose.heading = angle(d);
+        pose.quest.action = action;
+        let hit = pose.quest.contact_frame();
+        let tip = crate::ward::tip_at(&pose, hit);
+        if (tip - h.at - Vec3::Y * 1.24).length() > 0.85 {
+            return;
+        }
+        // Refuse the turn on an uphill bank or beside a trunk.
+        for f in 0..=pose.quest.action_end() {
+            let at = crate::ward::tip_at(&pose, f);
+            if at.y < realm::ground(at.x, at.z) + 0.07 || !realm::visible(p + Vec3::Y, at) {
+                return;
+            }
+        }
+        let victim = &mut self.pack.hunters[self.pack.focus as usize];
+        if victim.beat != Beat::Open {
+            victim.start(Beat::Tired);
+            victim.recover = false;
+        }
+        self.quest.action = action;
+        self.quest.chain = 0;
+        self.quest.victim = self.pack.focus;
+    }
+
     pub fn resolve(&mut self, cues: &mut Cues) {
         let riding = self.riding();
         let p = self.position;
         let q = &mut self.quest;
         let pack = &mut self.pack;
-        let impact = pack.damage(p, q, cues);
+        for note in &mut pack.notices {
+            note.age = note.age.saturating_add(1);
+        }
+        let contact = q.cutting() && q.frame == q.contact_frame() && !q.landed;
+        let span = if q.finishing() { 1 } else { 3 };
+        let mut tips = [Vec3::ZERO; 7];
+        let arc = &mut tips[..2 * span + 1];
+        if contact {
+            for (i, tip) in arc.iter_mut().enumerate() {
+                *tip = crate::ward::tip_at(self, self.quest.frame + i as u32 - span as u32);
+            }
+        }
+        let impact = self.pack.damage(p, &mut self.quest, arc, cues);
+        if contact && impact.is_none() {
+            let tip = arc[span];
+            if let Some(material) = realm::strike_surface(p, tip) {
+                cues.push(material);
+                self.quest.miss = 0;
+                self.quest.impact(0.39, -1.);
+            }
+        }
+        let q = &mut self.quest;
+        let pack = &mut self.pack;
         let mut target = NONE;
         let mut nearest = 1e6;
         for i in 0..pack.hunters.len() {
@@ -340,7 +565,7 @@ impl Walk {
             let h = &mut tail[0];
             let prev = h.at;
             if impact != Some(i) {
-                h.advance(i, p, riding, q, cues);
+                h.advance(i, p, q, cues);
             }
             if !h.alive() {
                 continue;
@@ -372,12 +597,20 @@ impl Walk {
                 h.move_to(p + axis * gap);
             }
             let dist = (h.at - prev).length();
+            let phase = h.phase;
             h.phase = (h.phase + dist / (4.38 * 1.53)) % 1.;
             h.speed += (dist * 60. - h.speed) * 0.25;
             if h.alert == 0 {
                 continue;
             }
-            let score = (h.at - p).length()
+            let distance = (h.at - p).length();
+            if matches!(h.beat, Beat::Hunt | Beat::Rush)
+                && distance < 13.
+                && (h.phase < phase || phase < 0.5 && h.phase >= 0.5)
+            {
+                cues.push("tread");
+            }
+            let score = distance
                 - if i as u32 == pack.focus {
                     if q.cutting() {
                         6.
@@ -446,6 +679,87 @@ impl Walk {
             q.clock = q.age;
             if !q.aftermath() {
                 q.enter(Stage::Explore);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn opening() -> Walk {
+        let mut s = Walk {
+            position: point(257., -1.),
+            heading: std::f32::consts::FRAC_PI_2,
+            ..Walk::default()
+        };
+        s.pack.focus = 0;
+        for h in &mut s.pack.hunters {
+            h.hp = 0;
+        }
+        let h = &mut s.pack.hunters[0];
+        h.at = point(259., -1.);
+        h.hp = SLASH;
+        h.beat = Beat::Break;
+        s.quest.hart = h.at;
+        s.quest.target = h.at;
+        s.quest.stage = Stage::Fight;
+        s.quest.action = Action::Swing;
+        s
+    }
+    #[test]
+    fn only_a_clear_lethal_strike_can_become_a_finisher() {
+        let mut counts = [0; 3];
+        for t in 0..100 {
+            let mut s = opening();
+            s.ticks = t;
+            let mut eligible = s;
+            eligible.choose_finisher(Vec3::ZERO);
+            counts[match eligible.quest.action {
+                Action::Swing => 0,
+                Action::Finish => 1,
+                Action::Spin => 2,
+                a => panic!("unexpected attack {a:?}"),
+            }] += 1;
+            for invalid in 0..8 {
+                let mut w = s;
+                let h = &mut w.pack.hunters[0];
+                match invalid {
+                    0 => h.hp = SLASH + 1,
+                    1 => h.at.x += 1.,
+                    2 => h.at.y += 1.,
+                    3 => h.beat = Beat::Sweep,
+                    4 => w.quest.finisher_cooldown = 1,
+                    5 => w.heading = 0.,
+                    6 => w.quest.shield = 4,
+                    _ => {
+                        w.pack.hunters[1].at = point(257., 3.);
+                        w.pack.hunters[1].hp = 48;
+                    }
+                }
+                w.choose_finisher(Vec3::ZERO);
+                assert_eq!(w.quest.action, Action::Swing, "case {invalid}, tick {t}");
+            }
+        }
+        assert!(
+            counts[0] >= 48 && counts[1] >= 22 && counts[2] >= 22,
+            "{counts:?}"
+        );
+    }
+    #[test]
+    fn the_approach_is_not_the_contact_volume() {
+        for action in [Action::Swing, Action::Finish, Action::Spin] {
+            for gap in [-1.6, 3.25] {
+                let mut s = opening();
+                s.pack.hunters[0].at = point(s.position.x + gap, -1.);
+                s.quest.action = action;
+                s.quest.frame = s.quest.contact_frame();
+                let mut cues = vec![];
+                s.resolve(&mut cues);
+                assert_eq!(s.pack.hunters[0].hp, SLASH);
+                assert_eq!(s.pack.xp, 0);
+                assert!(s.pack.notices.iter().all(|n| n.xp == 0));
+                assert!(!cues.contains(&"ash"));
             }
         }
     }

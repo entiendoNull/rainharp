@@ -31,6 +31,26 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     let q = s.quest;
     let t = s.ticks as f32 / 60.;
     s.tack(&mut add);
+    for (i, [x, z, age, power]) in s.realm.rings.into_iter().enumerate() {
+        if power == 0. || age >= 0.41 {
+            continue;
+        }
+        let Some(y) = crate::realm::waterline(Vec3::new(x, 0., z)) else {
+            continue;
+        };
+        for j in 0..13 {
+            let k = (i * 13 + j) as f32;
+            let h = age * ((1.5 + 0.58 * sin(k * 7.37)) * power - 4.9 * age);
+            if h < 0. {
+                continue;
+            }
+            let a = k * 2.3999;
+            let r = 0.052 + age * (1.02 + 0.46 * cos(k * 8.34));
+            let mut drop = at(Vec3::new(x + r * cos(a), y + h, z + r * sin(a)), yaw(a));
+            drop.scale = Vec3::new(0.013, 0.023, 0.013) * power * (1. - age * 1.65);
+            add("@spray", i * 13 + j, drop);
+        }
+    }
     if s.position.x < 55. && s.position.z < -17. {
         lily(s, t, &mut add);
     }
@@ -42,29 +62,6 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
         );
         a.scale = Vec3::ONE * v;
         add("@note", 0, a);
-    }
-    for (i, h) in s.pack.hunters.iter().enumerate() {
-        if h.beat != Beat::Sweep || !(3..=15).contains(&h.clock) {
-            continue;
-        }
-        let q = Quest {
-            clock: h.clock,
-            hart: h.at,
-            facing: h.facing,
-            ..s.quest
-        };
-        let v = ease((q.clock as f32 - 2.) / 10.);
-        let size = 1.15 + 2.48 * v;
-        let fade = ease((16. - q.clock as f32) / 4.);
-        add(
-            "@arc",
-            i,
-            Pose {
-                translation: q.hart + Vec3::Y * (1.32 - 1.17 * v),
-                rotation: yaw(q.facing),
-                scale: Vec3::new(size, fade, size),
-            },
-        );
     }
 }
 
@@ -81,23 +78,91 @@ pub fn contact(s: &Walk) -> f32 {
     }
 }
 pub fn tip_at(s: &Walk, frame: u32) -> Vec3 {
-    let path: &[u8] = if s.quest.action == Action::Finish {
+    let path: &[u8] = if s.quest.action == Action::Spin {
+        include_bytes!("../assets/spin.bin")
+    } else if s.quest.action == Action::Finish {
         include_bytes!("../assets/finish.bin")
+    } else if s.quest.backhand {
+        include_bytes!("../assets/backhand.bin")
     } else {
         include_bytes!("../assets/tip.bin")
     };
     socket(s, path, frame)
 }
 
+fn palm(s: &Walk, frame: u32) -> Vec3 {
+    let hands = include_bytes!("../assets/hand.bin");
+    let offset = if s.quest.equip >= 22 {
+        hands.len() / 2
+    } else {
+        0
+    };
+    socket(s, &hands[offset..], frame)
+}
+
+// A cast follows the animated palm. The two instant spells gather at
+// the braced arm and the heart respectively.
+pub struct Charge {
+    pub tip: Vec3,
+    pub bloom: f32,
+    pub gather: f32,
+    pub progress: f32,
+    pub colour: [f32; 3],
+}
+pub fn charge(s: &Walk) -> Option<Charge> {
+    let q = s.quest;
+    if s.riding() {
+        return None;
+    }
+    let (frame, duration, tip, spell, fade) = if q.action == Action::Draw && q.frame < 21 {
+        (q.frame, 18, palm(s, q.frame), q.spell, 1.)
+    } else if q.interrupted > 0 && q.frame < 6 {
+        let age = q.interrupted - 1;
+        (
+            age,
+            18,
+            palm(s, age),
+            q.spell,
+            ease(1. - q.frame as f32 / 6.),
+        )
+    } else if q.shield > SHIELD - 14 {
+        (
+            SHIELD - q.shield,
+            11,
+            s.position + Vec3::Y * 1.35 + crate::forward(s.heading) * 0.54,
+            2,
+            1.,
+        )
+    } else if q.heal > 60 {
+        (85 - q.heal, 22, s.position + Vec3::Y * 1.32, 4, 1.)
+    } else {
+        return None;
+    };
+    let progress = ((frame as f32 + 0.4) / duration as f32).min(1.);
+    let bloom =
+        (progress / 0.36).min(1.) * fade * (1. - frame.saturating_sub(duration) as f32 / 3.);
+    let gather = ((progress - 0.47) / 0.53).max(0.);
+    let colour = match spell {
+        3 => [1., 0.265, 0.038],
+        2 => [0.26, 0.4, 1.],
+        4 => [0.1, 1., 0.34],
+        _ => [0.084, 0.73, 1.],
+    };
+    Some(Charge {
+        tip,
+        bloom,
+        gather: gather * gather,
+        progress,
+        colour,
+    })
+}
 pub fn stream(s: &Walk) -> Option<(Vec3, Vec3, f32)> {
     let q = s.quest;
     let f = q.frame as f32;
     if q.action == Action::Draw {
-        let hands = include_bytes!("../assets/hand.bin");
-        let offset = if q.equip >= 22 { hands.len() / 2 } else { 0 };
-        let hand = socket(s, &hands[offset..], q.frame);
-        let target = q.target + Vec3::Y * if q.connected { 1.43 } else { 0.03 };
-        let u = ease((f + 1.) / 17.);
+        let hand = palm(s, q.frame);
+        let target = q.cast_point(s.position) + Vec3::Y * if q.connected { 1.43 } else { 0.03 };
+        let u = ease((f + 1.) / 19.);
         return Some((
             hand,
             hand + (target - hand) * u,
@@ -224,7 +289,7 @@ pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
             if i < 17 && q.water() > 4.37 {
                 x = q.water() + 0.93 * sin(k)
             }
-            if x < q.water() || (x - s.position.x).abs() > 19. {
+            if x > 55. || x < q.water() || (x - s.position.x).abs() > 19. {
                 continue;
             }
             let h = (t * 1.7 + k * 1.38) % 1.;

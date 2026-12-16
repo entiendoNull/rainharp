@@ -1,76 +1,3 @@
-// Noise, depth intersections and the kiln flame adapted from Rimewatch c46f860.
-fn rh_hash(st: vec2f) -> f32 {
-    var p = fract(vec3f(st.xyx) * vec3f(0.1031,0.1030,0.0973));
-    p += dot(p,p.yzx+33.33);
-    return fract((p.x+p.y)*p.z);
-}
-fn rh_noise(st: vec2f) -> f32 {
-    let a=floor(st);
-    let b=fract(st);
-    let f=b*b*(3.0-2.0*b);
-    return mix(mix(rh_hash(a),rh_hash(a+vec2f(1,0)),f.x),mix(rh_hash(a+vec2f(0,1)),rh_hash(a+1.0),f.x),f.y);
-}
-fn rh_fbm(q:vec2f)->f32{
-    var t=q;
-    var a=0.52;
-    var h=0.0;
-    for(var i=0;i<6;i++){
-        h+=rh_noise(t)*a;
-        t=mat2x2f(1.7,-1.23,1.23,1.7)*t+vec2f(4.3,1.9);
-        a*=0.5;
-    }
-    return h;
-}
-fn rh_variation(p: vec2f) -> f32 {
-    return 0.53*rh_noise(p)+0.29*rh_noise(p*2.83+9.22)+0.18*rh_noise(p*8.15);
-}
-fn rh_puddle(ray:vec3f,sun:vec3f,world:vec3f,t:f32,distance_camera:f32,src:vec3f,
-        m:mat4x4f,size:vec2f,eye:vec3f)->vec3f {
-    let wind=vec2f(0.42,0.11)*t;
-    let a=world.xz*vec2f(0.91,2.4);
-    let ripple=vec2f(rh_variation(a+wind),rh_variation(a*1.35-wind*1.25))-0.5;
-    let n=normalize(vec3f(ripple.x*0.21,1.,ripple.y*0.19));
-    let r=reflect(ray,n);
-    let fres=pow(max(0.,1.+dot(ray,n)),3.6);
-    let v=rh_variation(world.xz*0.12);
-    var lake=mix(vec3f(0.005,0.066,0.081),vec3f(0.031,0.196,0.158),v);
-    var reflection=vec3f(0.26,0.53,0.77);
-    var dist=0.31;
-    for(var i=0;i<16;i++){
-        let delta=world+r*dist-eye;
-        let z=dot(delta,m[3].xyz);
-        let sample_uv=vec2f(0.5)+vec2f(dot(delta,m[0].xyz),-dot(delta,m[1].xyz))/(2.*z);
-        if(z<0.05 || any(sample_uv<=vec2f(0.002)) || any(sample_uv>=vec2f(0.998))){break;}
-        let pixel=vec2i(sample_uv*size);
-        let actual=m[2].w/max(textureLoad(post_depth,pixel,0),0.00001);
-        let drop=z-actual;
-        if(drop>0.06 && drop<1.6+dist*0.24 && r.y*dist>0.065){
-            let rec=textureLoad(post_colour,pixel,0).rgb;
-            let border=min(sample_uv,1.-sample_uv);
-            reflection=mix(reflection,rec,0.91*smoothstep(0.,0.08,min(border.x,border.y)));
-            break;
-        }
-        dist=dist*1.34+0.31;
-    }
-    // The fall is drawn after opaque geometry. Reflect its two sheets at the
-    // level of the basin, even when the lip leaves the screen.
-    if(r.z< -.03 && r.y>0. && world.z> -31.){
-        let plane=world+r*((-31.-world.z)/r.z);
-        let x=plane.x+.23*(rh_noise(plane.xy*2.-t)-.5);
-        let d=min(abs(x-3.)/2.2,abs(x-11.)/1.82);
-        let height=smoothstep(-1.,1.,plane.y)*(1.-smoothstep(8.,11.1,plane.y));
-        let silver=(1.-smoothstep(.32,1.36,d))*height;
-        reflection+=vec3f(.28,.39,.45)*silver;
-        let roof=world+r*((-38.-world.z)/r.z);
-        let taper=abs(roof.x-7.)+.64*(roof.y-15.);
-        let shadow=smoothstep(12.,16.,roof.y)*(1.-smoothstep(1.7,3.3,taper));
-        reflection=mix(reflection,vec3f(.035,.12,.143),shadow*.48);
-    }
-    let sun_dot=max(dot(sun,r),0.);
-    lake=mix(lake,reflection,0.25+0.69*fres);
-    lake+=vec3f(1.,0.83,0.6)*(pow(sun_dot,350.)*0.49+pow(sun_dot,1850.)*4.4);
-    return mix(lake,src,0.095+smoothstep(70.,170.,distance_camera)*0.20);
-}
 fn rh_flame(heat:f32)->vec3f{
     return vec3f(2.85,0.76*heat,0.12*heat*heat)*heat*heat;
 }
@@ -202,7 +129,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             let rush=rh_variation(vec2f(world.x*3.,world.z*.94-t*2.68));
             let crest=smoothstep(-36.,-33.,world.z);
             c=mix(vec3f(.017,.19,.23),vec3f(.79,1.,1.16),smoothstep(.37,.86,rush+crest*.2));
-        }else if(abs(world.y+0.98)<0.025 && ray.y<0.){
+        }else if(world.x<180. && abs(world.y+0.98)<0.025 && ray.y<0.){
             if(p[0].y>0.){c=rh_puddle(ray,sun,world,t,optical,c,m,size,eye);}
             let d=min(length(world.xz-vec2f(3.,-30.)),length(world.xz-vec2f(11.,-30.)));
             let water=rh_variation(vec2f(d*1.6-t*1.7,world.x*.67));
@@ -245,10 +172,22 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             }
         }
         let fog=1.-exp(-mix(.007,.00155,smoothstep(169.,230.,eye.x))*max(0.,dist-13.));
-        if(world.x>58. && abs(world.y)<.075 && abs(world.z+1.)>.45){
+        if(world.x>58. && world.x<184. && abs(world.y)<.075){
             let grit=rh_variation(world.xz*1.64);
             let soot=rh_noise(world.xz*8.46+4.4*grit);
             c*=.47+.71*grit+.29*soot;
+        }
+        if(world.x>190. && abs(world.z)<17. && dist<88.){
+            let x=world.x;
+            let centre=smoothstep(199.,269.,x)*(7.*sin((x-209.)/34.)+5.*sin((x-215.)/22.));
+            let grit=rh_variation(world.xz*1.13);
+            let d=abs(world.z+centre+.45*(grit-.5));
+            let width=2.08+.38*sin(x*.13)+.22*sin(x*.47)+.13*cos(x*.87);
+            let road=(1.-smoothstep(width-.68,width+.51,d))*(1.-smoothstep(42.,86.,dist));
+            let flecks=rh_noise(world.xz*16.+3.*grit);
+            let wear=exp(-abs(d-.74)*4.)*smoothstep(.17,.79,grit);
+            let strip=rh_variation(vec2f(x*.46,world.z*3.54)+2.*grit);
+            c*=1.+road*(.29*(strip-.5)+.39*(grit-.53)+.21*wear-.23*smoothstep(.72,.88,flecks));
         }
         c=mix(c,vec3f(.49,.69,.79),fog*.61);
     }
@@ -325,7 +264,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     // Follow the pulse along the inlaid bed. Caustics slide faster at the
     // middle of the run and break up at the bronze lips.
     let tide=p[6];
-    if(tide.y>0. && abs(world.y)<.085 && world.x>3.9 && world.x<185.1 && world.z> -3.4){
+    if(tide.y>0. && abs(world.y)<.085 && world.x>3.9 && world.x<55.55 && world.z> -3.4){
         var bank=world.z+1.;
         var path_length=world.x;
         if(world.x<5.52){
@@ -364,10 +303,10 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let radius=length(r);
         if(warn!=0.){
             let rush=warn>0.;
-            let extent=select(3.65,p[3].y+1.87,rush);
+            let extent=select(2.58,p[3].y+1.87,rush);
             let d=select(radius,side,rush);
             let gap=select(d-extent,max(side-1.22,along-extent),rush);
-            let bounds=smoothstep(-.8,-.4,along)*(1.-smoothstep(.01,.12,gap));
+            let bounds=select(smoothstep(-.04,.26,along-side*1.1),1.,rush)*smoothstep(-.8,-.4,along)*(1.-smoothstep(.01,.12,gap));
             let pulse=fract(select(radius*.31,along*.39,rush)-t*1.83);
             let marks=exp(-abs(gap)*48.)+.53*exp(-abs(gap+.12)*76.);
             let heat=.056+.112*pulse+.23*pow(pulse,8.)+marks;

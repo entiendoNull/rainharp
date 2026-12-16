@@ -21,7 +21,7 @@ export default {
     ArrowLeft: 'west', ArrowRight: 'east', ArrowUp: 'up', ArrowDown: 'down',
     KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right', KeyE: 'use',
     ShiftLeft: 'sprint', KeyX: 'walk', KeyC: 'portrait',
-    Digit1: 'upwell', Digit2: 'veil', Digit3: 'sunburst', Digit4: 'renewal',
+    Digit1: 'veil', Digit2: 'renewal', Digit3: 'upwell', Digit4: 'sunburst',
     KeyJ: 'primary', KeyF: 'cast', KeyR: 'shield', KeyK: 'aim', Escape: 'cancel',
     Space: 'dodge', KeyQ: 'dodge', KeyP: 'hide', KeyH: 'help', KeyV: 'steady',
   },
