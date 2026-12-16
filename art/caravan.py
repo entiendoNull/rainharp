@@ -59,6 +59,16 @@ def mounted():
                         - (90 * lift if j == 3 else 0),
                         side * (1.5 + j) + loose * (1 + pace * 1.6) * sin(wind + 0.37),
                     )
+                    # Dawn crosses the left panel. Let a gust travel down the
+                    # unweighted right hem, fading with the gallop blend.
+                    if name == "fast" and side < 0 and j >= 2:
+                        gust = wind - 0.6
+                        ripple = sin(gust) + 0.34 * sin(2 * gust + 0.7)
+                        world = world * angles(
+                            -4 * loose * ripple,
+                            loose * (4 + 2.5 * ripple),
+                            -loose * (2 + 3 * sin(gust - 0.6)),
+                        )
                     q[15 + 4 * i + j] = (parent.inv() * world).as_quat()
                     parent = world
             for j in range(3):

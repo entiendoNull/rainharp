@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 from dawn import GRIP, takes
+from glove import HINGES, opening
 from motion import JOINTS
 
 
@@ -21,6 +22,12 @@ def write(parts, path, clips=None):
     sword = len(nodes)
     nodes[8]["children"] = [sword]
     nodes.append({"name": "Dawn", "translation": GRIP, "rotation": [0, 0, 0, 1]})
+    fingers = HINGES if "Dawn" in parts else []
+    bind = [*positions, positions[8] + GRIP]
+    for name, parent, p, _ in fingers:
+        nodes[parent].setdefault("children", []).append(len(nodes))
+        nodes.append({"name": name, "translation": (p - bind[parent]).tolist()})
+        bind.append(p)
     mesh_index = len(nodes)
     nodes.append({"name": "The traveller", "mesh": 0, "skin": 0})
     doc = {
@@ -53,8 +60,7 @@ def write(parts, path, clips=None):
         return len(doc["accessors"]) - 1
 
     inv = np.tile(np.eye(4), (mesh_index, 1, 1))
-    inv[:sword, 3, :3] = -positions
-    inv[sword, 3, :3] = -positions[8] - GRIP
+    inv[:, 3, :3] = -np.asarray(bind)
     doc["skins"] = [
         {
             "name": "Messenger",
@@ -141,6 +147,9 @@ def write(parts, path, clips=None):
         if blade is not None:
             keys(sword, "translation", blade[0], "VEC3")
             keys(sword, "rotation", blade[1], "VEC4")
+        if fingers:
+            for node, values in opening(name, len(roots)):
+                keys(node, "rotation", values, "VEC4")
     doc["buffers"] = [{"byteLength": len(blob)}]
     j = json.dumps(doc, separators=(",", ":")).encode()
     j += b" " * (-len(j) % 4)

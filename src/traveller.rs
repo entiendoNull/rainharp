@@ -12,10 +12,11 @@ use exact_game_core::{
 use exact_game_render_core::{Place, Renderer};
 use std::f32::consts::PI;
 
+const CATALOGUE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/catalogue"));
+const RECORDS: &[(u64, &[u8])] = include!(concat!(env!("OUT_DIR"), "/records.rs"));
+
 pub fn register(renderer: &mut Renderer, solids: Solids) -> exact_game_3d::AnimationState {
     const ROWS: u32 = include!(concat!(env!("OUT_DIR"), "/rows.rs"));
-    const CATALOGUE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/catalogue"));
-    const RECORDS: &[(u64, &[u8])] = include!(concat!(env!("OUT_DIR"), "/records.rs"));
     let assets = ModelAssets::new(Shelf::default(), CATALOGUE).expect("baked Rainharp catalogue");
     let (solids, animation) = solids
         .animated_models(assets, 32, ROWS)
@@ -406,14 +407,18 @@ mod tests {
     use exact_game_core::{InputEvent, InputKind, Player, Settings, Sim, Size, Tick, View, ViewId};
 
     fn joint(name: &str) -> u32 {
-        const RECORDS: &[(u64, &[u8])] = include!(concat!(env!("OUT_DIR"), "/records.rs"));
-        RECORDS
-            .iter()
-            .find_map(|(_, bytes)| {
-                let model = exact_game_asset::animation::AnimatedModel::read(bytes).unwrap();
-                (0..model.node_count()).find(|&n| model.node(n).unwrap().name == name)
-            })
+        let hero = exact_game_asset::Catalogue::read(CATALOGUE)
             .unwrap()
+            .find(Model::named("traveller.glb").0)
+            .unwrap();
+        let &(_, bytes) = RECORDS
+            .iter()
+            .find(|(digest, _)| *digest == hero.digest)
+            .unwrap();
+        let model = exact_game_asset::animation::AnimatedModel::read(bytes).unwrap();
+        (0..model.node_count())
+            .find(|&n| model.node(n).unwrap().name == name)
+            .unwrap_or_else(|| panic!("missing traveller joint {name}"))
     }
 
     #[test]
@@ -441,6 +446,8 @@ mod tests {
         let blade = joint("Dawn");
         let wrist = joint("Wrist.R");
         let other = joint("Wrist.L");
+        let lead = joint("Shoulder.L");
+        let middle = joint("Middle.L.2");
         let shoulder = joint("Shoulder.R");
         let elbow = joint("Elbow.R");
         let chest = joint("Chest");
@@ -467,6 +474,12 @@ mod tests {
                 let hand = at(other, Vec3::new(0., -0.064, 0.012));
                 let light = crate::ward::charge(&s).unwrap();
                 assert!((placement(&s).transform(hand) - light.tip).length() < 0.002);
+                if s.quest.shield == SHIELD - 10 {
+                    let left = at(other, Vec3::ZERO);
+                    let reach = (left - at(lead, Vec3::ZERO)).length();
+                    assert!((0.485..0.499).contains(&reach), "Veil reach {reach}");
+                    assert!(at(middle, Vec3::ZERO).y > left.y + 0.10, "open palm");
+                }
                 shoves += 1;
             }
             if s.quest.equip < 22 {

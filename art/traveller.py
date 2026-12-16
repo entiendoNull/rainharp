@@ -3,6 +3,7 @@
 from math import cos, pi, sin, tau
 
 import numpy as np
+from glove import DIGITS, FIRST, HINGES, KNUCKLES, bind_digit
 from mesh import add, curve, grid, group, meshes, mul, orb, ring, tube
 from motion import JOINTS
 
@@ -297,11 +298,7 @@ def gloves():
                 bronze,
                 6,
             )
-        for i, z in enumerate([0.033, 0.011, -0.011, -0.032]):
-            arc = [-0.59, -0.34, 0, 0.42, 0.80, 1.16, 1.55, 1.92, 2.31, 2.68, 3.0, 3.35, 3.54]
-            finger = [
-                at(0.030 * cos(a), -0.031 * sin(a), z + 0.003 * sin(a + i * 0.58)) for a in arc
-            ]
+        for i, (_, path, _) in enumerate(DIGITS[:-1]):
             widths = [
                 0.013,
                 0.014,
@@ -317,33 +314,29 @@ def gloves():
                 0.007,
                 0.002,
             ]
+            if j == 14:
+                group(("Digit", i))
             tube(
                 "Leather",
-                finger,
+                [at(*v) for v in path],
                 [r * (0.88 if i == 3 else 1.0) for r in widths],
                 mul(hide, 1.12 - 0.06 * i),
                 10,
             )
-            orb("Leather", at(0.029, 0.006, z), 0.014, hide, 10, 0.88, 1.16)
+            group("Glove")
+            orb("Leather", at(0.029, 0.006, KNUCKLES[i]), 0.014, hide, 10, 0.88, 1.16)
         # Opposing thumb folds over the index finger and the next pad.
+        if j == 14:
+            orb("Leather", at(0.004, 0.029, 0.031), 0.022, hide, 14, 1.01, 1.24)
+            group(("Digit", len(DIGITS) - 1))
         tube(
             "Leather",
-            [
-                at(*v)
-                for v in [
-                    (0.012, 0.052, 0.018),
-                    (-0.009, 0.042, 0.03),
-                    (-0.026, 0.028, 0.04),
-                    (-0.039, 0.014, 0.035),
-                    (-0.042, 0.002, 0.023),
-                    (-0.042, -0.009, 0.012),
-                    (-0.04, -0.013, 0.009),
-                ]
-            ],
+            [at(*v) for v in DIGITS[-1][1]],
             [0.019, 0.02, 0.018, 0.016, 0.014, 0.011, 0.002],
             hide,
             12,
         )
+        group("Glove")
         for z in [-0.02, 0, 0.02]:
             curve(
                 "Leather",
@@ -365,8 +358,10 @@ def finery():
         p, n, col = np.asarray(vertices).transpose(1, 0, 2)
         p = p[:, [0, 2, 1]] * [-1, 1, 1]
         n = n[:, [0, 2, 1]] * [-1, 1, 1]
-        w = np.zeros((len(p), len(JOINTS)))
-        if part == "Glove":
+        w = np.zeros((len(p), FIRST + len(HINGES) if mat == "Leather" else len(JOINTS)))
+        if isinstance(part, tuple) and part[0] == "Digit":
+            bind_digit(part[1], w)
+        elif part == "Glove":
             w[np.arange(len(w)), np.where(p[:, 0] < 0, 8, 14)] = 1
         elif part in ("Braid", "Cape"):
             braid = part == "Braid"

@@ -141,14 +141,11 @@ def takes():
     roots = np.tile(end[0], (25, 1))
     q = np.tile(end[1], (25, 1, 1))
     _, chest = chest_pose(*end)
-    hand = angles(0, -71, -14)
-    block = arm(
-        12, chest, [-0.068, 0.064, 0.466] - hand.apply(GRIP), hand, [0.67, -1.0, -0.1]
-    )
+    block = shield_arm(chest)
     for i, frame in enumerate(q):
         w = smooth(i / 11)
         frame[12:15] = mix(
-            R.from_quat(end[1][12:15]), R.concatenate(block), w
+            R.from_quat(end[1][12:15]), block, w
         ).as_quat()
     yield "brace", roots, q, held_keys(len(q))
     left = []
@@ -266,6 +263,17 @@ def guard(root, frame, phase):
     ).as_quat()
 
 
+def shield_arm(chest, load=0, drive=0):
+    # Keep a little flex at full reach. Turn the palm out, thumb inward.
+    wrist = [
+        -0.043 + 0.07 * load,
+        0.056 - 0.17 * load - 0.012 * drive,
+        0.476 - 0.24 * load + 0.015 * drive,
+    ]
+    palm = angles(4, -149 + 22 * load - 3 * drive, 10) * angles(-122 + 17 * load, 0)
+    return R.concatenate(arm(12, chest, wrist, palm, [0.39, -1.0, -0.1]))
+
+
 def shove(rest, armed):
     # The simulation moves half a metre. Subtract that travel from each
     # boot's ground track, so the rear heel stays planted until take-off.
@@ -310,15 +318,8 @@ def shove(rest, armed):
                 [rot[0].inv() * a, a.inv() * b, b.inv() * boot]
             )
         chest = rot[0] * rot[1]
-        palm = angles(0, -71, -14)
-        goal = (
-            [-0.068, 0.064, 0.466]
-            - palm.apply(GRIP)
-            + [0.09 * load, -0.20 * load, -0.27 * load + 0.037 * drive]
-        )
         raised = smooth(t / 6) * (1 if armed else 1 - smooth((t - 13) / 13))
-        block = arm(12, chest, goal, palm, [0.67, -1.0, -0.1])
-        rot[12:15] = mix(rot[12:15], R.concatenate(block), raised)
+        rot[12:15] = mix(rot[12:15], shield_arm(chest, load, drive), raised)
         if armed:
             hand = angles(-10 - 13 * drive, 22 - 9 * drive, 4)
             goal = [-0.063, -0.495, 0.124 - 0.14 * drive] - hand.apply(GRIP)
