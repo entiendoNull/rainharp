@@ -37,10 +37,14 @@ def tack():
         def hem(i, j, s=s):
             u = i / 9 - 1
             a = 1.42 * j / 16
+            # Follow the haunches below the cantle and cut back around the withers.
+            rear = min(1, max(0, (-u - 0.2) / 0.4))
+            wrap = 1 + 0.15 * rear**2 * (3 - 2 * rear) * sin(1.86 * a) ** 2
+            inset = 0.08 * max(u, 0) ** 3 * cos(a) ** 4
             return (
-                s * (0.311 + 0.024 * u) * sin(a),
-                -0.015 - 0.407 * u,
-                1.064 + 0.392 * cos(a) + 0.045 * u * u,
+                s * (0.311 + 0.024 * u) * wrap * sin(a),
+                -0.015 - 0.407 * u + inset,
+                1.064 + 0.392 * wrap * cos(a) + 0.045 * u * u,
             )
 
         grid("cloth", [[hem(i, j) for i in range(19)] for j in range(17)], wine, False)
@@ -48,8 +52,6 @@ def tack():
             tube("trim", [hem(i, j) for i in range(19)], 0.008, gold, 5)
         for i in (0, 18):
             tube("trim", [hem(i, j) for j in range(17)], 0.009, bronze)
-        orb("hide", (0.29 * s, 0.287, 1.266), 0.107, umber, 12, 1.36, 1.14)
-        orb("trim", (0.40 * s, 0.296, 1.29), 0.032, gold, 8, 0.95, 1.1)
         tube("hide", [(s * 0.264, -0.13, 1.42), (s * 0.400, -0.144, 1.089)], 0.017, umber)
         tube(
             "trim",
