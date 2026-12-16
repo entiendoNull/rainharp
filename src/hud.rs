@@ -118,6 +118,10 @@ impl Page<'_, '_> {
         self.tile(192, x - w * 0.5, y - h * 0.5, w, h, DARK, 0)
     }
     fn art(&mut self, uv: [u32; 4], at: [f32; 2], factor: f32, c: Ink, layer: i16) {
+        let size = Vec2::new(uv[2] as f32, uv[3] as f32) * factor;
+        self.art_size(uv, at, size, c, layer);
+    }
+    fn art_size(&mut self, uv: [u32; 4], at: [f32; 2], size: Vec2, c: Ink, layer: i16) {
         let [u, v, w, h] = uv;
         self.i += 1;
         self.view.instance(&format!("ui{}", self.i)).look(
@@ -127,7 +131,7 @@ impl Page<'_, '_> {
                 w,
                 h,
                 Vec2::new(at[0], at[1]) * self.scale,
-                Vec2::new(w as f32, h as f32) * (factor * self.scale),
+                size * self.scale,
             )
             .tint(c)
             .layer(layer),
@@ -138,17 +142,16 @@ const WHITE: Ink = [255; 4];
 const SPELLS: [&str; 4] = ["Upwell", "Veil", "Sunburst", "Renewal"];
 fn combat_feedback(s: &Walk, p: &mut Page, w: f32, h: f32) {
     let xp = s.pack.xp;
-    let y = h - 30.;
-    p.shade(77., y, 180., 50.);
-    p.diamond(28., y - 2., 15., GOLD, false);
-    p.diamond(28., y - 2., 6., IVORY, true);
-    p.text(&format!("{xp}  XP"), 43., y + 4., 16., GOLD, false, true);
-    p.rect(20., y + 13., 112., 2.8, DARK, 1);
+    let y = h - 58.;
+    p.art([384, 218, 384, 116], [6., y], 0.5, WHITE, 1);
+    p.text(&format!("{xp} XP"), 96., y + 23., 15., GOLD, true, false);
     let total = (0..crate::hunt::POSTS.len())
         .map(crate::hunt::reward)
-        .sum::<u32>() as f32;
+        .sum::<u32>();
     if xp > 0 {
-        p.rect(20., y + 13., 112. * xp as f32 / total, 1.8, GOLD, 2);
+        let fill = (240 * xp.min(total)).div_ceil(total);
+        p.art([520, 980, fill, 16], [36., y + 34.], 0.5, WHITE, 2);
+        p.diamond(36. + fill as f32 * 0.5, y + 38., 8., IVORY, true);
     }
     let cam = s.camera().pose;
     let lens = s.field_of_view() * 0.5;
@@ -250,14 +253,19 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
                 WHITE,
                 2,
             );
+            if fill < 128 {
+                let dy = 64. - fill as f32;
+                let radius = (64. * 64. - dy * dy).sqrt() * 0.5;
+                p.art_size(
+                    [384, 208, 128, 8],
+                    [x + 32. - radius, base + 53. + dy * 0.5],
+                    Vec2::new(2. * radius, 4.),
+                    WHITE,
+                    3,
+                );
+            }
         }
         p.art([256, 208, 128, 128], [x, base + 23.], 0.5, WHITE, 3);
-        let value = if i == 0 {
-            format!("{}/{}", q.life, MAX_LIFE)
-        } else {
-            format!("{}", q.mana as u32)
-        };
-        p.text(&value, x + 32., base + 48., 12., IVORY, true, true);
     }
     for (slot, i) in BELT.into_iter().enumerate() {
         let at = left + 101. + 46. * slot as f32;

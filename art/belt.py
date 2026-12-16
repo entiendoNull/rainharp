@@ -1011,6 +1011,54 @@ def enemy_frame():
     return im
 
 
+def experience():
+    im = blank(384, 116)
+    field = mask(im)
+    arch = curve((52, 65), (105, 12), (228, 15), (310, 63))
+    polygon(field, arch + [(352, 76), (305, 88), (61, 88), (29, 66)])
+    colour(im, blur(field, 7), (4, 3, 5), 0.84, (0, 4))
+    _, y = coords(im)
+    grain = noise(im, 17, [(1.2, 0.024), (7, 0.045)])
+    enamel = palette(
+        np.clip(0.65 - y * 0.007 + grain, 0, 1),
+        [(7, 6, 12), (14, 26, 33), (17, 61, 62)],
+    )
+    colour(im, field, enamel)
+    metal = mask(im)
+    stroke(metal, arch, 3.6)
+    stroke(metal, curve((85, 52), (122, 18), (235, 17), (275, 52)), 1.7)
+    for h in (65, 87):
+        stroke(metal, [(54, h), (307, h)], 4.4)
+    for side in (-1, 1):
+
+        def p(a, b, side=side):
+            return 180 + side * a, b
+
+        stroke(metal, curve(p(74, 87), p(167, 95), p(153, 49), p(175, 39)), 4.8)
+        stroke(metal, curve(p(85, 65), p(145, 71), p(128, 24), p(177, 24)), 3.6)
+        stroke(metal, curve(p(110, 63), p(143, 59), p(143, 78), p(174, 67)), 2.8)
+        stroke(metal, curve(p(94, 88), p(148, 88), p(134, 108), p(171, 82)), 2.6)
+        stroke(metal, curve(p(64, 46), p(108, 24), p(139, 86), p(101, 57)), 2.1)
+        diamond(metal, *p(74, 47), 10, 4)
+        diamond(metal, *p(141, 76), 16, 11)
+    emboss(im, metal, GOLD, 1.5, 1.1)
+    jewel(im, 39, 68, 13, 23)
+    jewel(im, 321, 76, 8, 11)
+    jewel(im, 180, 24, 5, 8)
+    glint(im, 34, 60, 9)
+    glint(im, 228, 30, 4)
+    return im
+
+
+def experience_fill():
+    im = blank(240, 16)
+    x, y = coords(im)
+    light = 0.61 + 0.16 * np.cos((y - 5) * 0.34) + 0.11 * np.sin(x * 0.056)
+    light += noise(im, 49, [(3, 0.036), (0.6, 0.06)])
+    im.paste(image(palette(light, IVORY)))
+    return im
+
+
 def render():
     strip = Image.new("RGBA", (768, 1024))
 
@@ -1030,6 +1078,8 @@ def render():
     colour(m, blur(edge, 1.22), (255, 230, 202), 0.91)
     colour(m, edge, (255, 246, 210))
     add(m, 384, 208)
+    add(experience(), 384, 218)
+    add(experience_fill(), 520, 980)
     for i in range(5):
         add(slot(i), i * 88, 336)
     add(selection(), 448, 336)
