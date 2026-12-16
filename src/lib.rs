@@ -7,12 +7,13 @@ pub mod market;
 pub mod quest;
 pub mod ride;
 mod scene;
+mod skywalk;
 use quest::{Action, Quest};
 pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_1332,
+    logic: 0x62da_7702_891b_1333,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -22,6 +23,7 @@ pub struct Args {
     pub walk_test: bool,
     pub fight_test: bool,
     pub market_test: bool,
+    pub hall_test: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub struct Walk {
@@ -85,6 +87,9 @@ impl Walk {
         } else {
             4.6
         };
+        if args.hall_test {
+            wish = skywalk::tour(self);
+        }
         if args.market_test {
             // Jog the length of the busiest street, turning to face the return route.
             let half = self.ticks % 900;
@@ -173,6 +178,7 @@ impl Walk {
         next = quest::walkable(prev, next);
         next = self.quest.separate(prev, next);
         self.velocity = (next - prev) * 60.;
+        self.velocity.y = 0.;
         self.position = next;
         let moved = (next - prev).length();
         self.gait += (moved * 60. - self.gait) * 0.24;
@@ -231,7 +237,9 @@ impl Walk {
             ward::ease(1. - ward::contact(self) / 14.)
         };
         let angle = self.yaw - a * 1.41;
-        let pitch = (self.pitch - 0.05236 - self.seated() * 0.093) * (1. - a) + 0.111 * a;
+        let slope = skywalk::incline(self.position, forward(angle));
+        let pitch =
+            (self.pitch - 0.05236 - self.seated() * 0.093 + 0.73 * slope) * (1. - a) + 0.111 * a;
         let line = forward(angle) * cos(pitch) + Vec3::Y * sin(pitch);
         let side = right(angle);
         let seat = self.seated();
@@ -242,7 +250,7 @@ impl Walk {
         let mut len = 1f32;
         let h = Vec3::new(arm.x, 0., arm.z);
         let distance = h.length();
-        for (x, z, radius, height) in [
+        let obstacles = [
             (-7.2, -1., 3.3, 18.),
             (8., 5., 2.8, 18.),
             (-2.55, -3.35, 0.96, 1.5),
@@ -263,23 +271,44 @@ impl Walk {
             (28., 1.54, 0.42, 5.),
             (18., -7.9, 2.1, 14.),
             (18., 5.9, 2.1, 14.),
-        ] {
-            let origin = self.position - Vec3::new(x, 0., z);
+            (-18.7, -14., 3.64, 10.),
+            (-12., -36., 4.1, 14.),
+            (-6.9, -36.8, 2.1, 12.4),
+            (0.93, -32.47, 1.56, 16.),
+            (14.86, -33.02, 1.5, 16.),
+            (14.2, -20., 3.55, 11.),
+            (25., -36., 3.6, 14.),
+            (7., -57., 3.22, 20.),
+        ];
+        let gallery = (0..12).filter_map(|i| {
+            if self.position.z > -34. {
+                return None;
+            }
+            let a = (i as f32 + 0.5) * std::f32::consts::TAU / 12.;
+            (sin(a) >= -0.84).then(|| (7. + 7.88 * cos(a), -47.4 - 7.88 * sin(a), 0.38, 17.4))
+        });
+        for (x, z, radius, height) in obstacles.into_iter().chain(gallery) {
+            let origin = self.position - Vec3::new(x, self.position.y, z);
             let along = -origin.dot(h) / distance;
             let nearest = along.clamp(0., distance);
             let gap = (origin + h * (nearest / distance)).length() - radius;
             // Keep the near plane clear. Soften the approach to a tangent before
             // the line intersects, and let the camera pass above the kiln.
             let lowest = pivot.y + arm.y.min(0.) * ((along + radius) / distance).clamp(0., 1.);
-            let clearance = gap.max(4. * (lowest - height));
-            if clearance >= 1.2 || along <= 0. {
+            // A slim post passing beside the player needs much less clearance
+            // than a tree. Fade in as it crosses behind the shoulder.
+            let margin = if radius <= 0.5 { 0.39 } else { 1.2 };
+            let clearance = gap
+                .max(4. * (lowest - height))
+                .max(margin * (1. - along / 1.55));
+            if clearance >= margin {
                 continue;
             }
             let inset = (radius * radius - (gap + radius) * (gap + radius))
                 .max(0.)
                 .sqrt();
             let contact = ((nearest - inset.max(0.35)) / distance).clamp(0.13, 1.);
-            let u = (clearance / 1.2).clamp(0., 1.);
+            let u = (clearance / margin).clamp(0., 1.);
             len = len.min(contact + (1. - contact) * u * u * (3. - 2. * u));
         }
         (pivot, arm, side, line, len)
@@ -305,12 +334,12 @@ impl Walk {
         let (pivot, arm, side, line, limit) = self.camera_arm();
         let len = self.arm_length.min(limit);
         let mut eye = pivot + arm * len;
-        eye.y = eye.y.max(0.45) + 0.4 * (1. - len);
+        eye.y = eye.y.max(self.position.y + 0.45) + 0.4 * (1. - len);
         // A wall shortens the boom. Keep the head on the left of the
         // frame as the view closes in, without changing the player's aim.
         let squeeze = ward::ease((2.35 - (arm * len).length()) / 1.75) * (1. - self.portrait);
         if squeeze > 0. {
-            eye.y += (1.79 + arm.y * len - eye.y) * squeeze;
+            eye.y += (self.position.y + 1.79 + arm.y * len - eye.y) * squeeze;
             eye += side * ((0.39 - arm.dot(side) * len).max(0.) * squeeze);
         }
         let close = self.portrait * self.portrait * (3. - 2. * self.portrait);

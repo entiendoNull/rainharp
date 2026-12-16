@@ -11,6 +11,7 @@ frames=450
 rate=30
 quality=15
 if [[ ${RAINHARP_INPUT:-} == tests/quest.input ]]; then dest=target/quest-$size; frames=2400; rate=60; quality=18; fi
+if [[ ${RAINHARP_INPUT:-} == tests/hall.input ]]; then dest=target/hall-$size; frames=1322; rate=60; quality=18; fi
 cargo build --locked --release --example walk --target-dir "target/$pin"
 RAINHARP_RATE="$rate" "target/$pin/release/examples/walk" "${size%x*}" "${size#*x}" "$frames" |
     ffmpeg -y -loglevel error -f rawvideo -pix_fmt rgba -s "$size" -r "$rate" -i - -pix_fmt yuv420p -c:v libx264 -preset fast -crf "$quality" "$dest.silent.mp4"

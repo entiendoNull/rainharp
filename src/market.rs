@@ -100,9 +100,19 @@ fn place(i: usize, at: Vec3, face: f32) -> Pose {
     }
 }
 
+pub const GARDEN_PAIR: [Vec3; 2] = [Vec3::new(11.25, 12., -46.57), Vec3::new(12.24, 12., -47.69)];
+
 pub fn residents(s: &Walk, mut visit: impl FnMut(usize, usize, Pose, Motion)) {
     if s.position.x > 98. {
         return;
+    }
+    if s.position.z < -17. {
+        for (i, &at) in GARDEN_PAIR.iter().enumerate() {
+            let (_, motion) = exchange(s.ticks.wrapping_add(276), i);
+            let id = NEIGHBOURS.len() + ROUTES.len() + i;
+            let face = angle(GARDEN_PAIR[1 - i] - at);
+            visit(id, [0, 3][i], place(id, at, face), motion);
+        }
     }
     for (i, &(x, z)) in NEIGHBOURS.iter().enumerate() {
         let at = Vec3::new(x, 0., z);

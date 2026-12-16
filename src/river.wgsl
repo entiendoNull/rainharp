@@ -190,7 +190,19 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     let world=eye+view_ray*optical;
     var c=colour.rgb;
     if(depth.x>0.00001){
-        if(abs(world.y+0.98)<0.025 && ray.y<0.){
+        let pool=world.xz-vec2f(7.,-48.35);
+        if(eye.z< -17. && abs(world.y-12.322)<.006 && dot(pool,pool)<3.47){
+            let radius=length(pool);
+            let caustic=rh_variation(pool*5.+sin(pool.yx*6.+t*.73));
+            let wave=sin(radius*34.-t*5.+caustic*6.);
+            let foam=smoothstep(.72,1.,wave)*smoothstep(.41,.72,caustic);
+            c=rh_puddle(ray,sun,world,t,optical,c,m,size,eye);
+            c+=vec3f(.04,.67,.83)*(.35*caustic+.85*foam);
+        }else if(abs(world.y-10.88)<.01 && abs(world.x-7.)<6.45 && world.z< -33. && world.z> -38.65){
+            let rush=rh_variation(vec2f(world.x*3.,world.z*.94-t*2.68));
+            let crest=smoothstep(-36.,-33.,world.z);
+            c=mix(vec3f(.017,.19,.23),vec3f(.79,1.,1.16),smoothstep(.37,.86,rush+crest*.2));
+        }else if(abs(world.y+0.98)<0.025 && ray.y<0.){
             if(p[0].y>0.){c=rh_puddle(ray,sun,world,t,optical,c,m,size,eye);}
             let d=min(length(world.xz-vec2f(3.,-30.)),length(world.xz-vec2f(11.,-30.)));
             let water=rh_variation(vec2f(d*1.6-t*1.7,world.x*.67));
@@ -207,6 +219,12 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                 let rills=smoothstep(.38,.69,cliff+.21*scale);
                 c=mix(c,c*mix(vec3f(.34,.59,.56),vec3f(.84,.99,.43),rills),rockmask);
                 c*=1.+(cliff-.5)*rockmask;
+            }
+            if(world.z< -6. && world.x<27. && world.y>.03 && world.y<12.07){
+                let fleck=rh_noise(world.xz*82.+world.y*42.);
+                let joints=rh_variation(world.xz*8.+detail*1.76);
+                let cracks=1.-smoothstep(.0,.034,abs(joints-.53));
+                c*=.89+.26*fleck-.16*cracks;
             }
             if(abs(world.y)<.035){
                 let uv=world.xz;
@@ -230,8 +248,8 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             if(world.z< -28. && world.z> -39. && abs(world.x-7.)<10. && world.y<10.6 && world.y> -1.65){
                 let flow=rh_fbm(vec2f(world.x*1.32+world.z*.7,world.y*.21));
                 let moss=smoothstep(.4,.6,flow+detail*.24-.1);
-                c=mix(c,c*vec3f(.4,.77,.32),moss);
-                c*=.34+flow*.67;
+                let bank=smoothstep(28.,31.,-world.z)*(1.-smoothstep(8.7,10.6,world.y))*(1.-smoothstep(8.,10.,abs(world.x-7.)));
+                c=mix(c,mix(c,c*vec3f(.4,.77,.32),moss)*(.34+flow*.67),bank);
             }
         }
         let fog=1.-exp(-.007*max(0.,dist-13.));
@@ -242,7 +260,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         }
         c=mix(c,vec3f(.49,.69,.79),fog*.61);
     }
-    if(ray.z< -.12 && p[0].w>0.){
+    if((ray.z< -.12 || eye.z < -24.) && p[0].w>0.){
         for(var i=0;i<2;i++){
             let x=3.+8.*f32(i);
             let lip=vec3f(x,10.88,-33.16);
@@ -250,9 +268,16 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             c=rh_falls(c,eye,ray,dist,lip,vec3f(0.,0.,1.),width,11.86,t+f32(i)*2.87);
             c=rh_falls(c,eye,ray,dist,lip+vec3f(1.94,-.08,.18),vec3f(0.,0.,1.),.29,11.78,t+3.7);
         }
-        let veil=eye+ray*clamp((-26.-eye.z)/ray.z,0.,dist);
+        let veil=eye+ray*clamp((-26.-eye.z)/select(.0001,ray.z,abs(ray.z)>.0001),0.,dist);
         let fade=smoothstep(19.,31.,dist)*exp(-.066*abs(veil.x-7.)-.63*abs(veil.y+1.6));
         c=mix(c,vec3f(.63,.91,.98),fade*(.34+rh_variation(veil.xy*.6-vec2f(t*.22,t*.09))));
+    }
+    if(eye.z< -25.){
+        let near=1.-smoothstep(2.9,8.5,distance(p[7].xy,vec2f(7.,-48.35)));
+        let core=vec3f(7.,12.93+1.16*near+.073*sin(t*2.1),-48.35)-eye;
+        let d=length(core-ray*clamp(dot(core,ray),0.,dist));
+        let wave=sin(t*3.-d*23.);
+        c+=near*(vec3f(.14,.87,1.36)*exp(-3.7*d)*(.87+.13*wave)+vec3f(2.7,1.22,.19)*exp(-7.3*d));
     }
     if (p[0].z>0.){
     if(eye.x>139.) {

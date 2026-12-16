@@ -109,7 +109,6 @@ def bridge(x, y, z, length, drop, width, bays, ang=0):
 
 
 def spire(p, r, h, levels=1, open_top=False):
-    x, y, z = p
     n = 10 if r > 2 else 8
     phase = pi / n
     lathe(
@@ -147,7 +146,7 @@ def spire(p, r, h, levels=1, open_top=False):
             a = tau * j / n
             u = r * 0.98
 
-            def pos(b, k, scale=1):
+            def pos(b, k, scale=1, q=q, u=u, a=a, height=height):
                 return radial(q, u * scale, a + b * phase, height * k)
 
             pillar(pos(0, 0), r * 0.082, height, 8)
@@ -192,7 +191,7 @@ def spire(p, r, h, levels=1, open_top=False):
     lathe("stone", top, [(-r * 0.21, 0.98 * r), (-r * 0.07, r * 1.28), (0, 1.33 * r)], ivory, 2 * n)
     for j in range(n):
 
-        def petal(i, k):
+        def petal(i, k, j=j):
             t, s, l = [
                 (0, 1.51, 0.21),
                 (0.13, 1.18, 0.06),
@@ -218,16 +217,16 @@ def sounding_board():
     # The upper hall repeats the shape of the instrument on the terrace.
     for sign in (-1, 1):
         for j in range(3):
-            p = (7 + sign * (0.86 + j * 0.41), 38 - 0.52 * j, 12)
-            q = (7 + sign * (8.4 + j * 0.27), 38 - 0.52 * j, 12.1 - j * 0.25)
-            end = (7 + sign * (1.9 + j * 0.63), 38 - 0.52 * j, 16.9 - j * 0.42)
+            p = (7 + sign * (0.86 + j * 0.41), 35.02 - 0.52 * j, 11.47)
+            q = (7 + sign * (7.16 + j * 0.16), 35.02 - 0.52 * j, 12.1 - j * 0.25)
+            end = (7 + sign * (1.9 + j * 0.63), 35.02 - 0.52 * j, 16.9 - j * 0.42)
             pin(end, 0.096)
             curve(
                 "gold",
                 [
                     end,
-                    (7 + sign * 1.56, 38 - 0.52 * j, 16.91 - j * 0.32),
-                    (7 + sign * 0.16, 38 - 0.52 * j, 18.71),
+                    (7 + sign * 1.56, 35.02 - 0.52 * j, 16.91 - j * 0.32),
+                    (7 + sign * 0.16, 35.02 - 0.52 * j, 18.71),
                 ],
                 0.057,
                 gold,
@@ -238,13 +237,18 @@ def sounding_board():
             curve("gold", [q, (q[0] - sign * 0.8, q[1], 14.58), end], 0.068, gold, 6, 14)
             curve("stone", [q, (q[0] - sign * 1.6, q[1], 14.94), end], 0.127, pearl, 6, 14)
         for k in range(7):
-            p = (7 + sign * (2.88 + k * 0.58), 37.32, 12.44)
+            p = (7 + sign * (2.88 + k * 0.58), 35.37, 11.74)
             tube("gold", [p, add(p, (0, 0, 3.54 - 0.37 * k))], 0.041, gold, 6)
-    for x in (-1, 7, 15):
+    for j in range(3):
+        q = (7, 35.02 - 0.52 * j, 18.71)
+        orb("gold", q, 0.172, gold, 10, 1, 1.31)
+        pin(q, 0.126)
+    tube("gold", [(7, 33.46, 17.92), (7, 33.46, 18.64), (7, 35.04, 18.7)], 0.051, gold)
+    for x in (0.8, 7, 13.2):
         for side in (-1, 1):
             curve(
                 "stone",
-                [(x, 34, 0.1), (x + side * 0.65, 34, 10.44), (x + side * 3.1, 34, 10.7)],
+                [(x, 34, 0.1), (x + side * 0.65, 34, 10.14), (x + side * 2.39, 34, 10.43)],
                 0.184,
                 ivory,
                 8,
@@ -254,18 +258,22 @@ def sounding_board():
     for k in range(3):
         curve(
             "gold",
-            [(7 - 1.6, 36, 13 + k * 0.66), (7, 36, 12.18 + k * 0.66), (7 + 1.6, 36, 13 + k * 0.66)],
+            [
+                (7 - 1.6, 33.46, 13 + k * 0.66),
+                (7, 33.46, 12.18 + k * 0.66),
+                (7 + 1.6, 33.46, 13 + k * 0.66),
+            ],
             0.05,
             gold,
         )
-    tube("gold", [(7, 36, 13.89), (7, 36, 17.92)], 0.036, gold)
+    tube("gold", [(7, 33.46, 13.89), (7, 33.46, 17.92)], 0.036, gold)
     for sign in (-1, 1):
         curve(
             "gold",
-            [(7, 36, 13.47), (7 + sign * 1.36, 36, 14.47), (7, 36, 16.12)],
+            [(7, 33.46, 13.47), (7 + sign * 1.36, 33.46, 14.47), (7, 33.46, 16.12)],
             0.085,
             gold,
             7,
             18,
         )
-    orb("window", (7, 36, 14.4), 0.256, light, 14, 1, 1.93)
+    orb("window", (7, 33.46, 14.4), 0.256, light, 14, 1, 1.93)

@@ -253,6 +253,11 @@ fn material(kind: &str) -> Material {
             .rim(0.19),
         "vein" => m.casts(false).emissive([102000., 27800., 5400.]),
         "spray" => m.casts(false).emissive([20600., 86400., 115000.]),
+        "silk" => m
+            .translucency(0.48)
+            .roughness(0.26)
+            .rim(0.41)
+            .emissive([250., 3100., 4800.]),
         "cloth" => m.roughness(0.86).rim(0.21),
         "trim" => m.metallic(0.36).roughness(0.39),
         "stone" => m.roughness(0.64).pattern(SurfacePattern::Stone, 1.63, 0.14),
@@ -372,6 +377,21 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             }))
             .look(Lamp::new(colour, power, 5.1));
     };
+    if s.position.z < -30. {
+        let open = crate::skywalk::bloom(s.position);
+        lamp(
+            "Spring",
+            crate::skywalk::SPRING + Vec3::Y * (0.85 + 1.16 * open),
+            [0.18, 0.84, 1.],
+            12000. + open * (71000. + 9000. * sin(2.1 * t)),
+        );
+        lamp(
+            "Crown",
+            Vec3::new(7., 14.4, -33.5),
+            [1., 0.56, 0.16],
+            43000.,
+        );
+    }
     if s.position.x > 139. {
         for (i, (x, z)) in [(183.7, -6.8), (183.7, 4.8), (171.8, -8.6), (171.8, 6.6)]
             .into_iter()

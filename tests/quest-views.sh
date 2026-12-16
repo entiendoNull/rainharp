@@ -9,6 +9,10 @@ for at in 53 250 269 430 724 814 873 940 1102 1170 1280 1440 1720 1825 1924 1936
     awk -v t="$at" '$1<t' tests/quest.input >"$dest/$at.input"
     args+=(--shot "at$at:$at:$dest/$at.input")
 done
+for at in 176 305 477 621 806 940 1020 1310 1460 1860 2060 2251 2485; do
+    awk -v t="$at" '$1<t' tests/hall.input >"$dest/hall$at.input"
+    args+=(--shot "hall$at:$at:$dest/hall$at.input")
+done
 for size in 1280x800 1920x1080; do
     ./game inspect --size "$size" "${args[@]}" --report --json --out "$dest/$size" >"$dest/$size.json"
 done
@@ -19,24 +23,28 @@ import sys
 dest=Path(sys.argv[1])
 def snapshots(size):
     shots=json.loads((dest/f"{size}.json").read_text())["shots"]
-    assert len(shots)==37
+    assert len(shots)==50
     for shot in shots:
         report=json.loads(Path(shot["look_report"]["path"]).read_text())
         assert not report["truncated"]
         assert any(row["on_screen"] and row["owner"].endswith(":Traveller") for row in report["seen"]),shot["name"]
-        if shot["ticks"] in (814,940,1280,1440,3492):
+        hall=shot["name"].startswith("hall")
+        people = {row["owner"] for row in report["seen"] if row["on_screen"] and ":Citizen " in row["owner"]}
+        if hall and shot["ticks"] in (940,1020):
+            assert len(people)==2,shot["name"]
+        if not hall and shot["ticks"] in (814,940,1280,1440,3492):
             assert any(row["on_screen"] and row["owner"].endswith(":Rowan") for row in report["seen"]),shot["name"]
         if shot["ticks"]==53:
-            assert not any(row["on_screen"] and ":Citizen " in row["owner"] for row in report["seen"])
-        if shot["ticks"] in (724,814,940):
-            assert sum(row["on_screen"] and ":Citizen " in row["owner"] for row in report["seen"])>=3,shot["name"]
+            assert not people
+        if not hall and shot["ticks"] in (724,814,940):
+            assert len(people)>=3,shot["name"]
         enemies = [row for row in report["seen"] if row["owner"].endswith(":Ashbound")]
-        if 1924 <= shot["ticks"] <= 2613:
+        if not hall and 1924 <= shot["ticks"] <= 2613:
             assert any(row["on_screen"] for row in enemies),shot["name"]
         else:
             assert not enemies,shot["name"]
         assert shot["metrics"]["clipped_white_pct"]<5,shot["name"]
-    return [(s["ticks"],s["hash"]) for s in shots]
+    return [(s["name"],s["ticks"],s["hash"]) for s in shots]
 assert snapshots("1280x800")==snapshots("1920x1080")
-print("37 matching states, traveller and Ashbound in frame during the fight, under 5% clipped white at both sizes")
+print("50 matching states, peaceful High Walk, traveller and Ashbound in frame during the fight, under 5% clipped white at both sizes")
 PY

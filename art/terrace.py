@@ -4,6 +4,7 @@ from random import choice, seed
 from random import uniform as rand
 
 import reach
+import skywalk
 from grove import (
     bark,
     copper,
@@ -57,7 +58,7 @@ def high_city():
             continue
         if x > 28 and abs(y) < 28:
             y = 34 if y > 1 else -34
-        rock((x, y, -8), rand(10, 17), rand(13, 33), 1, slate)
+        rock((x, y + (7 if y > 28 else 0), -8), rand(10, 17), rand(13, 33), 1, slate)
         if i % 2 == 0:
             tree(x, y, 0, rand(1, 3), rand(19, 41), leaf, 0.22)
     for i in range(26):
@@ -75,16 +76,16 @@ def high_city():
         else:
             tree(x, y, h - 4, 2, rand(12, 21), choice([spring, copper, leaf]), 0.24)
     group("Aqueduct")
-    bridge(-38, 23, 5, 39, 2.2, 1.22, 5, 0.22)
-    bridge(15, 32, 8, 34, 2, 1.1, 4, -0.54)
+    bridge(-38, 23, 5, 20, 1.2, 1.22, 3, 0.22)
+    bridge(27, 25.3, 8, 20, 1, 1.1, 3, -0.54)
     bridge(-26, -13, 4, 50, 3, 1.14, 6, -0.14)
     group("Harp Hall")
     for x, y, z, r, h in [
-        (-11, 34, 4, 3.3, 6.6),
+        (-12, 36, 4, 3.3, 6.6),
         (-16, 37, 6, 2.2, 7),
-        (-5, 36, 5, 1.8, 5.1),
-        (21, 35, 6, 3.0, 6),
-        (27, 37, 6, 2.4, 8),
+        (-6.9, 36.8, 5, 1.8, 5.1),
+        (25, 36, 6, 3.0, 6),
+        (29, 32, 6, 2.4, 8),
         (33, -19, 4, 3.6, 9),
         (-7, -17, 4, 4, 11),
     ]:
@@ -112,14 +113,18 @@ def high_city():
                 )
         lathe("stone", (x, 36, 10.85), [(-0.5, 3.05), (0, 3.14), (0.01, 0.01)], ivory, 24)
     sounding_board()
-    bridge(-7, 38, 11, 27, 1.2, 1.55, 4)
-    spire((7, 43, 11.86), 2.29, 3.55, 1, True)
-    spire((-1, 38, 11.9), 1.12, 2.66)
-    spire((15, 38, 11.9), 1.12, 2.66)
-    for x, y, z, r in [(19, 21, 2.5, 2.6), (-16, 15, 1, 3), (-17, -9, 4, 3), (18, -12, 2, 3.5)]:
+    spire((7, 58.55, 11.55), 2.43, 4.12, 1, True)
+    spire((0.93, 32.47, 10.43), 1.12, 2.66)
+    spire((14.86, 33.02, 10.77), 1.12, 2.66)
+    for x, y, z, r in [
+        (14.2, 20, 2.25, 2.6),
+        (-18.7, 14, 1, 3),
+        (-17, -9, 4, 3),
+        (18, -12, 2, 3.5),
+    ]:
         rock((x, y, -8), r * 2.3, z + 8)
         spire((x, y, z), r, 5.4, 1, True)
-        tree(x + 4, y + 2, z - 3, 1.7, 14, copper if x > 0 else spring, 0.6)
+        tree(x + (4 if y < 0 else -2), y + 2, z - 3, 1.7, 14, copper if x > 0 else spring, 0.6)
     for j in [-1, 1]:
         for i in range(9):
             x = j * rand(13, 23)
@@ -149,13 +154,13 @@ def high_city():
             )
     for x, y, z in [
         (-8, 26, 3),
-        (-15, 18, 4),
-        (16, 28, 5),
-        (21, 19, 4),
-        (-9, 33, 8),
-        (-13, 31, 9),
+        (-18, 17, 4),
+        (14, 28, 5),
+        (17, 19, 4),
+        (-10, 36, 8),
+        (-16, 32.5, 9),
         (14, 37, 8),
-        (-10, 22, 4),
+        (-8, 24, 4),
     ]:
         crown((x, y, z), 3.4, choice([copper, spring, leaf]), 2.4)
     group("Water gardens")
@@ -166,6 +171,10 @@ def high_city():
         if y > 0 and -10 < x < 16:
             continue
         y = reach.bank(x, y)
+        if y > 8 and -18 < x < -7:
+            x -= 6
+        if y > 8 and 15 < x < 29:
+            x = max(31, x + 7)
         r = rand(1.0, 4)
         h = rand(0.3, 4.7)
         rock((x, y, -4), r, h + 4, 1.25, slate, 10)
@@ -253,10 +262,10 @@ def patio():
     for j in range(36):
         a = tau * j / 36
         p = radial(center, 8.09, a, 0)
-        if j in [5, 11]:
+        if j == 5:
             pillar(p, 0.142, 0.7)
             pin(add(p, (0, 0, 0.7)), 0.093)
-        if 2 <= j < 5 or 11 <= j < 34:
+        if 2 <= j < 5 or 13 <= j < 34:
             pillar(p, 0.115, 0.61)
             pin(add(p, (0, 0, 0.62)), 0.065)
             tube(
@@ -280,7 +289,7 @@ def patio():
                     6,
                 )
         if j % 3 == 0:
-            garden(p if j else (5.66, -1.65, 0), 13, 0.44)
+            garden((-7.56, 6.42, 0) if j == 12 else p if j else (5.66, -1.65, 0), 13, 0.44)
     # A shallow channel cut in the blue band of the paving.
     for s in (3.45, 3.86):
         ring("gold", center, s, 0.012, bronze, 160)
@@ -306,7 +315,7 @@ def patio():
                 spray(add(q, (0, 0, j * 0.32)), j, 0.24, moss)
     for p in [
         (-4, 1, 0.01),
-        (-4.3, 4, 0.02),
+        (-5.3, 3.36, 0.02),
         (3.75, 4, 0),
         (4, -2, 0),
         (-2.9, -4, 0),
@@ -459,4 +468,5 @@ if __name__ == "__main__":
     high_city()
     patio()
     reach.build()
+    skywalk.build(sys.argv[1])
     save(sys.argv[1])

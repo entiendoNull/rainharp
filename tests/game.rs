@@ -30,7 +30,7 @@ pub fn drive() -> Scenario {
     .step(Step::hold(Player(0), "right", 280))
     .step(Step::advance(10))
     .expect(Expect::pin(Pin {
-        world: Some(0x4864dc6e41812042),
+        world: Some(0x90b4bd22346290cc),
         emitted: Some(0x32cec19a3df48f21),
         state: None,
     }))
@@ -41,7 +41,7 @@ pub fn drive() -> Scenario {
     .step(Step::hold(Player(0), "primary", 2))
     .step(Step::advance(60))
     .expect(Expect::pin(Pin {
-        world: Some(0xc6cce58c039b8053),
+        world: Some(0x19263cfca0984ac7),
         emitted: Some(0x2822178f93b5fc2e),
         state: None,
     }))
@@ -66,7 +66,7 @@ pub fn drive() -> Scenario {
         )
     })))
     .expect(Expect::pin(Pin {
-        world: Some(0xa2c0aa1664a4fbab),
+        world: Some(0x10784a1e790d492f),
         emitted: Some(0xb3ad1e6172a3b608),
         state: None,
     }))
@@ -83,7 +83,7 @@ pub fn drive() -> Scenario {
         )
     })))
     .expect(Expect::pin(Pin {
-        world: Some(0x43f7c00906635c07),
+        world: Some(0x4f5169e7fe173f1c),
         emitted: Some(0xed5fe83d1734e571),
         state: None,
     }))
@@ -99,7 +99,7 @@ pub fn drive() -> Scenario {
         )
     })))
     .expect(Expect::pin(Pin {
-        world: Some(0x9c5ec244c5cb16b4),
+        world: Some(0xf4d221d8292fb450),
         emitted: Some(0x94a122c2dacc809c),
         state: None,
     }))
@@ -121,7 +121,7 @@ pub fn drive() -> Scenario {
         },
     )))
     .expect(Expect::pin(Pin {
-        world: Some(0x9d9a9fe6b1adbd3e),
+        world: Some(0x3d73aa0d6c2738eb),
         emitted: Some(0x71bea1e32ec8521f),
         state: None,
     }))

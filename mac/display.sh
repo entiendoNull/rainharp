@@ -17,10 +17,11 @@ cargo build --release --locked --target-dir "target/$pin" --bin rainharp
 status=0
 for route in "${@:-walk}"; do
     case "$route" in
+        hall) mode=RAINHARP_HALL ;;
         market) mode=RAINHARP_MARKET ;;
         walk) mode=RAINHARP_WALK ;;
         fight) mode=RAINHARP_FIGHT ;;
-        *) echo "fix: use ./mac/display.sh walk market fight"; exit 1 ;;
+        *) echo "fix: use ./mac/display.sh walk hall market fight"; exit 1 ;;
     esac
     touch "$dir/$route.log"
     caffeinate -di open -W -n --stderr "$dir/$route.log" --env "$mode=1" \

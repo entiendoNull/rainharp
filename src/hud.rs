@@ -129,6 +129,17 @@ impl Page<'_, '_> {
 fn prompt(s: &Walk) -> (&'static str, &'static str) {
     let q = s.quest;
     let d = (s.objective() - s.position).length();
+    if s.position.y > 0.15 {
+        return if s.position.z < -41.0 {
+            ("THE RAIN GARDEN", "The spring opens as you approach")
+        } else if s.position.y > 11.45 {
+            ("HARP HALL", "The twin falls")
+        } else if s.position.x < 0. {
+            ("THE HIGH WALK", "Harp Hall above    /    Terrace below")
+        } else {
+            ("THE HIGH WALK", "Harp Hall above    /    Silk Market below")
+        };
+    }
     if s.can_mount() {
         return ("ROWAN", "E    Mount");
     }

@@ -13,6 +13,7 @@ fn main() -> std::process::ExitCode {
         IDENTITY,
         Args {
             market_test: std::env::var_os("RAINHARP_MARKET").is_some(),
+            hall_test: std::env::var_os("RAINHARP_HALL").is_some(),
             walk_test: std::env::var_os("RAINHARP_WALK").is_some(),
             fight_test: std::env::var_os("RAINHARP_FIGHT").is_some(),
             ..Args::default()

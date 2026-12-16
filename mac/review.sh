@@ -8,6 +8,9 @@ clip=tests/traveller.input
 if test "${1:-}" = quest; then
     track=target/quest-1920x1080.tsv
     clip=tests/quest.input
+elif test "${1:-}" = hall; then
+    track=target/hall-1920x1080.tsv
+    clip=tests/hall.input
 fi
 test -s "$track" || RAINHARP_INPUT="$clip" ./mac/take.sh
 mesh=$(ls -t "target/$pin/release/build/rainharp/"*/out/terrace.mesh | head -1)

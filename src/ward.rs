@@ -45,6 +45,9 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     let q = s.quest;
     let t = s.ticks as f32 / 60.;
     s.tack(&mut add);
+    if s.position.z < -17. {
+        lily(s, t, &mut add);
+    }
     add("@keeper", 0, keeper(s));
     let mut lock = at(
         SEAL + Vec3::Y * (2.71 + 0.065 * sin(t * 1.61)),
@@ -349,5 +352,43 @@ pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
                 ),
             );
         }
+    }
+}
+
+fn lily(s: &Walk, t: f32, add: &mut impl FnMut(&'static str, usize, Pose)) {
+    use crate::skywalk::{bloom, SPRING};
+    let opening = bloom(s.position);
+    for tier in 0..3 {
+        let k = tier as f32;
+        let f = ease((opening - 0.18 * k) / 0.64);
+        for j in 0..8 {
+            let a = (j as f32 + 0.44 * k) * PI / 4. + 0.035 * t;
+            let turn = yaw(a);
+            let root =
+                SPRING + Vec3::Y * (0.39 + k * 0.095) + crate::forward(-a) * (0.17 - 0.04 * k);
+            let mut bud = at(
+                root,
+                turn * pitch(0.16 - f * (1.12 - 0.27 * k) + 0.041 * sin(2.1 * t + a)),
+            );
+            bud.scale = Vec3::ONE * (1.04 - 0.153 * k);
+            add("@petal", tier * 8 + j, bud);
+        }
+    }
+    let h = 0.93 + 1.16 * opening + 0.073 * sin(2.1 * t);
+    let mut drop = at(SPRING + Vec3::Y * h, yaw(-0.74 * t));
+    drop.scale = Vec3::ONE * (0.33 + 1.25 * opening);
+    add("@dewdrop", 0, drop);
+    for i in 0..27 {
+        let k = i as f32;
+        let u = (k * 0.38197 + t * (0.185 + k * 0.0015)) % 1.;
+        let a = k * 2.39 + u * 5.2 + t * 0.56;
+        let r = (1.34 - 0.95 * u) * (0.77 + 0.23 * sin(k * 0.48 + t));
+        let mut spark = at(
+            SPRING + Vec3::new(r * cos(a), 0.38 + u * (h + 0.58), r * sin(a)),
+            yaw(a),
+        );
+        spark.scale =
+            Vec3::ONE * (0.001 + opening * sin(u * PI) * (0.62 + 0.25 * sin(k * 8.46 + t * 3.1)));
+        add("@mist", i, spark);
     }
 }

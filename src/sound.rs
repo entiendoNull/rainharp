@@ -25,7 +25,10 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     };
     let space = 1. - 0.62 * hit.max(surge);
     for (name, gain) in [
-        ("counterpoint", 0.19 * home),
+        (
+            "counterpoint",
+            0.19 * home.max(crate::skywalk::bloom(s.position) * 0.82),
+        ),
         ("pulse", 0.147 * q.focus * space),
         ("channel", 0.152 * current),
         ("harmony", 0.225 * space * (s.ticks as f32 / 96.).min(1.)),

@@ -15,7 +15,14 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 track = Path(sys.argv[-2])
 quest = track.name.startswith("quest-")
-scene.name = "Rainharp | The missing note" if quest else "Rainharp | The traveller"
+hall = track.name.startswith("hall-")
+scene.name = (
+    "Rainharp | Harp Hall"
+    if hall
+    else "Rainharp | The missing note"
+    if quest
+    else "Rainharp | The traveller"
+)
 scene.render.resolution_x = 1920
 scene.render.resolution_y = 1080
 scene.render.resolution_percentage = 100
@@ -115,8 +122,12 @@ channels = {}
 ash_clips = {}
 rowan_clips = {}
 residents = {}
-if quest:
-    camera("03  The Ashbound", (173.8, -4.5, 2.45), (171.4, 1.3, 1.8))
+if quest or hall:
+    if hall:
+        camera("03  The falls", (3, 13, 9.6), (7, 37.5, 12.6))
+        camera("04  The rain garden", (10.4, 44.6, 14.55), (7, 48.35, 13.25))
+    else:
+        camera("03  The Ashbound", (173.8, -4.5, 2.45), (171.4, 1.3, 1.8))
     for line in track.with_suffix(".ward.tsv").read_text().splitlines():
         tick, name, k, *values = line.split()
         if name == "rowan":
@@ -351,7 +362,7 @@ def actor(file, label, folder):
 
 
 rig, traveller_pose = actor("traveller.glb", "Messenger", "The traveller")
-if quest:
+if quest or hall:
     rig.parent = parts["@messenger", "0"]
 else:
     rig.scale = (1.09,) * 3
@@ -398,7 +409,7 @@ for row in rows:
         Quaternion((qw, qx, qy, qz)) @ Quaternion((1, 0, 0), math.pi / 2),
     )
     animate(player.data, "lens", 12.0 / math.tan(0.5 * angle))
-    if not quest:
+    if not (quest or hall):
         animate(rig, "location", (ax, ay, az))
         animate(rig, "rotation_euler", (0, 0, math.pi - heading))
     traveller_pose(
@@ -424,7 +435,7 @@ if quest:
     stance.data.lens = 36
     neighbours = camera("06  Market conversation", (36.99, 1.14, 1.43), (34.68, 3.92, 1.12))
     neighbours.data.lens = 46
-scene.frame_set(470 if quest else 86)
+scene.frame_set(501 if hall else 470 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -474,7 +485,22 @@ quest_marks = [
     (2040, "Into the market"),
     (2325, "Home"),
 ]
-for frame, label in quest_marks if quest else traveller_marks:
+hall_marks = [
+    (1, "The terrace"),
+    (83, "West landing"),
+    (178, "Flight of leaves"),
+    (269, "West aqueduct"),
+    (391, "Harp Hall"),
+    (446, "Garden entrance"),
+    (471, "The first petals"),
+    (501, "The spring opens"),
+    (643, "Through the crown"),
+    (735, "Above the falls"),
+    (873, "East aqueduct"),
+    (1140, "Root Walk"),
+    (1280, "Silk Market"),
+]
+for frame, label in hall_marks if hall else quest_marks if quest else traveller_marks:
     mark = scene.timeline_markers.new(label, frame=frame)
     if quest and frame in (1, 986, 1023):
         mark.camera = stance if frame == 986 else player
@@ -506,6 +532,10 @@ for screen in bpy.data.screens:
 scene["Review"] = (
     "Space plays the walk, jog and sprint. Frame 45 shows the face, 86 the cape at rest, 442 the braid. The second camera looks down over the terrace. Use the Mac game for water, fire and final light."
 )
+if hall:
+    scene["Review"] = (
+        "Scrub from the terrace at 1 to the upper crossing at 391. The flower opens at 471. Look back at 735 and descend into the market. Cameras 03 and 04 frame the falls and pool."
+    )
 if quest:
     scene["Review"] = (
         "Space plays the Exact take. Frame 470 shows the rider in the silk market. Scrub 424–445 to mount, 952–985 for the draw and 1205 for deflection. Frame 1291 shows the last strike. Water, flying fragments, the light and sound finish in the Mac game."
@@ -529,5 +559,14 @@ if quest:
     bpy.context.view_layer.objects.active = neighbours
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(
-    filepath=str(output / ("Rainharp-Quest.blend" if quest else "Rainharp-Hero.blend"))
+    filepath=str(
+        output
+        / (
+            "Rainharp-Hall.blend"
+            if hall
+            else "Rainharp-Quest.blend"
+            if quest
+            else "Rainharp-Hero.blend"
+        )
+    )
 )

@@ -178,3 +178,141 @@ fn the_market_has_walking_routes_and_seven_neighbours_who_stop_to_talk() {
     assert!(first.iter().all(Option::is_some));
     assert_eq!(moves.into_iter().filter(|v| *v).count(), 17);
 }
+
+#[test]
+fn the_high_bridge_connects_the_terrace_to_the_root_walk_in_both_directions() {
+    use exact_game_core::math::Vec3;
+    use rainharp::{quest, Walk};
+    let route = [
+        (-5.35, 7.9),
+        (-9.1, 15.),
+        (-14., 23.7),
+        (-11.6, 28.2),
+        (-5.7, 30.2),
+        (-2.65, 35.),
+        (1., 38.55),
+        (7., 38.55),
+        (15., 38.55),
+        (19., 34.),
+        (20.6, 28.),
+        (24.5, 16.),
+        (24.5, 3.),
+    ];
+    let mut p = Vec3::new(-4.65, 0., -6.6);
+    let mut high = 0f32;
+    for &(x, north) in route.iter().chain(route.iter().rev()) {
+        let target = Vec3::new(x, 0., -north);
+        for _ in 0..195 {
+            let offset = target - Vec3::new(p.x, 0., p.z);
+            if offset.length() < 0.08 {
+                break;
+            }
+            let next = quest::walkable(p, p + offset.normalize_or_zero() * 0.1);
+            assert!((next.y - p.y).abs() < 0.07, "{p:?} -> {next:?}");
+            p = next;
+            high = high.max(p.y);
+        }
+        assert!(
+            (Vec3::new(p.x, 0., p.z) - target).length() < 0.12,
+            "stuck at {p:?} on the way to {target:?}"
+        );
+        if x == 7. {
+            assert!((p.y - 12.).abs() < 0.04);
+            let mut view = Walk {
+                position: p,
+                arm_length: 1.,
+                ..Walk::default()
+            };
+            for i in 0..48 {
+                view.yaw = i as f32 * std::f32::consts::TAU / 48.;
+                assert!(view.camera().pose.translation.y > p.y + 0.4);
+            }
+        }
+        if north < 8. {
+            assert!(p.y.abs() < 0.04);
+        }
+    }
+    assert!(high >= 11.98);
+}
+
+#[test]
+fn the_hall_opens_onto_a_garden_and_stops_at_the_pool_and_balustrades() {
+    use exact_game_core::math::Vec3;
+    use rainharp::quest::walkable;
+    let mut p = Vec3::new(7., 12., -38.55);
+    for _ in 0..120 {
+        p = walkable(p, p - Vec3::Z * 0.1);
+    }
+    assert!((-46.2..-45.5).contains(&p.z), "{p:?}");
+    for target in [
+        (10., 46.),
+        (10., 51.),
+        (7., 53.),
+        (4., 51.),
+        (4., 45.),
+        (7., 42.),
+        (7., 38.),
+    ] {
+        let q = Vec3::new(target.0, 12., -target.1);
+        for _ in 0..100 {
+            if (q - p).length() < 0.11 {
+                break;
+            }
+            p = walkable(p, p + (q - p).normalize_or_zero() * 0.1);
+            assert!((p.y - 12.).abs() < 0.03);
+        }
+        assert!((q - p).length() < 0.12, "{p:?} to {q:?}");
+    }
+    for _ in 0..120 {
+        p = walkable(p, p + Vec3::Z * 0.1);
+    }
+    assert!((-35.1..-34.).contains(&p.z), "{p:?}");
+}
+
+#[test]
+fn the_gate_does_not_snap_the_camera_forward_after_the_descent() {
+    use exact_game_core::math::Vec3;
+    use rainharp::Walk;
+    let mut hero = Walk {
+        position: Vec3::new(25., 0., -2.78),
+        yaw: 1.568,
+        arm_length: 1.,
+        ..Walk::default()
+    };
+    let mut eye = hero.camera().pose.translation;
+    for _ in 0..80 {
+        hero.position.x += 4.6 / 60.;
+        let next = hero.camera().pose.translation;
+        assert!((next - eye).length() < 0.31, "{eye:?} to {next:?}");
+        eye = next;
+    }
+}
+
+#[test]
+fn the_live_high_walk_reaches_both_landings_without_moving_the_quest() {
+    use rainharp::{quest::Stage, Walk};
+    let mut sim = Sim::new::<TheGame>(
+        Args {
+            hall_test: true,
+            ..Args::default()
+        },
+        SEED,
+        IDENTITY,
+    )
+    .unwrap();
+    let mut top = false;
+    let mut east = false;
+    for _ in 0..3000 {
+        sim.step(1);
+        let s = sim.world().resource::<Walk>();
+        assert!(s.quest.stage == Stage::Meet);
+        top |= s.position.y > 11.98;
+        east |= s.position.x > 24. && s.position.z > -3.2;
+        assert!(s.camera().pose.translation.y >= s.position.y + 0.4);
+    }
+    let p = sim.world().resource::<Walk>().position;
+    assert!(
+        top && east && p.x < -4. && p.z > -8.,
+        "{p:?} top {top} east {east}"
+    );
+}

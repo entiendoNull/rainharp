@@ -594,6 +594,7 @@ impl Walk {
 // Slide onto the closest walkable point. The overlaps make both mouths
 // of the bridge traversable even when approached on a diagonal.
 pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
+    let next = Vec3::new(next.x, 0., next.z);
     let mut best = next;
     let mut gap = f32::MAX;
     let mut try_point = |p: Vec3| {
@@ -639,6 +640,14 @@ pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
     let x = next.x.clamp(58., ENTRY + 1.);
     let mid = road(x);
     try_point(Vec3::new(x, 0., next.z.clamp(mid - 4.65, mid + 4.65)));
+    if gap > 0. || prev.y > 0. {
+        if let Some(deck) = crate::skywalk::floor(next) {
+            let d = Vec3::new(deck.x - next.x, 0., deck.z - next.z);
+            if d.length_squared() < gap {
+                return deck;
+            }
+        }
+    }
     let mut next = best;
     if (32. ..48.).contains(&next.x) {
         for &(x, z) in crate::market::NEIGHBOURS {
@@ -665,7 +674,7 @@ pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
         (-7.2, -1., 3.2),
         (8., 5., 2.8),
         (-4., -1., 1.02),
-        (-4.3, -4., 1.1),
+        (-5.3, -3.36, 1.1),
         (3.75, -4., 1.05),
         (4., 2., 1.12),
         (-2.9, 4., 1.16),
