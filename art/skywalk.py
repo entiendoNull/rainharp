@@ -109,6 +109,23 @@ def at(row, across=0, h=0):
 
 def span(rows):
     group("Flight of leaves")
+    # Keep the walkable overlap, but end the visible deck at the edge of
+    # the last circular course in terrace.patio, beneath its stone bevel.
+    centre = (-2, 1)
+    rim = 9 * 0.823 + 0.81
+    first = next(i for i, row in enumerate(rows) if dist(centre, row[:2]) > rim) - 1
+
+    def paving_point(row, across, height):
+        x, y, z = at(row, across, height)
+        if row is not rows[first]:
+            return x, y, z
+        scale = (rim - 0.042) / dist(centre, (x, y))
+        return (
+            centre[0] + (x - centre[0]) * scale,
+            centre[1] + (y - centre[1]) * scale,
+            height - 0.012,
+        )
+
     # Lay the paving in shallow bevelled courses, with two narrow mosaic borders.
     for side in (-1, 1):
         for i, (a, b) in enumerate(itertools.pairwise(rows)):
@@ -120,11 +137,13 @@ def span(rows):
                 (0.93, 1.04, pearl),
             ]:
                 c = mul(c, rand(0.68, 1.05))
+                if i < first:
+                    continue
                 grid(
                     "stone",
                     [
                         [
-                            at(row, side * row[5] * f, h)
+                            paving_point(row, side * row[5] * f, h)
                             for f, h in [
                                 (inner, -0.028),
                                 (inner + 0.009, 0),
@@ -137,6 +156,8 @@ def span(rows):
                     c,
                     False,
                 )
+            if i <= first:
+                continue
             if i % 3 == 0:
                 strip = [at(a, side * f * a[5], 0.001) for f in (0, 0.72)]
                 tube("stone", strip, 0.009, slate, 4)
