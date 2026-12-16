@@ -13,12 +13,13 @@ base = Path(__file__).resolve().parents[1]
 output = base / "target"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-scene.name = "Rainharp | First water"
+scene.name = "Rainharp | The traveller"
 scene.render.resolution_x = 1920
 scene.render.resolution_y = 1080
 scene.render.resolution_percentage = 100
 scene.render.fps = 30
 scene.frame_start = 1
+scene.view_settings.exposure = 0.75
 scene.world = bpy.data.worlds.new("Morning")
 scene.world.color = (0.42, 0.59, 0.78)
 groups = {}
@@ -106,7 +107,6 @@ def make(name, kind, folder, vertices, faces, colours, normals=None):
     return attach(mesh.name, mesh, folder)
 
 
-parts = []
 with open(sys.argv[-1], "rb") as f:
     while header := f.read(48):
         name, kind, n, indices = struct.unpack("<24s16sII", header)
@@ -123,10 +123,7 @@ with open(sys.argv[-1], "rb") as f:
             coords.append((x, -z, y))
             normals.append((nx, -nz, ny))
             rgba.extend((r / 255.0, g / 255.0, b / 255.0, a / 255.0))
-        folder = "The traveller" if name.startswith("Elf.") else name
-        obj = make(name, kind, folder, coords, list(struct.iter_unpack("<3I", tris)), rgba, normals)
-        if folder == "The traveller":
-            parts.append((obj, name))
+        make(name, kind, name, coords, list(struct.iter_unpack("<3I", tris)), rgba, normals)
 
 # These are visual guides. Exact computes the final water and fire at scene depth.
 sys.path.insert(0, str(base / "art"))
@@ -173,53 +170,154 @@ for (group_name, kind), (vertices, idx) in meshes.items():
         colours,
     )
 
-# Bake the exact game joint transforms into an editable rigid-part armature.
-poses = {}
-with (output / "walk.tsv").open() as f:
-    for row in f:
-        frame, part, *values = row.split()
-        poses.setdefault(part, []).append((int(frame), [float(v) for v in values]))
-rig = attach("Messenger", bpy.data.armatures.new("Rain cape"), "The traveller")
+# Keep the game rig editable. The exporter writes tightly packed joint-local
+# keys in Y-up metres, with identity rest rotations and one skin.
+import json
+
+import numpy as np
+
+glb = (base / "assets/traveller.glb").read_bytes()
+end = 20 + struct.unpack_from("<I", glb, 12)[0]
+doc = json.loads(glb[20:end])
+
+
+def data(index):
+    a = doc["accessors"][index]
+    v = doc["bufferViews"][a["bufferView"]]
+    return np.frombuffer(
+        glb,
+        dtype={5126: "<f4", 5123: "<u2", 5125: "<u4"}[a["componentType"]],
+        offset=end + 8 + v["byteOffset"],
+        count=a["count"] * {"VEC3": 3, "VEC4": 4, "SCALAR": 1}[a["type"]],
+    ).reshape(a["count"], -1)
+
+
+def z_up(p):
+    return Vector((p[0], -p[2], p[1]))
+
+
+rig = attach("Messenger", bpy.data.armatures.new("Traveller"), "The traveller")
 bpy.context.view_layer.objects.active = rig
 bpy.ops.object.mode_set(mode="EDIT")
-for name in sorted(set(name for ob, name in parts)):
-    bone = rig.data.edit_bones.new(name)
-    bone.head = poses[name][0][1][:3]
-    bone.tail = bone.head + Vector((0, 0.12, 0))
+joints = doc["skins"][0]["joints"]
+bones = []
+parents = {}
+for i in joints:
+    n = doc["nodes"][i]
+    b = rig.data.edit_bones.new(n["name"])
+    bones.append(b)
+    if i in parents:
+        b.parent = bones[parents[i]]
+    b.head = z_up(n["translation"]) + (b.parent.head if b.parent else Vector((0, 0, 0)))
+    b.tail = b.head + Vector((0, 0.055, 0))
+    for j in n.get("children", []):
+        parents[j] = i
 bpy.ops.object.mode_set(mode="OBJECT")
-for ob, name in parts:
-    ob.parent = rig
-    ob.parent_type = "BONE"
-    ob.parent_bone = name
-    ob.location = (0, -rig.data.bones[name].length, 0)
-for name, track in poses.items():
-    target = player if name == "Elf.Camera" else rig.pose.bones[name]
-    origin = Vector((0, 0, 0)) if target == player else rig.data.bones[name].head_local
-    prev = None
-    for frame, values in track:
-        target.location = Vector(values[:3]) - origin
-        q = Quaternion(values[3:])
-        if target == player:
-            q = q @ Quaternion((1, 0, 0), math.pi / 2)
-        if prev is not None and prev.dot(q) < 0:
-            q.negate()
-        prev = q
-        target.rotation_quaternion = q
-        target.keyframe_insert("location", frame=frame, group=name)
-        target.keyframe_insert("rotation_quaternion", frame=frame, group=name)
-scene.frame_end = poses["Elf.Camera"][-1][0]
-scene.frame_set(1)
+rig.scale = (1.09,) * 3
+names = [doc["nodes"][i]["name"] for i in joints]
+for part in doc["meshes"][0]["primitives"]:
+    kind = doc["materials"][part["material"]]["name"]
+    attrs = {k: data(v) for k, v in part["attributes"].items()}
+    p = attrs["POSITION"]
+    rgba = np.column_stack([attrs["COLOR_0"], np.ones(len(p))]).astype("f").ravel()
+    obj = make(
+        "Messenger",
+        kind,
+        "The traveller",
+        [z_up(v) for v in p],
+        data(part["indices"]).reshape(-1, 3).tolist(),
+        rgba,
+        [z_up(n) for n in attrs["NORMAL"]],
+    )
+    obj.parent = rig
+    groups_for_joint = [obj.vertex_groups.new(name=n) for n in names]
+    for i, (js, ws) in enumerate(zip(attrs["JOINTS_0"], attrs["WEIGHTS_0"])):
+        for idx, weight in zip(js, ws):
+            if weight > 0:
+                groups_for_joint[idx].add([i], float(weight), "REPLACE")
+    obj.modifiers.new(name="Skin", type="ARMATURE").object = rig
+
+tracks = {}
+for anim in doc["animations"]:
+    keys = {}
+    for c in anim["channels"]:
+        target = c["target"]
+        keys[target["node"], target["path"]] = data(anim["samplers"][c["sampler"]]["output"])
+    tracks[anim["name"]] = keys
+
+
+def sample(clip, node, path, tick):
+    values = tracks[clip].get((node, path))
+
+    def cast(v):
+        if path == "rotation":
+            return Quaternion((v[3], v[0], -v[2], v[1]))
+        return z_up(v)
+
+    if values is None:
+        return cast(doc["nodes"][node][path])
+    t = tick % (len(values) - 1)
+    k = int(t)
+    return blend(cast(values[k]), cast(values[k + 1]), t - k)
+
+
+def blend(a, b, t):
+    return a.slerp(b, t) if isinstance(a, Quaternion) else a.lerp(b, t)
+
+
+def animate(target, key, value):
+    if key == "rotation_quaternion" and target.rotation_quaternion.dot(value) < 0:
+        value.negate()
+    setattr(target, key, value)
+    target.keyframe_insert(key, frame=frame)
+
+
+rows = Path(sys.argv[-2]).read_text().splitlines()
+for row in rows:
+    fields = row.split()
+    frame = int(fields[0])
+    x, y, z, qw, qx, qy, qz, ax, ay, az, heading, idle, phase = map(float, fields[1:14])
+    first, second = fields[14:16]
+    mix, portrait = map(float, fields[16:])
+    animate(player, "location", (x, y, z))
+    animate(
+        player,
+        "rotation_quaternion",
+        Quaternion((qw, qx, qy, qz)) @ Quaternion((1, 0, 0), math.pi / 2),
+    )
+    angle = 0.96 - 0.31 * portrait**2 * (3.0 - 2.0 * portrait)
+    animate(player.data, "lens", 12.0 / math.tan(0.5 * angle))
+    animate(rig, "location", (ax, ay, az))
+    animate(rig, "rotation_euler", (0, 0, math.pi - heading))
+    for i, name in enumerate(names):
+        b = rig.pose.bones[name]
+        for prop in ["rotation", "translation"]:
+            if all((i, prop) not in tracks[key] for key in tracks):
+                continue
+            start = sample(first, i, prop, idle if first == "rest" else phase)
+            finish = sample(second, i, prop, phase)
+            value = blend(start, finish, mix)
+            if prop == "translation":
+                animate(b, "location", value - z_up(doc["nodes"][i]["translation"]))
+            else:
+                animate(b, "rotation_quaternion", value)
+scene.frame_end = len(rows)
+scene.frame_set(86)
 bpy.context.view_layer.update()
-for ob, name in parts:
-    assert (ob.matrix_world.translation - Vector(poses[name][0][1][:3])).length < 0.001, name
 for frame, label in [
-    (1, "Under the root"),
-    (78, "Cross the stream"),
-    (127, "Basin"),
-    (223, "Look back"),
-    (342, "Home"),
+    (1, "Approach"),
+    (45, "Portrait"),
+    (86, "Cape at rest"),
+    (108, "First steps"),
+    (182, "Hem settling"),
+    (187, "Turn"),
+    (239, "Jog"),
+    (278, "Sprint"),
+    (317, "The falls"),
+    (442, "The braid"),
 ]:
     scene.timeline_markers.new(label, frame=frame)
+
 for screen in bpy.data.screens:
     for area in screen.areas:
         if area.type != "VIEW_3D":
@@ -228,8 +326,8 @@ for screen in bpy.data.screens:
         space.camera = player
         space.region_3d.view_perspective = "CAMERA"
         space.region_3d.view_camera_zoom = 10
-        space.region_3d.view_distance = 9
-        space.region_3d.view_location = (0, 4, 1.2)
+        space.region_3d.view_distance = 1.65
+        space.region_3d.view_location = (0, 0, 1.58)
         space.overlay.show_overlays = False
         space.show_gizmo = False
         shade = space.shading
@@ -239,10 +337,11 @@ for screen in bpy.data.screens:
         shade.show_cavity = True
         shade.cavity_type = "WORLD"
         shade.show_shadows = True
+        shade.shadow_intensity = 0.25
         shade.background_type = "WORLD"
 scene["Review"] = (
-    "Space plays the 15 second walk. The second camera looks down over the terrace. Use the Mac game for water, fire and final light."
+    "Space plays the walk, jog and sprint. Frame 45 shows the face, 86 the cape at rest, 442 the braid. The second camera looks down over the terrace. Use the Mac game for water, fire and final light."
 )
 bpy.context.view_layer.objects.active = player
 bpy.context.preferences.filepaths.save_version = 0
-bpy.ops.wm.save_as_mainfile(filepath=str(output / "Rainharp.blend"))
+bpy.ops.wm.save_as_mainfile(filepath=str(output / "Rainharp-Hero.blend"))

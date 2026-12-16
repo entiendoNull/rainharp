@@ -26,12 +26,22 @@ fn main() -> Result<(), String> {
     let [width, height, frames] = args[..] else {
         return Err("fix: pass width height frames".to_string());
     };
+    let input = std::env::var("RAINHARP_INPUT").ok();
+    let script = if let Some(path) = &input {
+        held::script(
+            &std::fs::read_to_string(path)
+                .map_err(|e| format!("{e}. fix: supply a held script"))?,
+        )?
+    } else {
+        vec![]
+    };
+    let mut lines = script.into_iter().peekable();
     let mut options = Options::<TheGame> {
         title: "Rainharp",
         start: Start::new(
             IDENTITY,
             Args {
-                walk_test: true,
+                walk_test: input.is_none(),
                 ..Args::default()
             },
         )
@@ -49,26 +59,41 @@ fn main() -> Result<(), String> {
     let mut poses = std::io::BufWriter::new(std::fs::File::create("target/walk.tsv").unwrap());
     let mut pipe = std::io::stdout().lock();
     for frame in 1..=frames {
-        world.session.advance(2).map_err(|e| e.to_string())?;
-        let s = *world.sim().world().resource::<Walk>();
-        for part in [
-            "Camera", "body", "head", "capeL", "capeR", "sleeveL", "sleeveR", "armL", "armR",
-            "thighL", "thighR", "shinL", "shinR", "bootL", "bootR",
-        ] {
-            let pose = if part == "Camera" {
-                s.camera().pose
-            } else {
-                traveller::pose(&s, part)
-            };
-            let v = pose.translation;
-            let q = pose.rotation;
-            writeln!(
-                poses,
-                "{frame}\tElf.{part}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                v.x, -v.z, v.y, q.w, q.x, -q.z, q.y
-            )
-            .unwrap();
+        for _ in 0..2 {
+            while let Some((_, line)) = lines.next_if(|(at, _)| *at == world.sim().tick().0) {
+                let held::Line::Event(event) = line else {
+                    return Err("fix: supply only input events".into());
+                };
+                world.apply(event)?;
+                world.follow()?;
+            }
+            world.session.advance(1)?;
         }
+        let s = *world.sim().world().resource::<Walk>();
+        let pose = s.camera().pose;
+        let v = pose.translation;
+        let q = pose.rotation;
+        let pos = s.position;
+        let (a, b, weight) = traveller::blend(&s);
+        writeln!(
+            poses,
+            "{frame} {} {} {} {} {} {} {} {} {} {} {} {} {} {a} {b} {weight} {}",
+            v.x,
+            -v.z,
+            v.y,
+            q.w,
+            q.x,
+            -q.z,
+            q.y,
+            pos.x,
+            -pos.z,
+            pos.y,
+            s.heading,
+            s.ticks % 240,
+            s.stride * 60.,
+            s.portrait
+        )
+        .unwrap();
         let Shown::Done(Some(pixels)) = world.draw(1., true, &mut |_| {})? else {
             return Err("fix: restore the offscreen Metal display".into());
         };
@@ -81,6 +106,7 @@ fn main() -> Result<(), String> {
         &Command {
             held: true,
             ticks: u64::from(frames) * 2,
+            input: input.map(Into::into),
             ..Command::default()
         },
     )?;

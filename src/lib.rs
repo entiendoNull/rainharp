@@ -6,7 +6,7 @@ mod scene;
 pub mod sound;
 pub mod traveller;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x71f7_d40a_ab90_181d,
+    logic: 0x11a9_028c_e712_82c3,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -23,10 +23,12 @@ pub struct Walk {
     pub pitch: f32,
     pub heading: f32,
     pub stride: f32,
+    pub gait: f32,
     pub ticks: u32,
     pub ripple: Vec3,
     pub ripple_age: u32,
     pub arm_length: f32,
+    pub portrait: f32,
 }
 pub struct TheGame;
 components! {resources:[Walk]}
@@ -101,12 +103,23 @@ impl Walk {
         self.velocity = (next - prev) * 60.;
         self.position = next;
         let moved = (next - prev).length();
+        self.gait += (moved * 60. - self.gait) * 0.24;
+        if moved < 0.0001 && self.gait < 0.03 {
+            self.gait = 0.;
+        }
         if moved > 0.0001 {
-            let diff = atan2(self.velocity.x, -self.velocity.z) - self.heading;
-            self.heading += atan2(sin(diff), cos(diff)).clamp(-0.27, 0.27);
-            let step = traveller::stride(moved * 60.);
+            let facing = if wish.length_squared() > 0.05 {
+                wish
+            } else {
+                self.velocity
+            };
+            let diff = atan2(facing.x, -facing.z) - self.heading;
+            self.heading += atan2(sin(diff), cos(diff)).clamp(-0.29, 0.29);
+            let step = traveller::stride(self.gait);
             self.stride = (self.stride + moved / step) % 1.;
         }
+        let inspect = held("portrait");
+        self.portrait += (inspect - self.portrait).clamp(-0.035, 0.035);
         self.arm_length = self.camera_arm().4.min(self.arm_length + 0.036);
     }
     fn camera_arm(&self) -> (Vec3, Vec3, Vec3, Vec3, f32) {
@@ -149,13 +162,17 @@ impl Walk {
         let len = self.arm_length.min(limit);
         let mut eye = pivot + arm * len;
         eye.y = eye.y.max(0.45) + 0.4 * (1. - len);
+        let close = self.portrait * self.portrait * (3. - 2. * self.portrait);
+        let focus = self.position + Vec3::Y * 1.665;
+        let portrait = focus - line * (4.5 * len).min(0.92);
+        eye += (portrait - eye) * close;
         Camera::new(
             Pose {
                 translation: eye,
                 rotation: Quat::from_columns(side, side.cross(line), -line),
                 ..Pose::IDENTITY
             },
-            Lens::perspective(0.96, 0.07),
+            Lens::perspective(0.96 - 0.31 * close, 0.07),
         )
     }
 }
@@ -169,6 +186,8 @@ impl Game for TheGame {
             .list(exact_game_render_core::list())
             .list(exact_game_3d::list())
             .list(exact_game_3d::effects_list())
+            .list(exact_game_3d::animation_list())
+            .list(exact_game_clips::list())
             .list(exact_game_3d::lamp_list())
             .list(exact_game_3d::local_shadow_list())
             .list(exact_game_post::list())
@@ -196,9 +215,7 @@ impl Game for TheGame {
             s.advance(input, args.walk_test);
             ticks = s.ticks;
             if (before < 0.5 && s.stride >= 0.5) || before > s.stride {
-                let bone = if s.stride < 0.5 { "bootR" } else { "bootL" };
-                let mut boot = traveller::pose(&s, bone).translation;
-                boot.y = 0.;
+                let boot = traveller::footfall(&s);
                 let radius = (boot - Vec3::new(-2., 0., -1.)).length();
                 let wet = (3.38..3.93).contains(&radius);
                 if wet {
@@ -210,11 +227,6 @@ impl Game for TheGame {
         }
         if let Some(name) = step {
             sound::cue(w, name, 0.22, 0.9 + (ticks % 7) as f32 * 0.031);
-        }
-        match ticks % 660 {
-            39 => sound::cue(w, "bronze", 0.16, 1.),
-            100 => sound::cue(w, "bronze", 0.14, 1.498),
-            _ => {}
         }
     }
     fn present(read: &Read, p: &mut Present, _: &Settings) {
@@ -253,6 +265,7 @@ pub fn bindings() -> exact_game_native::Bindings {
         ("left", "KeyA"),
         ("right", "KeyD"),
         ("walk", "KeyX"),
+        ("portrait", "KeyC"),
         ("sprint", "ShiftLeft"),
         ("east", "ArrowRight"),
         ("west", "ArrowLeft"),

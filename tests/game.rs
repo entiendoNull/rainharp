@@ -7,6 +7,7 @@ pub fn drive() -> Scenario {
             Player(0),
             &[
                 "forward", "back", "left", "right", "east", "west", "up", "down", "sprint", "walk",
+                "portrait",
             ],
         ))
         .view(ViewStart::new(0, 960., 540., 1.));
@@ -16,16 +17,17 @@ pub fn drive() -> Scenario {
     )
     .step(Step::hold(Player(0), "forward", 60))
     .expect(Expect::pin(Pin {
-        world: Some(0x5d4a5a044d7b81fe),
-        emitted: Some(0x6af5a08a0fac3bd8),
+        world: Some(0xe90898fd672b2573),
+        emitted: Some(0x66fe275ca6a51b3b),
         state: None,
     }))
     .step(Step::hold(Player(0), "east", 12))
     .step(Step::hold(Player(0), "forward", 95))
     .step(Step::advance(30))
+    .step(Step::hold(Player(0), "portrait", 36))
     .expect(Expect::pin(Pin {
-        world: Some(0xe0667821b8bc7fbe),
-        emitted: Some(0xdd359776e9cc95b3),
+        world: Some(0x8693c6f622f1b7d7),
+        emitted: Some(0x524adbc498d1f377),
         state: None,
     }))
 }

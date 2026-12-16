@@ -510,6 +510,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "exact-game-asset-bake"
+version = "0.1.0"
+dependencies = [
+ "exact-game-asset",
+ "exact-game-clips",
+ "exact-game-core",
+]
+
+[[package]]
 name = "exact-game-audio"
 version = "0.1.0"
 dependencies = [
@@ -1803,7 +1812,10 @@ name = "rainharp"
 version = "0.1.0"
 dependencies = [
  "exact-game-3d",
+ "exact-game-asset",
+ "exact-game-asset-bake",
  "exact-game-audio",
+ "exact-game-clips",
  "exact-game-core",
  "exact-game-input",
  "exact-game-native",

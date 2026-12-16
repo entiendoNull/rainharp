@@ -1,173 +1,33 @@
-"""Rainharp's messenger. Parts are in rest space about each joint."""
+"""Tailored rain cape, braided hair and jewellery in the actor's rest pose."""
 
-from math import cos, pi, sin
+from math import cos, pi, sin, tau
 
-from mesh import add, curve, grid, group, lathe, mul, orb, ring, tube
-from palace import bronze, gold
+import numpy as np
+from mesh import add, curve, grid, group, meshes, mul, orb, ring, tube
+from motion import JOINTS
 
-ink = (0.037, 0.055, 0.091)
-wool = (0.034, 0.139, 0.185)
+gold = (0.93, 0.48, 0.115)
+silver = (0.99, 0.852, 0.56)
+bronze = (0.41, 0.148, 0.054)
 oxblood = (0.48, 0.022, 0.043)
-lining = (0.17, 0.007, 0.024)
-leather = (0.087, 0.039, 0.028)
-skin = (0.78, 0.41, 0.254)
-hair = (0.8, 0.59, 0.31)
-silver = (0.95, 0.85, 0.58)
-gem = (0.08, 0.94, 0.71)
+gem = (0.036, 0.76, 0.62)
 
 
-def traveller():
-    group("Elf.body")
-    zero = (0, 0, 0)
-    # Hip is 91 cm above the ground.
-    lathe(
-        "cloth",
-        zero,
-        [
-            (-0.22, 0.21),
-            (-0.17, 0.213),
-            (-0.07, 0.168),
-            (0.12, 0.133),
-            (0.30, 0.16),
-            (0.41, 0.21),
-            (0.49, 0.19),
-            (0.525, 0.08),
-        ],
-        wool,
-        22,
-        0.735,
-        flute=0.075,
-    )
-    for h, r, w, c in [
-        (-0.22, 0.22, 0.022, gold),
-        (-0.172, 0.215, 0.012, bronze),
-        (0.015, 0.162, 0.083, leather),
-        (0.026, 0.164, 0.009, bronze),
-        (0.086, 0.161, 0.015, gold),
-    ]:
-        lathe("trim", zero, [(h, r), (h + w, r)], c, 24, 0.81)
-    orb("trim", (0.0, 0.137, 0.063), 0.04, gold, 12, 0.3, 1.3)
-    orb("trim", (0.158, -0.03, 0.024), 0.08, leather, 12, 0.82, 1.4)
-    lathe("cloth", zero, [(0.42, 0.085), (0.535, 0.056), (0.65, 0.069)], skin, 14, 0.91)
-    # Layered cowl and shoulder seams.
-    for i in range(3):
-        h = 0.435 + i * 0.049
-        lathe(
-            "cloth",
-            zero,
-            [
-                (h - 0.1, 0.178 - i * 0.017),
-                (h - 0.052, 0.259 - i * 0.024),
-                (h - 0.01, 0.245 - i * 0.027),
-                (h + 0.04, 0.139 - i * 0.026),
-            ],
-            mul(oxblood, 0.56 + i * 0.31),
-            26,
-            0.69,
-            flute=0.063,
-        )
+def cape():
     for side in (-1, 1):
-        curve(
-            "trim",
-            [(side * 0.215, 0, 0.42), (side * 0.172, 0.17, 0.387), (0, 0.151, 0.361)],
-            0.009,
-            gold,
-        )
-    orb("trim", (0, 0.158, 0.361), 0.032, gold, 12, 0.43, 1.38)
-    orb("trim", (0, 0.167, 0.361), 0.022, gem, 12, 0.41, 1.4)
+        group("Cape")
 
-    group("Elf.head")
-    lathe(
-        "cloth",
-        zero,
-        [
-            (-0.077, 0.039),
-            (-0.043, 0.071),
-            (0.024, 0.094),
-            (0.105, 0.094),
-            (0.163, 0.07),
-            (0.19, 0.012),
-        ],
-        skin,
-        20,
-        1.08,
-    )
-    orb("cloth", (0, 0.1, 0.019), 0.014, skin, 10, 1.44, 1.86)
-    curve(
-        "cloth",
-        [(-0.022, 0.092, -0.025), (0, 0.104, -0.03), (0.022, 0.092, -0.025)],
-        0.0037,
-        lining,
-    )
-    orb("cloth", (0, -0.021, 0.096), 0.114, hair, 18, 1.11, 1.07)
-    for side in [-1, 1]:
-        a = side
-        tube(
-            "cloth",
-            [(a * 0.082, 0.006, 0.02), (a * 0.109, -0.008, 0.036), (a * 0.183, -0.058, 0.113)],
-            [0.034, 0.027, 0.001],
-            skin,
-            9,
-        )
-        orb("trim", (a * 0.115, -0.008, 0.011), 0.009, gold, 8, 1, 1.8)
-        orb("cloth", (a * 0.039, 0.098, 0.041), 0.016, ink, 10, 0.4, 0.52)
-        curve(
-            "cloth",
-            [(a * 0.018, 0.1, 0.057), (a * 0.043, 0.097, 0.076), (a * 0.069, 0.079, 0.062)],
-            0.005,
-            bronze,
-        )
-        for k in range(7):
-            x = 0.039 + k * 0.01
-            curve(
-                "cloth",
-                [
-                    (a * 0.009, 0.091, 0.156),
-                    (a * (x + 0.054), 0.085, 0.137),
-                    (a * x, 0.032, -0.085 - 0.012 * k),
-                ],
-                0.012,
-                mul(hair, 0.66 + 0.09 * k),
-                6,
-                9,
-            )
-            curve(
-                "cloth",
-                [
-                    (a * 0.036, 0.055, 0.187),
-                    (a * (x + 0.055), -0.122, 0.102),
-                    (a * 0.038, -0.127, -0.065),
-                ],
-                0.024,
-                mul(hair, 0.59 + 0.09 * k),
-            )
-        curve(
-            "trim",
-            [(0, 0.106, 0.109), (a * 0.086, 0.118, 0.123), (a * 0.111, -0.032, 0.053)],
-            0.0065,
-            gold,
-        )
-    for k in range(17):
-        q = (0.019 * sin(2.4 * k) - 0.042 * k / 17, -0.124 - 0.008 * k, 0.027 - 0.022 * k)
-        orb("cloth", q, 0.039 - 0.0013 * k, mul(silver, 0.92 if k % 2 else 0.63), 8, 1, 1.42)
-        if k in [3, 14]:
-            ring("trim", q, 0.037 - 0.0011 * k, 0.007, gold, 14)
-
-    for side in (-1, 1):
-        suffix = "L" if side < 0 else "R"
-        group("Elf.cape" + suffix)
-
-        def panel(u, v):
-            x = side * (0.003 + 0.065 * v**3 + u * (0.21 + 0.068 * v))
+        def panel(u, v, side=side):
+            x = side * (0.002 + 0.042 * v**3 + u * (0.194 + 0.071 * v))
             z = -v * (0.688 + 0.13 * (1 - u) + 0.067 * sin(pi * u))
             return (
                 x,
-                -0.033 - v * 0.145 + 0.064 * u * u + 0.023 * sin(14 * u + 1.3 * v) * (0.4 + v),
-                z,
+                -0.123 - v * 0.166 + 0.047 * u * u + 0.023 * sin(14 * u + 1.3 * v) * (0.4 + v),
+                z + 1.364,
             )
 
         grid(
-            "cloth",
+            "Wool",
             [[panel(i / 24, j / 24) for i in range(25)] for j in range(25)],
             oxblood,
             False,
@@ -175,12 +35,12 @@ def traveller():
         )
 
         def stitch(pts, width, c):
-            tube("trim", [add(panel(u, v), (0, -0.006, 0)) for u, v in pts], width, c, 5)
+            tube("Gold", [add(panel(u, v), (0, -0.006, 0)) for u, v in pts], width, c, 5)
 
         for u in [0.038, 0.94]:
-            stitch([(u, j / 28) for j in range(29)], 0.006, gold)
+            stitch([(u, j / 28) for j in range(29)], 0.0044, gold)
         for v in [0.88, 0.95, 0.975]:
-            stitch([(i / 36, v) for i in range(37)], 0.005, gold if v != 0.88 else bronze)
+            stitch([(i / 36, v) for i in range(37)], 0.0038, gold if v != 0.88 else bronze)
         for j in range(6):
             stitch(
                 [((j + t / 22) / 6, 0.924 + 0.03 * cos(t * pi / 11)) for t in range(23)],
@@ -196,7 +56,7 @@ def traveller():
                     )
                     for t in range(33)
                 ],
-                0.005,
+                0.0038,
                 gold,
             )
         stitch(
@@ -204,85 +64,201 @@ def traveller():
             0.006,
             bronze,
         )
-        group("Elf.sleeve" + suffix)
-        lathe(
-            "cloth",
-            zero,
-            [(-0.31, 0.062), (-0.21, 0.059), (-0.116, 0.068), (0.002, 0.078), (0.053, 0.028)],
-            ink,
-            16,
+
+
+def mantle():
+    group("Chest")
+
+    # The velvet throat guard closes the inside of the folded cloth.
+    def throat(a, t):
+        radius = 0.124 - 0.055 * t
+        z = 1.309 + 0.155 * t - 0.027 * max(0, sin(a)) ** 4
+        return radius * cos(a), (0.135 - 0.066 * t) * sin(a), z
+
+    grid(
+        "Wool",
+        [[throat(tau * i / 64, t / 10) for i in range(64)] for t in range(11)],
+        (0.024, 0.068, 0.084),
+    )
+    for v in (0.87, 0.98):
+        tube("Gold", [throat(tau * i / 64, v) for i in range(65)], 0.0024, gold, 6)
+
+    # Bias-cut folds sweep diagonally from the clasp to the high collar.
+    def fold(i, t, a):
+        front = max(0, sin(a))
+        fan = cos(3 * a + 0.35 * i + 1.6 * t)
+        r = 0.255 - 0.047 * i - 0.035 * t + 0.014 * sin(pi * t) + 0.004 * fan
+        h = (
+            1.274
+            + 0.054 * i
+            + 0.087 * t
+            - 0.062 * front**3
+            + 0.018 * sin(2 * a + 0.72 * i) * front
+            + 0.009 * cos(3 * a + 0.5)
         )
-        lathe(
-            "cloth",
-            zero,
-            [(-0.126, 0.089), (-0.056, 0.099), (0.028, 0.088), (0.067, 0.041), (0.067, 0.001)],
-            wool,
-            18,
-            1.07,
+        depth = 0.176 - 0.018 * i - 0.015 * t + 0.009 * sin(pi * t) + 0.004 * fan
+        return r * cos(a), depth * sin(a), h
+
+    for i in range(3):
+        grid(
+            "Wool",
+            [[fold(i, j / 16, tau * k / 112) for k in range(112)] for j in range(17)],
+            mul(oxblood, 0.67 + 0.20 * i),
+            True,
+            lambda j, k: (
+                0.57
+                + 0.38 * sin(j * pi / 16)
+                + 0.07 * cos(k * 0.55 + j * 0.12)
+                + 0.045 * cos(k * 2.7 + j * 0.5)
+            ),
         )
-        ring("trim", (0, 0, -0.118), 0.091, 0.011, gold, 22)
-        group("Elf.arm" + suffix)
-        lathe(
-            "cloth",
-            zero,
-            [(-0.257, 0.046), (-0.192, 0.045), (-0.091, 0.065), (-0.032, 0.067), (0.023, 0.054)],
-            leather,
-            14,
+        for t in (0.035, 0.115, 0.925):
+            tube(
+                "Gold",
+                [fold(i, t, tau * k / 112) for k in range(113)],
+                0.0026 if t == 0.925 else 0.0016,
+                gold if t != 0.115 else bronze,
+                6,
+            )
+    for side in (-1, 1):
+        curve(
+            "Gold",
+            [(0.175 * side, 0.093, 1.345), (0.1 * side, 0.20, 1.29), (0, 0.18, 1.276)],
+            0.0038,
+            gold,
+            7,
+            24,
         )
-        for z, r in [(-0.207, 0.048), (-0.084, 0.066), (-0.042, 0.067)]:
-            ring("trim", (0, 0, z), r, 0.008, gold, 16)
-        orb("cloth", (0, 0.006, -0.28), 0.046, leather, 12, 1.25, 1.65)
-        orb("cloth", (-side * 0.03, 0.042, -0.269), 0.021, leather, 10, 1, 1.93)
-        group("Elf.thigh" + suffix)
-        lathe(
-            "cloth",
-            zero,
+    for i, (r, c) in enumerate(
+        [(0.032, bronze), (0.027, gold), (0.023, (0.018, 0.09, 0.127)), (0.016, gem)]
+    ):
+        orb("Gold", (0, 0.176 + i * 0.005, 1.276), r, c, 18, 0.38, 1.42)
+    for side in (-1, 1):
+        for j in range(3):
+            curve(
+                "Gold",
+                [
+                    (0, 0.195, 1.232),
+                    (0.045 * side, 0.19, 1.256 + j * 0.008),
+                    (0.03 * side, 0.178, 1.293 + j * 0.015),
+                ],
+                0.0024,
+                gold,
+                6,
+                16,
+            )
+    # Back yoke sits above both moving shoulders.
+    grid(
+        "Wool",
+        [
             [
-                (-0.438, 0.054),
-                (-0.379, 0.069),
-                (-0.288, 0.079),
-                (-0.153, 0.093),
-                (-0.06, 0.091),
-                (0.028, 0.083),
-            ],
-            ink,
-            16,
-            1.12,
+                (
+                    u * (0.21 - 0.114 * v),
+                    -0.143 + 0.065 * v + 0.061 * u * u,
+                    1.293 + 0.16 * v - 0.025 * cos(pi * u),
+                )
+                for u in np.linspace(-1, 1, 39)
+            ]
+            for v in np.linspace(0, 1, 12)
+        ],
+        mul(oxblood, 0.89),
+        False,
+    )
+
+
+def hair():
+    group("Head")
+    for side in (-1, 1):
+        for j in range(2):
+            curve(
+                "Gold",
+                [
+                    (0, 0.1015, 1.621 + j * 0.006),
+                    (0.071 * side, 0.113, 1.652 + j * 0.004),
+                    (0.077 * side, 0.008, 1.602 + j * 0.008),
+                ],
+                0.0026 if not j else 0.0012,
+                gold,
+                6,
+                36,
+            )
+        curve(
+            "Gold",
+            [(0, 0.105, 1.622), (0.047 * side, 0.107, 1.62), (0.068 * side, 0.054, 1.651)],
+            0.00154,
+            silver,
+            6,
+            25,
         )
-        group("Elf.shin" + suffix)
-        lathe(
-            "cloth",
-            zero,
+        tube(
+            "Gold",
             [
-                (-0.43, 0.052),
-                (-0.354, 0.05),
-                (-0.309, 0.047),
-                (-0.184, 0.069),
-                (-0.102, 0.073),
-                (-0.044, 0.076),
-                (0.026, 0.077),
+                (0.089 * side, 0.012, 1.569),
+                (0.097 * side, 0.015, 1.535),
+                (0.096 * side, 0.016, 1.516),
             ],
-            leather,
-            16,
-            1.1,
+            [0.002, 0.004, 0.0002],
+            gold,
+            7,
         )
-        for z, r in [(-0.345, 0.055), (-0.115, 0.079), (-0.055, 0.084), (0.018, 0.081)]:
-            ring("trim", (0, 0, z), r, 0.006, bronze, 16)
-        group("Elf.boot" + suffix)
-        lathe(
-            "cloth",
-            (0, 0.046, 0),
-            [
-                (-0.085, 0.001),
-                (-0.085, 0.057),
-                (-0.065, 0.066),
-                (-0.018, 0.066),
-                (0.011, 0.045),
-                (0.032, 0.009),
-            ],
-            leather,
-            16,
-            2.14,
-        )
-        lathe("cloth", (0, 0.046, 0), [(-0.085, 0.064), (-0.064, 0.066)], ink, 16, 2.14)
-        orb("trim", (0, -0.054, -0.032), 0.048, bronze, 12, 0.57, 0.97)
+        orb("Gold", (0.096 * side, 0.015, 1.54), 0.0037, gem, 10, 0.88, 1.92)
+    for r, y, c in [(0.008, 0.104, gold), (0.005, 0.108, gem)]:
+        orb("Gold", (0, y, 1.621), r, c, 12, 0.55, 1.39)
+    group("Braid")
+
+    def core(v):
+        return (-0.023 * v, -0.074 - 0.184 * v - 0.012 * sin(pi * v), 1.613 - 0.507 * v)
+
+    # Three flattened strands cross in front, then pass behind their neighbours.
+    for strand in range(3):
+        for fibre in range(5):
+            points = []
+            sizes = []
+            for j in range(145):
+                v = j / 144
+                a = tau * (4.06 * v + strand / 3) + 0.082 * (fibre - 2)
+                r = (0.026 - 0.011 * v) * min(1, (1.03 - v) * 10)
+                points.append(
+                    add(core(v), (r * sin(a), 0.53 * r * sin(2 * a), 0.004 * (fibre - 2)))
+                )
+                sizes.append(r * (0.525 if fibre == 2 else 0.323))
+            tube(
+                "Hair",
+                points,
+                sizes,
+                mul((0.95, 0.679, 0.325), (0.27, 0.58, 0.68, 0.94, 0.46)[fibre]),
+                7,
+            )
+    for v in [0.152, 0.174, 0.829, 0.844, 0.88]:
+        ring("Gold", core(v), 0.038 - 0.015 * v, 0.0045, gold, 28)
+
+
+def finery():
+    cape()
+    mantle()
+    hair()
+    parts = {}
+    for (part, mat), (vertices, index) in meshes.items():
+        p, n, col = np.asarray(vertices).transpose(1, 0, 2)
+        p = p[:, [0, 2, 1]] * [-1, 1, 1]
+        n = n[:, [0, 2, 1]] * [-1, 1, 1]
+        w = np.zeros((len(p), len(JOINTS)))
+        if part in ("Braid", "Cape"):
+            braid = part == "Braid"
+            offset = 23 if braid else 15 + 4 * (p[:, 0] > 0).astype(int)
+            level = (JOINTS[23 if braid else 15][2][1] - p[:, 1]) / (0.133 if braid else 0.188)
+            level = level.clip(0, 2 if braid else 3)
+            for i in range(3 if braid else 4):
+                w[np.arange(len(w)), offset + i] = np.maximum(0, 1 - np.abs(level - i))
+        else:
+            w[:, 1 if part == "Chest" else 2] = 1
+        parts.setdefault(mat, []).append((p, n, col, w, np.array(index)))
+
+    def join(batches):
+        count = 0
+        for p, _, _, _, indices in batches:
+            indices += count
+            count += len(p)
+        return tuple(np.concatenate(b) for b in zip(*batches))
+
+    return {mat: join(batches) for mat, batches in parts.items()}

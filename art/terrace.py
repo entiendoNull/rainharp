@@ -44,7 +44,6 @@ from palace import (
     sounding_board,
     spire,
 )
-from traveller import traveller
 
 
 def high_city():
@@ -453,7 +452,4 @@ if __name__ == "__main__":
     seed(62)
     high_city()
     patio()
-    from traveller import traveller
-
-    traveller()
     save(sys.argv[1])

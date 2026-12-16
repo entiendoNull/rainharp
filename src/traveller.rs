@@ -1,137 +1,241 @@
 use crate::Walk;
-use exact_game_core::math::{atan2, cos, sin, sqrt, Pose, Quat, Vec3};
-use std::f32::consts::{PI, TAU};
+use exact_game_3d::{Animate, ModelAssets, ModelLook, Solids};
+use exact_game_asset::{Model, Shelf};
+use exact_game_clips::{Clip, ClipId, Fading, FrameClips, Library, Mode, Playback, Playing};
+use exact_game_core::{
+    math::{Pose, Quat, Vec3},
+    GlobalOut,
+};
+use exact_game_render_core::{Place, Renderer};
+use std::f32::consts::PI;
 
-fn joint(p: Vec3, rotation: Quat) -> Pose {
-    Pose {
-        translation: p,
-        rotation,
-        ..Pose::IDENTITY
+pub fn register(renderer: &mut Renderer, solids: Solids) -> exact_game_3d::AnimationState {
+    const ROWS: u32 = include!(concat!(env!("OUT_DIR"), "/rows.rs"));
+    const CATALOGUE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/catalogue"));
+    const RECORDS: &[(u64, &[u8])] = include!(concat!(env!("OUT_DIR"), "/records.rs"));
+    let assets = ModelAssets::new(Shelf::default(), CATALOGUE).expect("baked Rainharp catalogue");
+    let (solids, animation) = solids
+        .animated_models(assets, 1, ROWS)
+        .expect("skin palette");
+    renderer.add(solids);
+    let mut arrival = animation
+        .assets()
+        .group("start", 768 * 1024)
+        .expect("opening models");
+    loop {
+        let waiting: Vec<_> = arrival.wanted().collect();
+        if waiting.is_empty() {
+            break;
+        }
+        for digest in waiting {
+            let &(_, bytes) = RECORDS
+                .iter()
+                .find(|(id, _)| *id == digest)
+                .expect("catalogue image or model is embedded");
+            arrival
+                .record(digest, bytes.to_vec())
+                .expect("model digest matches the catalogue");
+        }
     }
+    while !arrival
+        .step(renderer)
+        .expect("model records fit their mesh and skin tables")
+    {}
+    animation
 }
-fn bend(angle: f32) -> Quat {
-    Quat::from_axis_angle(Vec3::X, angle)
+
+fn library() -> Library {
+    const CLIPS: &[(&str, u32)] = include!(concat!(env!("OUT_DIR"), "/clips.rs"));
+    let clips = CLIPS
+        .iter()
+        .map(|(name, length)| Clip::build(name, *length).finish().unwrap())
+        .collect();
+    Library::new(clips, vec![]).unwrap()
 }
-fn turn(angle: f32) -> Quat {
-    Quat::from_axis_angle(Vec3::Y, angle)
+
+fn cycle(name: &str, tick: f32, speed: f32) -> Playing {
+    let mut p = Playing::new(ClipId::of(name), Mode::Loop);
+    p.seek((tick * exact_game_clips::ONE as f32) as u32);
+    p.set_rate((speed * exact_game_clips::ONE as f32) as i32);
+    p
 }
-fn roll(angle: f32) -> Quat {
-    Quat::from_axis_angle(Vec3::Z, angle)
+
+fn ease(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
 }
+
 pub fn stride(speed: f32) -> f32 {
-    1.54 + 1.46 * ((speed - 1.6) / 3.).clamp(0., 1.) + ((speed - 4.6) / 2.4).clamp(0., 1.)
+    1.54 + 1.46 * ease(1.6, 4.6, speed) + ease(4.6, 7., speed)
 }
 
-struct Foot {
-    target: Vec3,
-    lift: f32,
-    swing: f32,
-}
-fn foot(phase: f32, speed: f32, side: f32) -> Foot {
-    let length = stride(speed);
-    let contact = 0.73 / length;
-    let air = ((phase - contact) / (1. - contact)).max(0.);
-    let arc = sin(PI * air);
-    let moving = (speed / 1.5).clamp(0., 1.);
-    let run = (speed / 6.).min(1.);
-    let sweep = if phase < contact {
-        phase * length - 0.365
+pub fn blend(s: &Walk) -> (&'static str, &'static str, f32) {
+    let g = s.gait;
+    if g < 1.6 {
+        ("rest", "hero-gait", ease(0., 1.6, g))
+    } else if g < 4.6 {
+        ("hero-gait", "hero-jog", ease(1.6, 4.6, g))
     } else {
-        0.365 * cos(PI * air) + 0.106 * sin(2. * PI * air)
-    };
-    let lift = arc * arc * (0.105 + run * 0.26) * moving;
-    Foot {
-        target: Vec3::new(
-            side * 0.10,
-            0.085 + lift,
-            sweep * moving + 0.053 * side * (1. - moving),
-        ),
-        lift,
-        swing: cos(TAU * (phase - 0.5 * contact)) * moving,
+        ("hero-jog", "hero-run", ease(4.6, 7., g))
     }
 }
-pub fn pose(s: &Walk, part: &str) -> Pose {
-    let speed = s.velocity.length();
-    let run = (speed / 6.).min(1.);
-    let t = s.ticks as f32 / 60.;
-    let root = joint(s.position, turn(-s.heading));
-    let side = if part.ends_with('L') { -1. } else { 1. };
-    let phase = (s.stride + if side < 0. { 0.5 } else { 0. }) % 1.;
-    let ankle = foot(phase, speed, side);
-    let hip_height = 0.905 - 0.046 * run + 0.022 * run * sin(2. * TAU * s.stride - 0.7);
-    let sway = 0.022 * sin(TAU * s.stride) * speed.min(1.);
-    let hip = Vec3::new(sway, hip_height, 0.);
-    let chest = joint(
-        hip,
-        turn(0.172 * run * sin(TAU * s.stride - 0.8))
-            * bend(-0.19 * run + 0.011 * sin(2.4 * t))
-            * roll(sway),
-    );
-    let pose = match part {
-        "body" => chest,
-        "head" => chest.compose(joint(
-            Vec3::new(0., 0.61, 0.),
-            bend(0.086 * run + 0.031 * sin(1.47 * t)) * turn(-0.076 * sin(1.33 * t)),
-        )),
-        "capeL" | "capeR" => chest.compose(joint(
-            Vec3::new(0., 0.454, 0.126),
-            bend(-0.072 - 0.5 * run - 0.03 * sin(t * 2.7 + side) - 0.128 * run * ankle.swing)
-                * roll(0.035 * side + 0.036 * sin(t * 2.2 + side * 0.4)),
-        )),
-        "sleeveL" | "sleeveR" | "armL" | "armR" => {
-            let shoulder = chest.compose(joint(
-                Vec3::new(side * 0.216, 0.423, 0.),
-                bend(-0.158 - 0.33 * run - (0.23 + 0.46 * run) * ankle.swing)
-                    * roll(side * (0.127 + 0.12 * run)),
-            ));
-            if part.starts_with("arm") {
-                shoulder.compose(joint(Vec3::new(0., -0.288, 0.), bend(0.343 + 1.04 * run)))
-            } else {
-                shoulder
-            }
-        }
-        "bootL" | "bootR" => joint(ankle.target, bend(-ankle.lift * 1.72)),
-        _ => {
-            let origin = hip + Vec3::new(side * 0.1, 0., 0.);
-            let d = ankle.target - origin;
-            let length = d.length().min(0.8499);
-            // Solve the two rigid links in the sagittal plane, keeping the sole on its target.
-            let along = (0.42 * 0.42 - 0.43 * 0.43 + length * length) / (2. * length);
-            let height = sqrt((0.42 * 0.42 - along * along).max(0.));
-            let angle = atan2(-d.z, -d.y);
-            let thigh = joint(origin, bend(angle + atan2(height, along)));
-            if part.starts_with("shin") {
-                joint(
-                    thigh.transform(Vec3::new(0., -0.42, 0.)),
-                    bend(angle - atan2(height, length - along)),
-                )
-            } else {
-                thigh
-            }
+
+pub fn placement(s: &Walk) -> Pose {
+    Pose {
+        translation: s.position,
+        rotation: Quat::from_axis_angle(Vec3::Y, PI - s.heading),
+        scale: Vec3::ONE * 1.09,
+    }
+}
+
+// Use the heel at the start of support. Both clips share the same phase.
+// Remove the distance already travelled since this tick crossed contact.
+pub fn footfall(s: &Walk) -> Vec3 {
+    let f = |w: f32, j: f32, r: f32| {
+        w + (j - w) * ease(1.6, 4.6, s.gait) + (r - j) * ease(4.6, 7., s.gait)
+    };
+    let side = if s.stride < 0.5 { -1. } else { 1. };
+    let lead = f(1.54 * 0.195, 3. * 0.078, 4. * 0.052) - stride(s.gait) * (s.stride % 0.5);
+    placement(s).transform(Vec3::new(
+        side * f(0.064, 0.050, 0.045),
+        0.,
+        lead / 1.09 - 0.078,
+    ))
+}
+
+pub fn show(out: &mut GlobalOut, s: &Walk) {
+    thread_local! { static LIB: Library=library(); }
+    let speed = s.velocity.length() / stride(s.gait);
+    let clip = |name| {
+        if name == "rest" {
+            cycle(name, (s.ticks % 240) as f32, 1.)
+        } else {
+            cycle(name, s.stride * 60., speed)
         }
     };
-    root.compose(pose)
+    let (a, b, weight) = blend(s);
+    let animation = LIB.with(|lib| blend_runs(lib, clip(a), clip(b), weight));
+    out.instance("Traveller")
+        .look(Place(placement(s)))
+        .look(ModelLook::of(Model::named("traveller.glb")))
+        .look(Animate(animation));
+}
+
+fn blend_runs(lib: &Library, a: Playing, b: Playing, weight: f32) -> FrameClips {
+    if weight <= 0. {
+        return FrameClips::read(lib, Playback::Playing(&a));
+    }
+    if weight >= 1. {
+        return FrameClips::read(lib, Playback::Playing(&b));
+    }
+    let mix = Fading {
+        from: a,
+        elapsed: (weight * 65536.) as u32,
+        ticks: 65536,
+        ease: exact_game_core::Curve::Linear,
+    };
+    FrameClips::read(lib, Playback::Fading(&b, &mix))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Args, TheGame, IDENTITY, SEED};
+    use exact_game_core::{InputEvent, InputKind, Player, Settings, Sim, Size, Tick, View, ViewId};
+
     #[test]
-    fn planted_soles_hold_the_same_world_position() {
-        for speed in [1.6, 4.6, 7.] {
-            let mut s = Walk {
-                velocity: Vec3::new(0., 0., -speed),
-                ..Walk::default()
-            };
-            let contact = pose(&s, "bootR").translation;
-            for half_tick in 1..13 {
-                let distance = speed * half_tick as f32 / 120.;
-                s.position.z = -distance;
-                s.stride = distance / stride(speed);
-                let foot = pose(&s, "bootR");
-                assert!((contact - foot.translation).length() < 0.0001);
-                assert!((foot.transform(Vec3::new(0., -0.085, -0.157)).y).abs() < 0.0001);
-            }
+    fn exact_interpolates_the_boot_across_contact_and_keeps_height_between_paces() {
+        const RECORDS: &[(u64, &[u8])] = include!(concat!(env!("OUT_DIR"), "/records.rs"));
+        let model = exact_game_asset::animation::AnimatedModel::read(RECORDS[0].1).unwrap();
+        let node = |name| {
+            (0..model.node_count())
+                .find(|&n| model.node(n).unwrap().name == name)
+                .unwrap()
+        };
+        let head = node("Head");
+        let boot = node("Boot.R");
+        let mut sim = Sim::new::<TheGame>(Args::default(), SEED, IDENTITY).unwrap();
+        let mut renderer = Renderer::for_post(Default::default(), 1, 1);
+        let mut view = View::new(
+            ViewId(0),
+            Size {
+                width: 960.,
+                height: 540.,
+            },
+            1.,
+        )
+        .lit();
+        let animation = crate::scene::register(&mut renderer);
+        for (tick, kind) in [
+            (2, InputKind::Pressed("walk".into())),
+            (2, InputKind::Pressed("forward".into())),
+            (94, InputKind::Released("walk".into())),
+            (125, InputKind::Pressed("sprint".into())),
+            (149, InputKind::Released("forward".into())),
+        ] {
+            sim.input(InputEvent {
+                at: Tick(tick),
+                player: Player(0),
+                kind,
+            })
+            .unwrap();
         }
+        let advance = |r: &mut Renderer, s: &mut Sim, v: &mut View| {
+            r.advance(s, &mut [v], 1, &Settings::default())
+        };
+        advance(&mut renderer, &mut sim, &mut view);
+        let owner = sim.looks().instances::<Animate>().next().unwrap().0.clone();
+        let at = |s: &Sim, joint, fraction| {
+            animation
+                .node(None, &owner, (s.tick(), fraction), joint)
+                .unwrap()
+        };
+        let height = |s: &Sim| {
+            placement(&s.world().resource::<Walk>())
+                .transform(at(s, head, 1.).point(Vec3::ZERO))
+                .y
+        };
+        let idle = height(&sim);
+        let mut previous = 0.;
+        let mut fastest = 0_f32;
+        let mut planted = Vec::new();
+        let mut crossed = false;
+        for _ in 0..195 {
+            advance(&mut renderer, &mut sim, &mut view);
+            let s = *sim.world().resource::<Walk>();
+            fastest = fastest.max(s.gait);
+            let drop = idle - height(&sim);
+            assert!(
+                (-0.02..0.065).contains(&drop),
+                "head dropped {drop} at {}",
+                s.gait
+            );
+            if s.ticks < 94 && s.stride < previous {
+                let [from, mid, to] = [0., 0.5, 1.].map(|f| at(&sim, boot, f).point(Vec3::ZERO));
+                assert!((to - from).length() > 0.008, "{from:?} {to:?}");
+                assert!(
+                    (mid - (from + to) * 0.5).length() < 0.002,
+                    "{from:?} {mid:?} {to:?}"
+                );
+                crossed = true;
+            }
+            if crossed && s.ticks < 94 && s.stride < 0.525 {
+                let sole = at(&sim, boot, 1.).point(Vec3::new(-0.051, -0.092, 0.143));
+                let tip = placement(&s).transform(sole);
+                if s.stride > 0.16 {
+                    planted.push(tip);
+                }
+            }
+            previous = s.stride;
+        }
+        assert!(fastest > 6.8 && planted.len() > 12);
+        for point in &planted {
+            assert!(
+                point.y.abs() < 0.001 && (*point - planted[0]).length() < 0.001,
+                "toe moved from {:?} to {point:?}",
+                planted[0]
+            );
+        }
+        assert!((height(&sim) - idle).abs() < 0.003);
     }
 }

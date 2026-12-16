@@ -1,0 +1,120 @@
+"""Write the game and Blender review from the same weighted glTF skin."""
+
+import json
+import struct
+from pathlib import Path
+
+import numpy as np
+from motion import JOINTS, clips
+
+
+def write(parts, path):
+    blob = bytearray()
+    nodes = []
+    positions = np.array([p for name, parent, p in JOINTS])
+    for i, (name, parent, p) in enumerate(JOINTS):
+        offset = p if parent is None else (positions[i] - positions[parent]).tolist()
+        nodes.append({"name": name, "translation": offset, "rotation": [0.0, 0.0, 0.0, 1.0]})
+        if parent is not None:
+            nodes[parent].setdefault("children", []).append(i)
+    mesh_index = len(nodes)
+    nodes.append({"name": "The traveller", "mesh": 0, "skin": 0})
+    doc = {
+        "asset": {"version": "2.0", "generator": "Rainharp"},
+        "scene": 0,
+        "scenes": [{"nodes": [0, mesh_index]}],
+        "nodes": nodes,
+        "bufferViews": [],
+        "accessors": [],
+        "animations": [],
+        "materials": [],
+        "meshes": [{"primitives": []}],
+    }
+
+    def data(a, kind, component=5126):
+        a = np.asarray(a, dtype={5126: "<f4", 5123: "<u2", 5125: "<u4"}[component])
+        assert np.isfinite(a).all()
+        doc["bufferViews"].append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes})
+        blob.extend(a.tobytes())
+        blob.extend(bytes(-len(blob) % 4))
+        attr = {
+            "bufferView": len(doc["bufferViews"]) - 1,
+            "componentType": component,
+            "count": len(a),
+            "type": kind,
+        }
+        if kind == "SCALAR":
+            attr.update(min=[float(a.min())], max=[float(a.max())])
+        doc["accessors"].append(attr)
+        return len(doc["accessors"]) - 1
+
+    inv = np.tile(np.eye(4), (len(positions), 1, 1))
+    inv[:, 3, :3] = -positions
+    doc["skins"] = [
+        {
+            "name": "Messenger",
+            "joints": list(range(mesh_index)),
+            "skeleton": 0,
+            "inverseBindMatrices": data(inv, "MAT4"),
+        }
+    ]
+    for mat, (pos, norm, col, w, tri) in parts.items():
+        joint = np.argsort(-w, axis=1)[:, :4]
+        weight = np.take_along_axis(w, joint, axis=1)
+        assert weight.min() >= 0 and weight.sum(1).min() > 0.01
+        weight /= weight.sum(1, keepdims=True)
+        a = data(pos, "VEC3")
+        doc["accessors"][a].update(min=pos.min(0).tolist(), max=pos.max(0).tolist())
+        attrs = {
+            "POSITION": a,
+            "NORMAL": data(norm, "VEC3"),
+            "COLOR_0": data(col.clip(0, 1), "VEC3"),
+            "JOINTS_0": data(joint, "VEC4", 5123),
+            "WEIGHTS_0": data(weight, "VEC4"),
+        }
+        material = len(doc["materials"])
+        metallic, rough = {"Gold": (0.57, 0.38), "Hair": (0.12, 0.48), "Wool": (0.02, 0.85)}.get(
+            mat, (0, 0.73)
+        )
+        doc["materials"].append(
+            {
+                "name": mat,
+                "doubleSided": True,
+                "pbrMetallicRoughness": {"metallicFactor": metallic, "roughnessFactor": rough},
+            }
+        )
+        doc["meshes"][0]["primitives"].append(
+            {
+                "material": material,
+                "indices": data(tri.ravel(), "SCALAR", 5125),
+                "attributes": attrs,
+            }
+        )
+    for name, roots, rotations in clips():
+        time = data(np.arange(len(roots)) / 60, "SCALAR")
+        clip = {"name": name, "channels": [], "samplers": []}
+        doc["animations"].append(clip)
+
+        def keys(node, prop, values, kind, clip=clip, time=time):
+            clip["channels"].append(
+                {"sampler": len(clip["samplers"]), "target": {"node": node, "path": prop}}
+            )
+            clip["samplers"].append(
+                {"input": time, "output": data(values, kind), "interpolation": "LINEAR"}
+            )
+
+        keys(0, "translation", roots, "VEC3")
+        if name == "rest":
+            # A quick closure, brief pause and slower release as he turns.
+            blink = np.interp(np.arange(len(roots)), [0, 69, 72, 73, 80, 240], [0, 0, 1, 1, 0, 0])
+            for i, vertical in [(-2, -0.007), (-1, 0.003)]:
+                node = mesh_index + i
+                rest = positions[node] - positions[2]
+                keys(node, "translation", rest + blink[:, None] * [0, vertical, 0.0007], "VEC3")
+        for node, values in enumerate(rotations.transpose(1, 0, 2)):
+            keys(node, "rotation", values, "VEC4")
+    doc["buffers"] = [{"byteLength": len(blob)}]
+    j = json.dumps(doc, separators=(",", ":")).encode()
+    j += b" " * (-len(j) % 4)
+    header = struct.pack("<4sIIII", b"glTF", 2, len(j) + len(blob) + 28, len(j), 0x4E4F534A)
+    Path(path).write_bytes(header + j + struct.pack("<II", len(blob), 0x004E4942) + blob)

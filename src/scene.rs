@@ -109,7 +109,7 @@ fn material(kind: &str) -> Material {
         _ => m,
     }
 }
-pub fn register(r: &mut Renderer) {
+pub fn register(r: &mut Renderer) -> AnimationState {
     let mut solids = Solids::new();
     solids.lamps();
     if !LOW && enabled("kiln-shadow") {
@@ -139,7 +139,7 @@ pub fn register(r: &mut Renderer) {
         assert_eq!(solids.shape(Shape { vertices, indices }), ShapeId(i));
         assert_eq!(solids.material(material(kind)), MaterialId(i));
     });
-    r.add(solids);
+    let animation = crate::traveller::register(r, solids);
     r.add(
         Post::builtins()
             .lit()
@@ -150,6 +150,7 @@ pub fn register(r: &mut Renderer) {
             .effect::<Edge>(),
     );
     r.light(ViewId(0));
+    animation
 }
 fn sun() -> Vec3 {
     Vec3::new(-0.68, -0.82, 0.56).normalize_or_zero()
@@ -172,7 +173,7 @@ pub fn place(out: &mut GlobalOut) {
     l.atmosphere.wind = [0.6, 0.56, 0.052, 2.4];
     l.present_with_atmosphere(out);
     batches(|i, name, _, _, _| {
-        if name.starts_with("Elf.") || matches!(name, "Seed" | "Kiln sparks") {
+        if matches!(name, "Seed" | "Kiln sparks") {
             return;
         }
         out.instance(&format!("{name}{i}"))
@@ -213,13 +214,8 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
                     .look(Solid::new(ShapeId(i), MaterialId(i)));
             }
         }
-        if let Some(bone) = name.strip_prefix("Elf.") {
-            let pose = crate::traveller::pose(s, bone);
-            out.instance(&format!("{name}{i}"))
-                .look(Place(pose))
-                .look(Solid::new(ShapeId(i), MaterialId(i)));
-        }
     });
+    crate::traveller::show(out, s);
     out.instance("kiln")
         .look(LampShadow)
         .look(Place(Pose {

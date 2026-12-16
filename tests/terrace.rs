@@ -99,3 +99,47 @@ fn one_walk_and_return_keeps_the_camera_above_the_terrace() {
     assert!(farthest > 6.35);
     assert!(sim.world().resource::<rainharp::Walk>().position.length() < 0.001);
 }
+
+#[test]
+fn the_three_paces_share_one_smooth_stride_curve() {
+    use rainharp::traveller::stride;
+    for (speed, metres) in [(1.6, 1.54), (4.6, 3.), (7., 4.)] {
+        assert!((stride(speed) - metres).abs() < 0.0001);
+        for offset in [-0.01, 0.01] {
+            assert!(
+                (stride(speed + offset) - metres).abs() < 0.0001,
+                "pace change at {speed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn inspecting_the_face_keeps_the_same_world_position_and_returns_to_play() {
+    let mut sim = Sim::new::<TheGame>(Args::default(), SEED, IDENTITY).unwrap();
+    let eye = |sim: &Sim| {
+        sim.world()
+            .resource::<rainharp::Walk>()
+            .camera()
+            .pose
+            .translation
+    };
+    let before = eye(&sim);
+    sim.input(InputEvent {
+        at: sim.tick(),
+        player: Player(0),
+        kind: InputKind::Pressed("portrait".into()),
+    })
+    .unwrap();
+    sim.step(45);
+    let at = eye(&sim);
+    assert!(at.z < 1.1 && at.y > 1.55 && at.y < 1.85, "{at:?}");
+    sim.input(InputEvent {
+        at: sim.tick(),
+        player: Player(0),
+        kind: InputKind::Released("portrait".into()),
+    })
+    .unwrap();
+    sim.step(45);
+    assert_eq!(eye(&sim), before);
+}
