@@ -331,6 +331,33 @@ def gloss():
     return im
 
 
+def current():
+    im = blank(120, 120)
+    x, y = coords(im)
+    u, v = (x - 60) / 60, (y - 60) / 60
+    r = np.hypot(u, v)
+    cloud = noise(im, 145, [(18, 0.62), (6, 0.26), (2, 0.08)])
+    curl = np.sin(2 * np.arctan2(v, u) + 6 * r + 0.76 * cloud)
+    flow = r + 0.17 * curl + 0.085 * cloud
+    mist = np.exp(-((flow - 0.52) * 5) ** 2)
+    thread = np.exp(-((flow - 0.59) * 22) ** 2)
+    edge = np.clip((0.88 - r) * 6, 0, 1)
+    colour(im, image((155 * mist + 100 * thread) * edge), (255, 255, 255))
+    return im
+
+
+def pearl():
+    im = blank(24, 24)
+    m = mask(im)
+    oval(m, 12, 12, 4, 4)
+    colour(im, blur(m, 2.7), (255, 255, 255), 0.8)
+    m = mask(im)
+    stroke(m, arc(12, 12, 4, 175, 355), 1.5)
+    oval(m, 10.1, 10, 1.7, 1.6)
+    colour(im, m, (255, 255, 255))
+    return im
+
+
 def slot(i):
     im = blank(88, 88)
     x, y = coords(im)
@@ -1083,6 +1110,8 @@ def render():
     for i in range(5):
         add(slot(i), i * 88, 336)
     add(selection(), 448, 336)
+    add(current(), 560, 336)
+    add(pearl(), 688, 336)
     line = ornament()
     add(line, 0, 824)
     for i, name in enumerate(["Aelthirion", "Plains of Havoc", "Veyrath Mountains"]):

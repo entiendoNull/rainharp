@@ -139,6 +139,72 @@ impl Page<'_, '_> {
     }
 }
 const WHITE: Ink = [255; 4];
+
+// Coordinates in the 128px globe. Keep the glass still and crop the moving
+// light at the same row as the resource, even while mana is refilling.
+fn currents(tick: u32, mana: bool, fill: u32, mut draw: impl FnMut([u32; 4], [f32; 2], Ink)) {
+    if fill == 0 {
+        return;
+    }
+    let surface = (128 - fill) as f32;
+    let cycle = |period: u32| (tick % period) as f32 / period as f32;
+    let phase = if mana { 2.3 } else { 0. };
+    let mut ink = if mana {
+        [73, 218, 255, 0]
+    } else {
+        [255, 116, 46, 0]
+    };
+    for (period, offset) in [(287, 0.), (413, std::f32::consts::PI)] {
+        let a = cycle(period) * std::f32::consts::TAU + offset + phase;
+        let x = 4. + 8. * cos(a);
+        let y = 4. + 7. * sin(a);
+        let crop = (surface - y).max(0.).ceil() as u32;
+        if crop < 120 {
+            ink[3] = (85. + 37. * sin(2. * a + phase)) as u8;
+            draw(
+                [560, 336 + crop, 120, 120 - crop],
+                [x, y + crop as f32],
+                ink,
+            );
+        }
+    }
+    for (j, period) in [141, 196, 163, 215, 187].into_iter().enumerate() {
+        let a = j as f32 * 2.4 + phase;
+        let u = (cycle(period) + 0.39 * j as f32 + phase).fract();
+        let x = 64. + 34. * cos(a) + 4. * sin(7. * u + a);
+        let span = (50. * 50. - (x - 64.) * (x - 64.)).sqrt();
+        let bottom = 64. + span;
+        let travel = bottom - (64. - span).max(surface + 12.);
+        if travel > 0. {
+            let y = bottom - u * travel;
+            let glow = sin(u * std::f32::consts::PI);
+            ink[3] = (195. * glow * glow * (travel / 22.).min(1.)) as u8;
+            draw([688, 336, 24, 24], [x - 12., y - 12.], ink);
+        }
+    }
+}
+
+#[test]
+fn currents_move_within_the_actual_liquid_level() {
+    let sample = |tick, fill, mana| {
+        let mut points = Vec::new();
+        currents(tick, mana, fill, |uv, [x, y], tint| {
+            assert!(y >= (128 - fill) as f32 && uv[3] > 0);
+            points.push((x, y, tint));
+        });
+        points
+    };
+    for mana in [false, true] {
+        for tick in 0..600 {
+            assert!(sample(tick, 0, mana).is_empty());
+            sample(tick, tick % 128 + 1, mana);
+        }
+        for fill in [22, 64, 128] {
+            assert_ne!(sample(0, fill, mana), sample(45, fill, mana));
+        }
+    }
+}
+
 const SPELLS: [&str; 4] = ["Upwell", "Veil", "Sunburst", "Renewal"];
 fn combat_feedback(s: &Walk, p: &mut Page, w: f32, h: f32) {
     let xp = s.pack.xp;
@@ -253,6 +319,9 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
                 WHITE,
                 2,
             );
+            currents(s.ticks, i == 1, fill, |uv, [dx, dy], ink| {
+                p.art(uv, [x + dx * 0.5, base + 23. + dy * 0.5], 0.5, ink, 3);
+            });
             if fill < 128 {
                 let dy = 64. - fill as f32;
                 let radius = (64. * 64. - dy * dy).sqrt() * 0.5;

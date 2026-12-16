@@ -12,7 +12,7 @@ use exact_game_core::{
 };
 pub const VANISH: u32 = 34;
 pub const SMOKE: u32 = 98;
-pub const POSTS: [(f32, f32); 12] = [
+pub const POSTS: [(f32, f32); 14] = [
     (259., -3.),
     (264., 4.),
     (333., -51.),
@@ -25,19 +25,24 @@ pub const POSTS: [(f32, f32); 12] = [
     (578., -49.),
     (668., -4.),
     (674., 4.),
+    (254., -31.),
+    (263., -37.),
 ];
+fn mountain(id: usize) -> bool {
+    POSTS[id].0 >= realm::FOOTHILLS
+}
 pub fn health(id: usize) -> u32 {
-    if id < 5 {
-        48
-    } else {
+    if mountain(id) {
         84
+    } else {
+        48
     }
 }
 pub fn reward(i: usize) -> u32 {
-    if i < 5 {
-        25
-    } else {
+    if mountain(i) {
         40
+    } else {
+        25
     }
 }
 pub const NONE: u32 = POSTS.len() as u32;
@@ -260,7 +265,9 @@ impl Hunter {
                 cues.push("block");
                 cues.push("deflect");
             } else if q.hurt == 0 && !(q.action == Action::Step && q.frame < 19) {
-                q.life = q.life.saturating_sub(if rush || id >= 5 { 2 } else { 1 });
+                q.life = q
+                    .life
+                    .saturating_sub(if rush || mountain(id) { 2 } else { 1 });
                 q.hurt = 47;
                 q.impact(
                     if rush { 1. } else { 0.79 },
@@ -423,7 +430,7 @@ impl Pack {
             });
             if braced {
                 contact = "clash";
-            } else if i >= 5 && contact != "clash" {
+            } else if mountain(i) && contact != "clash" {
                 contact = "armor";
             }
             if !h.alive() {

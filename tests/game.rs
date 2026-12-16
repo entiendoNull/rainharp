@@ -48,6 +48,18 @@ pub fn drive() -> Scenario {
             rainharp::ward::water(&w, |name, _, _| dry &= name != "@rain");
             dry
         }))
+        .expect(check!(
+            "two plains hunters in the clearing off the road",
+            |w| w
+                .pack
+                .hunters
+                .iter()
+                .filter(|h| (245.0..270.0).contains(&h.at.x)
+                    && (-45.0..-25.0).contains(&h.at.z)
+                    && h.hp == 48)
+                .count()
+                == 2
+        ))
         .step(key("right", 522))
         .step(Step::advance(30))
         .step(key("use", 2))
@@ -59,7 +71,7 @@ pub fn drive() -> Scenario {
             .hp
             == 48
             && w.pack.hunters[5].hp == 84))
-        .expect(pin(0x4c2036d96a195fc1, 0x803219cc98442185))
+        .expect(pin(0xfaef648a51b003b5, 0x803219cc98442185))
         .step(key("right", 1810))
         .expect(check!("past the city", |w| w.realm.region == 1 && w.rowan.mounted))
         .expect(check!("meadow extends to the middle distance", |w| {
@@ -69,12 +81,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0xe80cd3479030b3b2, 0x726326a2d121203d))
+        .expect(pin(0x0da9c32d4a0c570a, 0x726326a2d121203d))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0x17004429b4a2aee8, 0x4d6be2c5a3f46c44))
+        .expect(pin(0x6a237b8c53f36e82, 0x4d6be2c5a3f46c44))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -105,7 +117,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0xf8b713794630d82e, 0x663239977115244a))
+        .expect(pin(0x21dac581ae10edde, 0x663239977115244a))
 }
 #[test]
 fn the_walk_matches_its_pins() {
