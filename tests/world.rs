@@ -403,7 +403,7 @@ fn the_wind_tiles_grow_in_without_a_visible_edge_at_gallop() {
 
 #[test]
 fn blast_edges_cannot_extend_the_reach_of_either_spell() {
-    for (spell, limit) in [(1, 16.), (3, 11.)] {
+    for (spell, limit) in [(1, 20.), (3, 15.)] {
         let mut w = field(257., -1.);
         w.quest.action = Action::Draw;
         w.quest.spell = spell;
@@ -470,11 +470,11 @@ fn moving_back_during_the_windup_does_not_lengthen_the_bolt() {
     let mut s = field(245., -1.);
     s.quest.action = Action::Draw;
     s.quest.spell = 1;
-    s.quest.target = point(262., -1.);
+    s.quest.target = point(266., -1.);
     for frame in 15..=26 {
         s.quest.frame = frame;
         let (_, b, _) = rainharp::ward::stream(&s).unwrap();
-        assert!((b - s.position).length() <= 16.01);
+        assert!((b - s.position).length() <= 20.01);
     }
 }
 #[test]
@@ -598,4 +598,16 @@ fn the_blade_crosses_the_target_and_keeps_moving_after_contact() {
             assert!(tip(hit - 4).y > 2.8);
         }
     }
+}
+
+#[test]
+fn an_unreachable_patrol_cannot_steal_an_in_range_lock() {
+    let mut s = field(257., -1.);
+    s.arm_length = 1.;
+    s.yaw = std::f32::consts::FRAC_PI_2;
+    s.pitch = 0.032;
+    s.pack.hunters[0].at = point(280., -0.2);
+    let near = point(270., -1.6);
+    s.pack.hunters[1].at = near;
+    assert_eq!(s.aim_for(3), (near, true, false));
 }

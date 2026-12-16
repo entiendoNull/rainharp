@@ -54,7 +54,7 @@ pub fn drive() -> Scenario {
             .hp
             == 48
             && w.pack.hunters[5].hp == 84))
-        .expect(pin(0xf9cb4c8238f2044a, 0x24524f36c6529ed6))
+        .expect(pin(0xaeb379c0d3ede56c, 0x24524f36c6529ed6))
         .step(key("right", 1810))
         .expect(check!("past the city", |w| w.realm.region == 1 && w.rowan.mounted))
         .expect(check!("meadow extends to the middle distance", |w| {
@@ -64,12 +64,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0x5f5be0553948c762, 0xfc5a3a515041b7e2))
+        .expect(pin(0x72ee728a7d00fc8d, 0xfc5a3a515041b7e2))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0x56dd792a06594ded, 0x92b71a125b748c09))
+        .expect(pin(0xe9c70ffe7e974bb6, 0x92b71a125b748c09))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -83,18 +83,24 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] == 0
             && !w.quest.aimed
             && rainharp::ward::stream(&w).is_none()))
+        .step(Step::advance(10))
+        .expect(check!("plant the lead boot as the Veil expands", |w| w
+            .quest
+            .shoving()
+            && w.quest.veil_radius() > 1.4
+            && w.velocity.dot(w.quest.push) > 0.))
         .step(key("upwell", 1))
         .step(key("primary", 1))
         .step(Step::advance(23))
         .expect(check!("upwell stays within reach", |w| (w.quest.target
             - w.position)
             .length()
-            <= 16.01))
+            <= 20.01))
         .expect(check!("two spells used", |w| !w.quest.aimed
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0xfc60b9ea09295376, 0x3f597282477c5237))
+        .expect(pin(0x4229aafada52fbc9, 0x1412c0fd0679ed4a))
 }
 #[test]
 fn the_walk_matches_its_pins() {

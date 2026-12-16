@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_1337,
+    logic: 0x62da_7702_891b_1338,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -183,13 +183,20 @@ impl Walk {
             return;
         }
         let q = self.quest;
-        if q.aimed
-            || (q.action == Action::Draw || q.cutting() || q.shield > 0)
-            || (q.fighting() && q.action == Action::Step)
-        {
+        if q.aimed && q.action == Action::Free {
+            speed *= 0.90;
+        } else if q.action == Action::Draw || q.cutting() || q.shield > 0 {
             speed *= 0.51;
         }
-        if q.finishing() {
+        if q.shoving() && q.shield >= quest::SHIELD - 15 {
+            let frame = (quest::SHIELD - q.shield) as f32;
+            // Keep the planted feet in art/dawn.py fixed through the weight transfer.
+            let travel = ward::ease((frame - 2.) / 12.) - ward::ease((frame - 3.) / 12.);
+            self.velocity = q.push * (30. * travel);
+            if q.shield == quest::SHIELD - 10 {
+                self.quest.impact(0.39, 1.);
+            }
+        } else if q.finishing() {
             self.velocity = Vec3::ZERO;
         } else if q.action == Action::Step {
             self.velocity = q.dash * q.step_speed();
@@ -240,7 +247,9 @@ impl Walk {
             || (q.action == Action::Draw || q.cutting() || q.shield > 0)
             || (q.fighting() && q.action == Action::Step)
         {
-            let at = if q.action == Action::Draw || q.finishing() {
+            let at = if q.shoving() {
+                next + q.push
+            } else if q.action == Action::Draw || q.finishing() {
                 q.target
             } else if q.cutting() {
                 q.hart
@@ -346,7 +355,8 @@ impl Walk {
             (0.93, -32.47, 1.56, 16.),
             (14.86, -33.02, 1.5, 16.),
             (14.2, -20., 3.55, 11.),
-            (25., -36., 3.6, 14.),
+            (26.5, -37., 4.3, 16.),
+            (29., -32., 3.6, 17.),
             (7., -57., 3.22, 20.),
         ];
         let gallery = (0..12).filter_map(|i| {
@@ -530,6 +540,10 @@ impl Game for TheGame {
                         + right(s.rowan.heading) * if leg % 2 == 0 { -0.21 } else { 0.21 };
                     footprint = Some((at, true, 0.12 + 0.078 * ward::ease(s.gait / 11.)));
                 }
+            } else if !s.riding() && s.quest.shoving() {
+                if s.quest.shield == quest::SHIELD - 10 {
+                    footprint = Some((s.position + s.quest.push * 0.30, false, 0.22));
+                }
             } else if !s.riding() && (crossed(0.) || crossed(0.5)) {
                 footprint = Some((traveller::footfall(&s), false, 0.165));
             }
@@ -553,6 +567,10 @@ impl Game for TheGame {
                 continue;
             }
             let gain = match name {
+                "whirl" => {
+                    sound::cue(w, &format!("cleave{}", ticks % 3), 0.55, 0.79);
+                    continue;
+                }
                 "storm" | "break" => 0.64,
                 "ash" => 0.31,
                 "gather" | "ward" => 0.57,

@@ -24,7 +24,7 @@ pub struct Edge {
     amount: [f32; 4],
 }
 // Four spell uniforms leave four independent death plumes in the same depth pass.
-#[derive(Clone, Copy, Debug, PartialEq, Data)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub struct Magic {
     ward: [f32; 4],
     source: [f32; 4],
@@ -112,11 +112,17 @@ fn wake(s: &Walk) -> Option<Wake> {
         return None;
     }
     let age = q.pose_frame() - q.contact_frame() as f32;
-    let start = if q.action == Action::Spin { -14. } else { -7. };
+    let spin = q.action == Action::Spin;
+    let start = if spin { -17. } else { -7. };
     if age < start || age >= 22. {
         return None;
     }
-    let strength = ward::ease((age - start) / 5.) * ward::ease((10. - age) / 6.);
+    let strength = ward::ease((age - start) / 5.)
+        * if spin {
+            1.48 * ward::ease((14. - age) / 8.)
+        } else {
+            ward::ease((10. - age) / 6.)
+        };
     let [tip, one, two, three, four, five, six] = std::array::from_fn(|i| {
         let f = q.frame - i as u32;
         let mut tip = ward::tip_at(s, f);
@@ -882,8 +888,8 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
         boots: [s.ripple.x, s.ripple.z, s.ripple_age as f32 / 60., q.hart.y],
     });
     if enabled("water") {
+        let cam = s.camera().pose;
         for &[x, z, rx, rz, y] in crate::realm::POOLS {
-            let cam = s.camera().pose;
             let v = Vec3::new(x, y, z) - cam.translation;
             if v.length_squared() > 80. * 80.
                 || v.dot(cam.rotation.rotate(-Vec3::Z)) < 0.44 * v.length() - 15.
@@ -908,6 +914,11 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
     }
     if let Some(spell) = magic(s) {
         view.post(spell);
+    } else if s.ticks < 6 {
+        // Exact compiles a post pipeline on first use. Warm both source
+        // textures at startup, before a pool or a blade can change the order.
+        view.post(Magic::default());
+        view.post(Magic::default());
     }
     if !LOW && option_env!("RAINHARP_BLOOM") == Some("1") {
         view.post(Bloom {
@@ -923,4 +934,26 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
             amount: [0.96, 0., 0., 0.],
         });
     }
+}
+
+#[test]
+fn the_east_ramp_has_headroom_between_both_rails() {
+    batches(|_, name, kind, vertices, _| {
+        if !matches!(name, "High City" | "Harp Hall") {
+            return;
+        }
+        for v in vertices.as_chunks::<28>().0 {
+            let at = vec(v);
+            if !(14.0..28.).contains(&at.x) || !(-40.0..-4.).contains(&at.z) || at.y > 15. {
+                continue;
+            }
+            if let Some(deck) = crate::skywalk::floor(at) {
+                let d = at - deck;
+                assert!(
+                    d.x * d.x + d.z * d.z > 0.12 || !(0.04..3.0).contains(&d.y),
+                    "{name} {kind} intersects the ramp at {at:?}"
+                );
+            }
+        }
+    });
 }

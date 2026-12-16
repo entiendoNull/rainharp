@@ -232,6 +232,10 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
                 .any(|n| n.xp == 25 && n.amount == 12 && n.age == 0));
             assert!(q.aftermath() && !h[0].visible(s.position) && h[1].visible(s.position));
         }
+        if t == 2466 {
+            let recoil = (h[1].at - q.hart).length();
+            assert!((0.55..1.1).contains(&recoil), "spin recoil {recoil}");
+        }
         if t == 2619 {
             assert_eq!(q.stage, Stage::Explore);
             for foe in &h[..2] {
@@ -294,7 +298,7 @@ fn casting_at_a_distant_patrol_costs_nothing() {
         if (2100..2155).contains(&t) {
             assert!(s.quest.aimed && s.quest.selected == 3);
             let (p, lock, far) = s.aim_for(3);
-            assert!(!lock && far && (p - s.position).length() <= 11.001);
+            assert!(!lock && far && (p - s.position).length() <= 15.001);
             assert_eq!(s.quest.mana, 100.);
             assert_eq!(s.quest.reuse, [0; 4]);
         }
@@ -352,4 +356,62 @@ fn the_high_ride_changes_score_and_footing_then_dismounts_on_ice() {
         feet[i] += 1;
     });
     assert!(feet.iter().all(|n| *n >= 5), "{feet:?}");
+}
+
+#[test]
+fn raising_the_veil_takes_one_step_and_plants() {
+    let mut s = begin();
+    let start = state(&s).position;
+    hold(&mut s, "veil", 1);
+    s.step(14);
+    let plant = state(&s).position;
+    let d = plant - start;
+    assert!((d.length() - 0.50).abs() < 0.001, "{d:?}");
+    assert!(d.dot(state(&s).velocity) >= 0.);
+    s.step(30);
+    assert!((state(&s).position - plant).length() < 0.001);
+}
+
+#[test]
+fn one_click_while_closing_casts_at_the_edge_of_upwell() {
+    let mut casts = 0;
+    replay(include_str!("range.input"), 2510, |t, s| {
+        let q = s.quest;
+        if t == 2205 {
+            assert!(q.pending > 0 && q.sight.short > 5. && q.mana == 100.);
+        }
+        if t == 2335 {
+            assert_eq!(s.pack.hunters[0].hp, 48 - rainharp::quest::UPWELL);
+            assert_eq!(s.pack.hunters[1].hp, 48);
+        }
+        if t >= 2170 && q.action == rainharp::quest::Action::Draw && q.frame == 0 {
+            let distance = (q.target - s.position).length();
+            assert!(
+                q.connected && q.spell == 1 && (19.7..20.01).contains(&distance),
+                "{t}: {distance}"
+            );
+            casts += 1;
+        }
+    });
+    assert_eq!(casts, 1);
+}
+
+#[test]
+fn abandoning_an_early_click_never_spends_mana() {
+    for cancel in [
+        "2210 button MouseRight down\n2212 button MouseRight up\n",
+        "2210 key KeyW up\n2215 key KeyW down\n",
+        "2210 motion 590 0\n2215 motion -590 0\n",
+    ] {
+        let input = include_str!("range.input").replace("2335 key", &format!("{cancel}2335 key"));
+        replay(&input, 2390, |t, s| {
+            if t == 2200 {
+                assert!(s.quest.pending > 0);
+            }
+            if t > 2212 {
+                assert_eq!(s.quest.pending, 0, "{cancel}");
+                assert_eq!(s.quest.mana, 100.);
+            }
+        });
+    }
 }

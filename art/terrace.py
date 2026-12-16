@@ -70,6 +70,9 @@ def high_city():
             y = 26 if y > 1 else -26
         r = rand(1.3, 3.8)
         h = rand(3, 14)
+        # Leave room for the foot of the crag beyond the east parapet.
+        if x > 0 and y > 0:
+            x = skywalk.east_bank(x, y, r * 2.7)
         rock((x, y, -8), r * 2.7, h + 8, 1, slate)
         if i % 2:
             spire((x, y, h), r, r * rand(1.41, 2.1), 1)
@@ -84,7 +87,7 @@ def high_city():
         (-12, 36, 4, 3.3, 6.6),
         (-16, 37, 6, 2.2, 7),
         (-6.9, 36.8, 5, 1.8, 5.1),
-        (25, 36, 6, 3.0, 6),
+        (26.5, 37, 6, 3.0, 6),
         (29, 32, 6, 2.4, 8),
         (33, -19, 4, 3.6, 9),
         (-7, -17, 4, 4, 11),

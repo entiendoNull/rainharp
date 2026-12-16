@@ -125,14 +125,11 @@ pub fn charge(s: &Walk) -> Option<Charge> {
             q.spell,
             ease(1. - q.frame as f32 / 6.),
         )
-    } else if q.shield > SHIELD - 14 {
-        (
-            SHIELD - q.shield,
-            11,
-            s.position + Vec3::Y * 1.35 + crate::forward(s.heading) * 0.54,
-            2,
-            1.,
-        )
+    } else if q.shoving() && q.shield > SHIELD - 14 {
+        let palms = include_bytes!("../assets/veil.bin");
+        let offset = if q.equip >= 22 { palms.len() / 2 } else { 0 };
+        let frame = SHIELD - q.shield;
+        (frame, 10, socket(s, &palms[offset..], frame), 2, 1.)
     } else if q.heal > 60 {
         (85 - q.heal, 22, s.position + Vec3::Y * 1.32, 4, 1.)
     } else {

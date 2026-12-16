@@ -9,6 +9,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     let limit=m[2].w/max(depth.x,.00001);
     let axis=normalize(ray);
     let age=p[0].w;
+    let spin=smoothstep(1.,1.45,p[1].w);
     var c=colour.rgb;
     var wind=0.;
     var rim=0.;
@@ -25,12 +26,12 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             let delta=at-axis*z;
             let d=length(delta);
             let strength=mix(p[i].w,p[i+1].w,u);
-            let flow=strength*(1.-smoothstep(.006,.125,d));
+            let flow=strength*(1.-smoothstep(.006,.125+.066*spin,d));
             if(flow>wind){
                 wind=flow;
-                offset=vec2f(dot(delta,m[0].xyz),-dot(delta,m[1].xyz));
+                offset=vec2f(dot(delta,m[0].xyz),-dot(delta,m[1].xyz))*(1.+.48*spin);
             }
-            rim=max(rim,strength*(1.-smoothstep(.003,.026,d)));
+            rim=max(rim,strength*(1.-smoothstep(.003,.026+.012*spin,d)));
         }
     }
     // A passing blade lifts a short fan of dust from the ground on its exit side.
@@ -43,9 +44,9 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let dir=normalize(p[5].xz-p[0].xz+vec2f(.0001));
         let facing=dot(dir,local.xz)/max(.01,r);
         let grain=sin(hit.x*16.+age*.21)*sin(hit.z*18.-age*.18);
-        let roll=r-1.08-age*.067+.065*grain;
-        let ground=(1.-smoothstep(.19,.62,abs(local.y)))*smoothstep(-.4,.84,facing);
-        dust=ground*life*(1.-smoothstep(.01,.50,abs(roll)))*(.69+.31*grain);
+        let roll=r-1.08-age*(.067+.036*spin)+.091*grain;
+        let ground=(1.-smoothstep(.19,.62,abs(local.y)))*smoothstep(-.4-.54*spin,.84-.35*spin,facing);
+        dust=ground*life*(1.-smoothstep(.01,.50+.16*spin,abs(roll)))*(.69+.31*grain)*(1.+.47*spin);
         offset+=dust*vec2f(.06*grain,.122);
     }
     if(wind+dust>.001){

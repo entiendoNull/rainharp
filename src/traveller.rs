@@ -115,6 +115,10 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
         return ("seat-trot", "seat-fast", fast, s.stride * 60.);
     }
     let q = s.quest;
+    if q.shoving() {
+        let clip = if q.equip >= 22 { "dawn-shove" } else { "shove" };
+        return (clip, clip, 0., (SHIELD - q.shield) as f32);
+    }
     if (1..EQUIPPED).contains(&q.equip) && q.action == Action::Free {
         let tick = q.equip as f32;
         if s.gait < 0.9 {
@@ -221,7 +225,7 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
                     && !s.quest.steady
                 {
                     0.5
-                } else if s.quest.action == Action::Free {
+                } else if s.quest.action == Action::Free && !s.quest.shoving() {
                     speed
                 } else {
                     1.
@@ -447,6 +451,7 @@ mod tests {
         let chest = joint("Chest");
         let mut hits = 0;
         let mut cast_ticks = 0;
+        let mut shoves = 0;
         for _ in 0..745 {
             renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
             let s = *sim.world().resource::<Walk>();
@@ -463,6 +468,12 @@ mod tests {
             };
             let palm = at(wrist, Vec3::new(0., -0.064, 0.012));
             let grip = at(blade, Vec3::ZERO);
+            if s.quest.shoving() && s.quest.shield > SHIELD - 14 {
+                let hand = at(other, Vec3::new(0., -0.064, 0.012));
+                let light = crate::ward::charge(&s).unwrap();
+                assert!((placement(&s).transform(hand) - light.tip).length() < 0.002);
+                shoves += 1;
+            }
             if s.quest.equip < 22 {
                 let catch = at(chest, Vec3::new(-0.236, 0.459, -0.187));
                 assert!((grip - catch).length() < 0.002, "catch at tick {}", s.ticks);
@@ -518,8 +529,11 @@ mod tests {
                 hits += 1;
             }
         }
-        assert_eq!(hits, 7);
-        assert_eq!(cast_ticks, 2 * 38);
+        // The second cast now starts during sword recovery and hits both
+        // pursuers. The Veil interrupts its last recovery frame.
+        assert_eq!(hits, 4);
+        assert_eq!(cast_ticks, 38 + 37);
+        assert_eq!(shoves, 3 * 14);
     }
 
     #[test]

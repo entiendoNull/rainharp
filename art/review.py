@@ -482,7 +482,7 @@ if pasture:
     whole.data.lens = 33
     for shot in (side, whole):
         shot.parent = parts["@tack", "0"]
-scene.frame_set(1203 if steel else 1304 if pasture else 501 if hall else 1070 if quest else 86)
+scene.frame_set(1203 if steel else 1304 if pasture else 944 if hall else 1112 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -515,7 +515,9 @@ quest_marks = [
     (1073, "Talons at contact"),
     (1074, "Cancel"),
     (1102, "Sunburst"),
-    (1113, "The Veil"),
+    (1113, "Load the lead foot"),
+    (1118, "Veil at full extension"),
+    (1122, "Bring the rear boot through"),
     (1138, "Veil catches the return"),
     (1162, "Upwell"),
     (1185, "Cut across the opening"),
@@ -551,6 +553,8 @@ hall_marks = [
     (643, "Through the crown"),
     (735, "Above the falls"),
     (873, "East aqueduct"),
+    (978, "East bank"),
+    (1009, "Below the tower"),
     (1140, "Root Walk"),
     (1280, "Silk Market"),
 ]
@@ -603,11 +607,11 @@ scene["Review"] = (
 )
 if hall:
     scene["Review"] = (
-        "Scrub from the terrace at 1 to the upper crossing at 391. The flower opens at 471. Look back at 735 and descend into the market. Cameras 03 and 04 frame the falls and pool."
+        "Scrub from the terrace at 1 to the upper crossing at 391. The flower opens at 471. Look back at 735 and check the east bank at 978 and the tower at 1009. Cameras 03 and 04 frame the falls and pool."
     )
 if quest:
     scene["Review"] = (
-        "Play from 1070 for the sweep and 1138 for the block. The finishing blow lands at 1222. The game renders the wind, spell light, shield and score."
+        "Play the shield step from 1112. Scrub to 1070 for the sweep and 1138 for the block. The finishing blow lands at 1222. The game renders the wind, spell light, shield and score."
     )
 if steel:
     scene["Review"] = (

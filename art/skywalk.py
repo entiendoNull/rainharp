@@ -1,7 +1,7 @@
 """One continuous set of cross sections for the masons and the traveller."""
 
 import itertools
-from math import atan2, ceil, dist, hypot, pi, sin, tau
+from math import atan2, ceil, dist, hypot, pi, sin, sqrt, tau
 from pathlib import Path
 from random import choice, seed
 from random import uniform as rand
@@ -46,6 +46,15 @@ STATIONS = [
     (24.5, 3.6, 0, 1.91),
     (24.5, 2.1, 0, 1.91),
 ]
+
+
+def east_bank(x, y, radius):
+    # The outcrop flares past its base. Include the overhang and camera clearance.
+    for cx, cy, _, _, _, width in sections():
+        reach = width + radius * 1.15 + 1.6
+        if abs(y - cy) < reach:
+            x = max(x, cx + sqrt(reach**2 - (cy - y) ** 2))
+    return x
 
 
 def sections():

@@ -52,6 +52,7 @@ pub struct Hunter {
     pub clock: u32,
     pub run: f32,
     pub stagger: u32,
+    pub recoil: Vec3,
     pub alert: u32,
     pub seen: Vec3,
     pub destination: u32,
@@ -136,6 +137,11 @@ impl Hunter {
         }
         self.clock = self.clock.saturating_add(1);
         if !self.alive() {
+            if self.clock <= 16 && self.recoil != Vec3::ZERO {
+                let t = self.clock as f32;
+                let travel = crate::ward::ease((t + 4.) / 20.) - crate::ward::ease((t + 3.) / 20.);
+                self.move_to(self.at + self.recoil * travel);
+            }
             return;
         }
         let (x, z) = POSTS[id];
@@ -404,7 +410,9 @@ impl Pack {
                 age: 0,
             };
             self.next = (self.next + 1) % self.notices.len() as u32;
-            force = force.max(if q.finishing() {
+            force = force.max(if q.action == Action::Spin {
+                1.16
+            } else if q.finishing() {
                 1.
             } else if heavy {
                 0.80
@@ -419,6 +427,12 @@ impl Pack {
                 contact = "armor";
             }
             if !h.alive() {
+                if q.action == Action::Spin {
+                    // Carry the fall along the final sweep after the contact pause.
+                    let sweep = arc[arc.len() - 1] - arc[0];
+                    let across = Vec3::new(sweep.x, 0., sweep.z).normalize_or_zero();
+                    h.recoil = (across * 0.74 + d.normalize_or_zero()).normalize_or_zero() * 0.90;
+                }
                 cues.push("ash");
             }
             h.pause = if cut && q.finishing() {
@@ -455,9 +469,13 @@ impl Pack {
         if cut {
             if struck.is_some() {
                 if q.finishing() {
-                    q.finisher_cooldown = 300;
+                    q.finisher_cooldown = 180;
                 }
-                q.freeze = if q.finishing() { 2 } else { 1 };
+                q.freeze = match q.action {
+                    Action::Spin => 3,
+                    Action::Finish => 2,
+                    _ => 1,
+                };
                 cues.push(if q.finishing() && contact == "flesh" {
                     "crush"
                 } else {
@@ -500,9 +518,9 @@ impl Walk {
             return;
         }
         // One roll per lethal input. Replays and restores take the same branch.
-        let action = match self.ticks.wrapping_mul(0x9e37_79b9) >> 30 {
-            0 => Action::Spin,
-            1 => Action::Finish,
+        let action = match self.ticks.wrapping_mul(0x9e37_79b9) >> 29 {
+            0 | 1 | 6 => Action::Spin,
+            2 | 3 | 7 => Action::Finish,
             _ => return,
         };
         let mut pose = *self;
@@ -537,6 +555,13 @@ impl Walk {
         let pack = &mut self.pack;
         for note in &mut pack.notices {
             note.age = note.age.saturating_add(1);
+        }
+        if q.action == Action::Draw && q.connected && q.frame <= 18 {
+            if let Some(h) = self.pack.hunters.get(q.victim as usize) {
+                if h.alive() && realm::visible(p + Vec3::Y * 1.35, h.at + Vec3::Y * 1.35) {
+                    q.target = h.at;
+                }
+            }
         }
         let contact = q.cutting() && q.frame == q.contact_frame() && !q.landed;
         let span = if q.finishing() { 1 } else { 3 };
@@ -742,7 +767,7 @@ mod tests {
             }
         }
         assert!(
-            counts[0] >= 48 && counts[1] >= 22 && counts[2] >= 22,
+            counts[0] >= 22 && counts[1] >= 35 && counts[2] >= 35,
             "{counts:?}"
         );
     }

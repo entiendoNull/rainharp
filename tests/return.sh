@@ -6,9 +6,9 @@ echo "$dest"
 bin="target/$(git -C engine rev-parse HEAD)/release/rainharp"
 case "${1:-quest}" in
     ford) clip=tests/ford.input; ticks=2620; checkpoints=(2390 2460 2520) ;;
-    range) clip=tests/range.input; ticks=2170; checkpoints=(2110 2133) ;;
+    range) clip=tests/range.input; ticks=2510; checkpoints=(2110 2133 2205) ;;
     hall) clip=tests/hall.input; ticks=2644; checkpoints=(276 535 756 968 1122 1400 1820 2185) ;;
-    quest) clip=tests/quest.input; ticks=2780; checkpoints=(731 780 1321 1910 2051 2134 2194 2310 2325 2377 2442 2486 2567) ;;
+    quest) clip=tests/quest.input; ticks=2780; checkpoints=(731 780 1321 1910 2051 2134 2194 2231 2310 2325 2377 2442 2486 2567) ;;
     pasture) clip=tests/pasture.input; ticks=4080; checkpoints=(2512 2778 2848 3110 3350 3670) ;;
     steel) clip=tests/steel.input; ticks=2620; checkpoints=(2180 2288 2370 2444 2465) ;;
     crossing) clip=tests/crossing.input; ticks=5400; checkpoints=(1831 1951 3087 3187 3687 4350 4970 5120) ;;

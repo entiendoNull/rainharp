@@ -136,7 +136,7 @@ impl Page<'_, '_> {
 }
 const WHITE: Ink = [255; 4];
 const SPELLS: [&str; 4] = ["Upwell", "Veil", "Sunburst", "Renewal"];
-fn rewards(s: &Walk, p: &mut Page, w: f32, h: f32) {
+fn combat_feedback(s: &Walk, p: &mut Page, w: f32, h: f32) {
     let xp = s.pack.xp;
     let y = h - 30.;
     p.shade(77., y, 180., 50.);
@@ -153,19 +153,33 @@ fn rewards(s: &Walk, p: &mut Page, w: f32, h: f32) {
     let cam = s.camera().pose;
     let lens = s.field_of_view() * 0.5;
     let focal = h * 0.5 * cos(lens) / sin(lens);
+    let project = |at: Vec3| {
+        let v = cam.rotation.inverse().rotate(at - cam.translation);
+        (v.z < -0.7).then(|| (w * 0.5 - v.x * focal / v.z, h * 0.5 + v.y * focal / v.z))
+    };
     let mut placed: Vec<(f32, f32)> = Vec::new();
+    if s.quest.aimed {
+        let sight = s.quest.sight;
+        if let Some(target) = s.pack.hunters.get(sight.hunter as usize) {
+            if let Some((x, y)) = project(target.at + Vec3::Y * 2.95) {
+                let y = (y - 10.).max(67.);
+                p.diamond(x, y, 18., DARK, true);
+                p.diamond(x, y, 15., GOLD, false);
+                if sight.locked() || s.quest.pending > 0 {
+                    p.diamond(x, y, 7., IVORY, true);
+                }
+                placed.push((x, y));
+            }
+        }
+    }
     for n in &s.pack.notices {
         if n.amount == 0 || n.age >= 90 {
             continue;
         }
-        let v = n.at + Vec3::Y * 2.7 - cam.translation;
-        let z = v.dot(cam.rotation.rotate(-Vec3::Z));
-        if z < 0.7 {
+        let Some((x, mut y)) = project(n.at + Vec3::Y * 2.7) else {
             continue;
-        }
-        let x = w * 0.5 + v.dot(cam.rotation.rotate(Vec3::X)) * focal / z;
+        };
         let t = n.age as f32;
-        let mut y = h * 0.5 - v.dot(cam.rotation.rotate(Vec3::Y)) * focal / z;
         if x < 0. || x > w || y > h || y < -108. {
             continue;
         }
@@ -282,7 +296,7 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
     p.scale = scale;
     let base = base * zoom;
     if !q.controls {
-        rewards(s, &mut p, w, h);
+        combat_feedback(s, &mut p, w, h);
     }
     let stamp = s.realm.banner;
     if stamp > 0 && !q.controls && !q.aimed {
@@ -308,11 +322,11 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         }
     }
     if q.aimed {
-        let (_, locked, far) = s.aim_for(q.selected);
-        let color = if far {
-            p.shade(x, h * 0.5 + 35., 207., 41.);
+        let aim = q.sight;
+        let color = if aim.short > 0. {
+            p.shade(x, h * 0.5 + 35., 258., 41.);
             p.text(
-                &format!("Out of range   {} m", reach(q.selected)),
+                &format!("Out of range   +{:.1} m", aim.short.max(0.1)),
                 x,
                 h * 0.5 + 39.,
                 14.,
@@ -321,7 +335,7 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
                 true,
             );
             [252, 90, 64, 255]
-        } else if locked {
+        } else if aim.locked() {
             [255, 132, 64, 255]
         } else {
             IVORY
@@ -372,8 +386,15 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         );
     }
     let message = if q.aimed {
+        let hint = if q.pending > 0 && q.sight.short > 0. {
+            "Keep moving to cast"
+        } else if q.pending > 0 {
+            "Cast queued"
+        } else {
+            "Left click to cast"
+        };
         format!(
-            "{}     Left click to cast     Right click to cancel",
+            "{}     {hint}     Right click to cancel",
             SPELLS[q.selected.max(1) as usize - 1]
         )
     } else if s.can_mount() {

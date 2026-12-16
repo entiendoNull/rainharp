@@ -45,10 +45,10 @@ def blade(source, reduced, joint):
     )
 
 
-def palm(roots, q):
+def palm(roots, q, shoulder=6):
     rot = R.identity(len(q))
     point = roots.copy()
-    for j in [0, 1, 6, 7, 8]:
+    for j in [0, 1, shoulder, shoulder + 1, shoulder + 2]:
         if j:
             point += rot.apply(np.subtract(JOINTS[j][2], JOINTS[JOINTS[j][1]][2]))
         rot = rot * R.from_quat(q[:, j])
@@ -151,6 +151,11 @@ def takes():
             R.from_quat(end[1][12:15]), R.concatenate(block), w
         ).as_quat()
     yield "brace", roots, q, held_keys(len(q))
+    left = []
+    for take in [shove(start, False), shove(end, True)]:
+        left.append(palm(take[1], take[2], 12)[0])
+        yield take
+    np.vstack(left).astype("<f4").tofile("assets/veil.bin")
     at_rest = draw(start, end)
     yield at_rest
     yield from moving_draw(at_rest, strides)
@@ -257,6 +262,74 @@ def guard(root, frame, phase):
     frame[6:9] = R.concatenate(
         arm(6, chest, goal, hand, [-0.035, -0.05, -1.0])
     ).as_quat()
+
+
+def shove(rest, armed):
+    # The simulation moves half a metre. Subtract that travel from each
+    # boot's ground track, so the rear heel stays planted until take-off.
+    roots, frames = [], []
+    for t in range(27):
+        travel = smooth((t - 2) / 12)
+        load = smooth(t / 4) * (1 - smooth((t - 4) / 5))
+        drive = smooth((t - 3) / 7) * (1 - smooth((t - 11) / 13))
+        root = rest[0] + np.array(
+            [
+                -0.054 * load + 0.051 * drive,
+                -0.084 * load - 0.112 * drive,
+                -0.035 * load + 0.02 * drive,
+            ]
+        )
+        rot = R.from_quat(rest[1])
+        hip = angles(9 * load - 12 * drive, 5 * drive)
+        chest = angles(18 * load - 18 * drive, 8 * drive - 5 * load, 4 * drive)
+        rot[0] = hip * rot[0]
+        rot[1] = rot[0].inv() * chest * R.from_quat(rest[1][0]) * rot[1]
+        rot[2] = rot[1].inv() * rot[0].inv() * angles(0, 3 * drive)
+        legs = []
+        for side, j in [(-1, 3), (1, 9)]:
+            step = smooth((t - 1) / 9) if side > 0 else smooth((t - 7) / 12)
+            lift = np.sin(np.pi * step)
+            boot = angles(side * (10 if armed else 6), 7 * lift)
+            foot = np.array(
+                [
+                    side * (0.14 if armed else 0.066),
+                    0.092 + 0.085 * lift,
+                    side * (0.153 if armed else 0.045) + (step - travel) * 0.5 / 1.09,
+                ]
+            )
+            offset = foot - rot[0].apply([side * 0.117, -0.027, 0])
+            dx, _, dz = offset - root
+            root[1] = min(root[1], offset[1] + np.sqrt(0.7308**2 - dx * dx - dz * dz))
+            legs.append((side, j, offset, boot))
+        for side, j, offset, boot in legs:
+            a, b, reached = solve(THIGH, SHIN, offset - root, [side * 0.19, 0, 1.0])
+            assert np.linalg.norm(root + reached - offset) < 0.0001
+            rot[j : j + 3] = R.concatenate(
+                [rot[0].inv() * a, a.inv() * b, b.inv() * boot]
+            )
+        chest = rot[0] * rot[1]
+        palm = angles(0, -71, -14)
+        goal = (
+            [-0.068, 0.064, 0.466]
+            - palm.apply(GRIP)
+            + [0.09 * load, -0.20 * load, -0.27 * load + 0.037 * drive]
+        )
+        raised = smooth(t / 6) * (1 if armed else 1 - smooth((t - 13) / 13))
+        block = arm(12, chest, goal, palm, [0.67, -1.0, -0.1])
+        rot[12:15] = mix(rot[12:15], R.concatenate(block), raised)
+        if armed:
+            hand = angles(-10 - 13 * drive, 22 - 9 * drive, 4)
+            goal = [-0.063, -0.495, 0.124 - 0.14 * drive] - hand.apply(GRIP)
+            carry = arm(6, chest, goal, hand, [-0.29, -0.08, -1.0])
+            rot[6:9] = mix(rot[6:9], R.concatenate(carry), drive)
+        for j in (15, 19, 23):
+            rot[j] = angles(11 * drive - 8 * load, 5 * load - 6 * drive) * rot[j]
+        roots.append(root)
+        frames.append(rot.as_quat())
+    roots, q = map(np.array, (roots, frames))
+    assert np.allclose(roots[[0, -1]], rest[0])
+    name = "dawn-shove" if armed else "shove"
+    return name, roots, q, held_keys(len(q)) if armed else stowed(roots, q, name)
 
 
 def draw(start, end):

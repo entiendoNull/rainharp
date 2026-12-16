@@ -25,9 +25,9 @@ pub const WINDUP: u32 = 59;
 pub const SWEEP: u32 = 41;
 pub fn reach(spell: u32) -> f32 {
     if spell == 3 {
-        11.
+        15.
     } else {
-        16.
+        20.
     }
 }
 pub const KICK: u32 = 17;
@@ -76,7 +76,21 @@ pub enum Action {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
+pub struct Sight {
+    pub point: Vec3,
+    pub hunter: u32,
+    pub short: f32,
+}
+impl Sight {
+    pub fn locked(self) -> bool {
+        self.hunter != crate::hunt::NONE && self.short == 0.
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub struct Quest {
+    pub sight: Sight,
+    pub pending: u32,
     pub stage: Stage,
     pub age: u32,
     pub beat: Beat,
@@ -93,6 +107,7 @@ pub struct Quest {
     pub cooldown: u32,
     pub hurt: u32,
     pub shield: u32,
+    pub push: Vec3,
     pub reuse: [u32; 4],
     pub mana: f32,
     pub selected: u32,
@@ -166,16 +181,34 @@ impl Quest {
     pub fn ready(&self, i: usize) -> bool {
         self.reuse[i] == 0 && self.mana >= COST[i]
     }
+    fn can_cast(&self) -> bool {
+        match self.action {
+            Action::Free => true,
+            Action::Swing => self.frame >= CONTACT + 5,
+            Action::Draw => self.frame >= 22,
+            Action::Step => self.frame >= 19,
+            Action::Spin | Action::Finish => false,
+        }
+    }
     fn spend(&mut self, i: usize) {
         self.reuse[i] = DELAY[i];
         self.mana -= COST[i];
     }
-    fn guard(&mut self, cues: &mut Cues) {
+    pub fn shoving(&self) -> bool {
+        self.shield > SHIELD - 26 && self.action == Action::Free && self.push != Vec3::ZERO
+    }
+    fn guard(&mut self, facing: Vec3, cues: &mut Cues) {
         // The ward takes over the casting hand. A released strike can still
         // disperse at its impact point, but an unfinished cast cannot fire.
-        if self.action == Action::Draw || self.finishing() && !self.landed {
+        if matches!(self.action, Action::Draw | Action::Swing) || self.finishing() && !self.landed {
             self.act(Action::Free);
         }
+        self.queued = false;
+        self.push = if self.action == Action::Free {
+            facing
+        } else {
+            Vec3::ZERO
+        };
         self.spend(1);
         self.shield = SHIELD;
         cues.push("ward");
@@ -183,6 +216,7 @@ impl Quest {
     fn cancel(&mut self) {
         self.aimed = false;
         self.selected = 0;
+        self.pending = 0;
     }
     pub fn step_speed(&self) -> f32 {
         if self.action == Action::Step && self.frame < 19 {
@@ -225,7 +259,9 @@ impl Quest {
             * crate::ward::ease(self.shield as f32 / 16.)
     }
     pub fn veil_radius(&self) -> f32 {
-        1.4 * self.ward()
+        let age = (SHIELD - self.shield) as f32;
+        let surge = crate::ward::ease((age - 5.) / 6.) * crate::ward::ease((20. - age) / 9.);
+        (1.4 + 0.30 * surge) * self.ward()
     }
     pub(crate) fn clearance(&self) -> f32 {
         // Leave space for the leaning torso and the raised forearm.
@@ -255,7 +291,7 @@ impl Quest {
             let frame = self.frame as f32;
             match self.action {
                 Action::Finish => ease((frame + 1.) / 36.),
-                Action::Spin => 0.84 * ease((frame + 1.) / 31.),
+                Action::Spin => 0.93 * ease((frame + 1.) / 31.),
                 Action::Swing => 0.48 * ease(frame / 15.) * ease((36. - frame) / 17.),
                 Action::Draw => 0.29 * ease(frame / 17.) * ease((39. - frame) / 18.),
                 _ => 0.41 * self.ward(),
@@ -286,6 +322,7 @@ impl Quest {
             } else {
                 0
             };
+        self.push = Vec3::ZERO;
         self.action = action;
         self.frame = 0;
         self.queued = false;
@@ -300,43 +337,57 @@ pub fn turn(from: f32, to: f32, step: f32) -> f32 {
     from + atan2(sin(d), cos(d)).clamp(-step, step)
 }
 impl Walk {
-    /// Resolve directly from the centre of the rendered lens, including shoulder offset.
-    pub fn aim_point(&self) -> (Vec3, bool) {
-        let (point, connected, _) = self.aim_for(self.quest.selected);
-        (point, connected)
-    }
-    pub fn aim_for(&self, slot: u32) -> (Vec3, bool, bool) {
+    // Share one lens query between the reticle, the marker and the cast.
+    fn sight(&self, slot: u32) -> Sight {
         let max = reach(slot);
         let cam = self.camera().pose;
         let ray = cam.rotation.rotate(-Vec3::Z);
-        let mut closest = 0.075f32;
+        let hand = self.position + Vec3::Y * 1.36;
+        let mut best = f32::MAX;
         let mut pick = None;
-        for h in &self.pack.hunters {
-            let target = h.at + Vec3::Y * 1.4;
-            if !h.alive() || (h.at - self.position).length() > 32. {
+        for (i, h) in self.pack.hunters.iter().enumerate() {
+            let d = h.at - self.position;
+            if !h.alive() || d.length_squared() > 32. * 32. {
                 continue;
             }
+            let target = h.at + Vec3::Y * 1.4;
             let rel = target - cam.translation;
             let depth = rel.dot(ray);
             if depth < 0.25 {
                 continue;
             }
-            let score = ((rel - ray * depth).length() - 0.63).max(0.) / depth + depth * 0.00055;
-            if score < closest
+            // A tall body can be under the reticle even when its centre isn't.
+            let mut miss = rel - ray * depth;
+            miss.y -= miss.y.clamp(-0.74, 0.74);
+            let error = (miss.length() - 0.72).max(0.) / depth;
+            let distance = d.length();
+            let short = (distance - max).max(0.);
+            let tolerance = if short > 0. { 0.062 } else { 0.098 };
+            if error > tolerance {
+                continue;
+            }
+            let score = if short > 0. { 1. } else { 0. } + error + distance * 0.0014;
+            if score < best
                 && crate::realm::visible(cam.translation, target)
-                && crate::realm::visible(self.position + Vec3::Y * 1.36, target)
+                && crate::realm::visible(hand, target)
             {
-                closest = score;
-                pick = Some(h.at);
+                best = score;
+                pick = Some(Sight {
+                    point: if short > 0. {
+                        self.position + d * (max / distance)
+                    } else {
+                        h.at
+                    },
+                    hunter: i as u32,
+                    short,
+                });
             }
         }
-        if let Some(at) = pick {
-            let d = at - self.position;
-            if d.length() > max {
-                return (self.position + d.normalize_or_zero() * max, false, true);
-            }
-            return (at, true, false);
+        if let Some(lock) = pick {
+            return lock;
         }
+
+        // Find the ground once, then trim against cover only for an obstructed shot.
         let mut hit = self.position;
         for i in 1..=64 {
             let at = cam.translation + ray * (4.5 + i as f32 * 0.5);
@@ -345,26 +396,48 @@ impl Walk {
             } else {
                 crate::realm::ground(at.x, at.z)
             };
-            if !crate::realm::visible(self.position + Vec3::Y * 1.4, at) {
-                break;
-            }
             hit = Vec3::new(at.x, floor, at.z);
-            if at.y <= floor + 0.12 {
+            if at.y <= floor + 0.12 || (hit - self.position).length_squared() >= max * max {
                 break;
             }
         }
         let d = hit - self.position;
-        // An empty reticle aims at the ground, capped at the end of the cast.
-        if d.length() > max {
-            hit = self.position + d.normalize_or_zero() * max;
-            if hit.x >= 184. {
-                hit.y = crate::realm::ground(hit.x, hit.z);
+        let mut len = d.length().min(max);
+        let dir = d.normalize_or_zero();
+        let sample = |len| {
+            let mut at = self.position + dir * len;
+            if at.x >= 184. {
+                at.y = crate::realm::ground(at.x, at.z);
             }
-            hit = self.position
-                + (hit - self.position).normalize_or_zero()
-                    * (hit - self.position).length().min(max);
+            let d = at - self.position;
+            self.position + d.normalize_or_zero() * d.length().min(max)
+        };
+        let clear = |at| crate::realm::visible(hand, at + Vec3::Y * 0.12);
+        if !clear(sample(len)) {
+            let mut last = 0.;
+            for _ in 0..6 {
+                let mid = (last + len) * 0.5;
+                if clear(sample(mid)) {
+                    last = mid;
+                } else {
+                    len = mid;
+                }
+            }
+            len = last;
         }
-        (hit, false, false)
+        Sight {
+            point: sample(len),
+            hunter: crate::hunt::NONE,
+            short: 0.,
+        }
+    }
+    pub fn aim_for(&self, slot: u32) -> (Vec3, bool, bool) {
+        let aim = self.sight(slot);
+        (aim.point, aim.locked(), aim.short > 0.)
+    }
+    pub fn aim_point(&self) -> (Vec3, bool) {
+        let aim = self.quest.sight;
+        (aim.point, aim.locked())
     }
     pub fn objective(&self) -> Vec3 {
         if self.quest.aimed {
@@ -381,20 +454,15 @@ impl Walk {
         let riding = self.riding() || self.rowan.approach;
         let pressed = |key| p.pressed(key) || demo == key;
         let primary = pressed("primary");
-        let target = if pressed("cast")
-            || primary
-                && (self.quest.aimed || p.held("aim") || pressed("sunburst") || pressed("upwell"))
-        {
-            self.aim_for(if pressed("sunburst") {
-                3
-            } else if pressed("upwell") {
-                1
-            } else {
-                self.quest.selected
-            })
-        } else {
-            (pos + forward(self.yaw) * 10., false, false)
-        };
+        let previous = self.quest.sight.hunter;
+        let slot = BELT.into_iter().find(|&i| pressed(ABILITIES[i]));
+        let defense = matches!(slot, Some(1 | 3)) || pressed("shield");
+        let aiming = self.quest.aimed || p.held("aim") || matches!(slot, Some(0 | 2));
+        if !riding && !defense && (aiming || pressed("cast")) {
+            let spell = slot.map_or(self.quest.selected, |i| i as u32 + 1);
+            self.quest.sight = self.sight(spell);
+            self.quest.queued = false;
+        }
         let q = &mut self.quest;
         q.age = q.age.saturating_add(1);
         for n in [
@@ -429,7 +497,7 @@ impl Walk {
         if q.flow > 0 {
             q.flow = (q.flow + 1).min(1100);
         }
-        if q.action == Action::Free {
+        if q.action == Action::Free && !q.shoving() {
             if q.fighting() && !riding {
                 q.equip = (q.equip + 1).min(EQUIPPED);
                 if q.equip == 23 {
@@ -465,9 +533,12 @@ impl Walk {
             q.zoom = (q.zoom - 0.09).max(0.);
             return;
         }
+        let face = if q.fighting() {
+            forward(angle(q.hart - pos))
+        } else {
+            forward(self.yaw)
+        };
         let cancel = pressed("cancel") || q.aimed && pressed("shield");
-        let slot = BELT.into_iter().find(|&i| pressed(ABILITIES[i]));
-        let defense = matches!(slot, Some(1 | 3)) || pressed("shield");
         if cancel {
             q.cancel();
         } else if let Some(i) = slot {
@@ -476,7 +547,7 @@ impl Walk {
                 if i == 0 || i == 2 {
                     q.selected = i as u32 + 1;
                 } else if i == 1 {
-                    q.guard(cues);
+                    q.guard(face, cues);
                 } else if q.life < MAX_LIFE {
                     q.spend(3);
                     q.heal = 85;
@@ -489,7 +560,7 @@ impl Walk {
                 q.miss = 42;
             }
         } else if pressed("shield") && q.ready(1) {
-            q.guard(cues);
+            q.guard(face, cues);
         }
         q.aimed = q.selected != 0 || p.held("aim") && !cancel && !defense;
         q.zoom += ((q.aimed as u8 as f32) - q.zoom).clamp(-0.09, 0.07);
@@ -505,21 +576,41 @@ impl Walk {
             };
             q.cooldown = 43;
             cues.push("slip");
-        } else if !cancel && !defense && (pressed("cast") || primary && q.aimed) {
+        } else if !cancel && !defense && (pressed("cast") || primary && q.aimed || q.pending > 0) {
             let i = if q.selected == 3 { 2 } else { 0 };
-            if target.2 {
+            let aim = q.sight;
+            let click = pressed("cast") || primary && q.aimed;
+            let closing = wish.dot((aim.point - pos).normalize_or_zero()) > 0.25;
+            // Bind an early click to that hunter. Never spend it on a second
+            // enemy, on the ground after a lost lock, or after a retreat.
+            if !click && (!q.aimed || previous != aim.hunter || aim.short > 0. && !closing) {
+                q.pending = 0;
+            } else if !q.ready(i) {
+                q.pending = 0;
+                q.miss = 33;
+            } else if aim.short > 0. || !q.can_cast() {
                 q.selected = i as u32 + 1;
                 q.aimed = true;
-            } else if q.ready(i) && q.action == Action::Free {
+                q.pending = if click {
+                    if aim.short == 0. {
+                        24
+                    } else if closing {
+                        150
+                    } else {
+                        0
+                    }
+                } else {
+                    q.pending.saturating_sub(1)
+                };
+            } else {
                 q.spend(i);
                 q.spell = i as u32 + 1;
                 q.act(Action::Draw);
-                q.target = target.0;
-                q.connected = target.1;
+                q.target = aim.point;
+                q.connected = aim.locked();
+                q.victim = aim.hunter;
                 q.cancel();
                 cues.push("gather");
-            } else {
-                q.miss = 33;
             }
         } else if !cancel && !defense && primary && !q.aimed && q.fighting() {
             if q.equip == EQUIPPED
@@ -539,8 +630,13 @@ impl Walk {
             self.choose_finisher(wish);
         }
         let q = &self.quest;
-        if q.cutting() && q.frame + 6 == q.contact_frame() {
-            cues.push(if q.finishing() { "cleave" } else { "slash" });
+        let lead = if q.action == Action::Spin { 8 } else { 6 };
+        if q.cutting() && q.frame + lead == q.contact_frame() {
+            cues.push(match q.action {
+                Action::Spin => "whirl",
+                Action::Finish => "cleave",
+                _ => "slash",
+            });
         }
     }
 }

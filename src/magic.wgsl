@@ -278,6 +278,7 @@ fn smoulder(col:vec3f,eye:vec3f,ray:vec3f,limit:f32,base:vec3f,u:f32)->vec3f{
 }
 
 fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec4f{
+    if(p[0].z==0. && p[1].z==0. && p[2].z==0. && p[4].w==0.){return colour;}
     let m=transpose(exact_globals.view_proj);
     let dx=m[0].xyz/dot(m[0].xyz,m[0].xyz);
     let dy=m[1].xyz/dot(m[1].xyz,m[1].xyz);
@@ -321,7 +322,8 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let burst=centre-eye;
         let v0=ray*clamp(dot(burst,ray),0.,limit)-burst;
         let d0=length(v0);
-        let fringe=veins(room.xz*1.64+room.y)*.14;
+        var fringe=0.;
+        if(around<10.){fringe=veins(room.xz*1.64+room.y)*.14;}
         let front=around-.2-5.8*(1.-exp(-4.4*age))+fringe;
         let tint=mix(vec3f(.16,1.05,2.75),amber,gold);
         let flash=exp(-age*18.);
@@ -330,13 +332,15 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         c+=tint*(flash*key+pulse*pulse*line(front,7.)*.96);
         if(spell>.001){
             if(warm){
-                let a=atan2(room.x,room.z+.001);
-                let r=length(room.xz);
-                let flare=pow(abs(cos(a*8.+age*3.)),23.);
-                let crest=5.9*(1.-exp(-5.*age));
-                let heat=line(r-crest+.27*sin(a*7.+t),6.)*line(room.y+1.12,1.1);
-                let coals=pow(max(0.,sin(a*39.+r*5.+room.y+age*7.)),18.)*line(r-crest,2.);
-                c+=vec3f(2.84,.64,.078)*pulse*(2.*heat+coals+flash*(.42+flare)*line(d0,.46));
+                if(around<11.){
+                    let a=atan2(room.x,room.z+.001);
+                    let r=length(room.xz);
+                    let flare=pow(abs(cos(a*8.+age*3.)),23.);
+                    let crest=5.9*(1.-exp(-5.*age));
+                    let heat=line(r-crest+.27*sin(a*7.+t),6.)*line(room.y+1.12,1.1);
+                    let coals=pow(max(0.,sin(a*39.+r*5.+room.y+age*7.)),18.)*line(r-crest,2.);
+                    c+=vec3f(2.84,.64,.078)*pulse*(2.*heat+coals+flash*(.42+flare)*line(d0,.46));
+                }
                 c+=breaker(sky_eye,ray,limit,h,age,1.);
             }else{
                 c+=breaker(sky_eye,ray,limit,h,age,0.);
