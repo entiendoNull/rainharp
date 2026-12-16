@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_1338,
+    logic: 0x62da_7702_891b_1339,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -40,8 +40,6 @@ pub struct Walk {
     pub gait: f32,
     pub ticks: u32,
     pub footfalls: u32,
-    pub ripple: Vec3,
-    pub ripple_age: u32,
     pub arm_length: f32,
     pub portrait: f32,
     pub quest: Quest,
@@ -60,7 +58,6 @@ fn right(yaw: f32) -> Vec3 {
 impl Walk {
     fn advance(&mut self, input: &Input, args: &Args, cues: &mut quest::Cues) {
         self.ticks = self.ticks.wrapping_add(1);
-        self.ripple_age = self.ripple_age.saturating_add(1);
         let p = input.player(Player(0));
         let held = |name| p.held(name) as u8 as f32;
         let [x, y] = p.axis("look");
@@ -136,7 +133,6 @@ impl Walk {
                 self.quest = Quest {
                     life: quest::MAX_LIFE,
                     mana: 100.,
-                    flow: 1100,
                     ..Quest::default()
                 };
                 self.position = realm::point(246., -1.);
@@ -494,11 +490,9 @@ impl Game for TheGame {
             quest: Quest {
                 life: quest::MAX_LIFE,
                 mana: 100.,
-                flow: 1100,
                 ..Quest::default()
             },
             arm_length: 1.,
-            ripple_age: 120,
             ..Walk::default()
         });
     }

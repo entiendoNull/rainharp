@@ -43,6 +43,11 @@ pub fn drive() -> Scenario {
     };
     let key = |a: &'static str, n| Step::hold(Player(0), a, n);
     Scenario::new("From the terrace to the mountain patrols", start)
+        .expect(check!("dry city paving", |w| {
+            let mut dry = true;
+            rainharp::ward::water(&w, |name, _, _| dry &= name != "@rain");
+            dry
+        }))
         .step(key("right", 522))
         .step(Step::advance(30))
         .step(key("use", 2))
@@ -54,7 +59,7 @@ pub fn drive() -> Scenario {
             .hp
             == 48
             && w.pack.hunters[5].hp == 84))
-        .expect(pin(0xaeb379c0d3ede56c, 0x24524f36c6529ed6))
+        .expect(pin(0x1e7c1e623be1d021, 0x803219cc98442185))
         .step(key("right", 1810))
         .expect(check!("past the city", |w| w.realm.region == 1 && w.rowan.mounted))
         .expect(check!("meadow extends to the middle distance", |w| {
@@ -64,12 +69,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0x72ee728a7d00fc8d, 0xfc5a3a515041b7e2))
+        .expect(pin(0xfa5c8e1310f51d17, 0x726326a2d121203d))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0xe9c70ffe7e974bb6, 0x92b71a125b748c09))
+        .expect(pin(0x5a9f88e85a781aa7, 0x4d6be2c5a3f46c44))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -100,7 +105,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0x4229aafada52fbc9, 0x1412c0fd0679ed4a))
+        .expect(pin(0x2fb13f24ed4106b3, 0x663239977115244a))
 }
 #[test]
 fn the_walk_matches_its_pins() {

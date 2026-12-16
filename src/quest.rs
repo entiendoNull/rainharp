@@ -8,7 +8,6 @@ use exact_game_core::{
 
 pub const HARP: Vec3 = Vec3::new(4.37, 0., -3.38);
 pub const COURT: Vec3 = Vec3::new(177., 0., -1.);
-pub const SEAL: Vec3 = Vec3::new(COURT.x + 8., 0., -1.);
 pub const ENTRY: f32 = COURT.x - 6.6;
 pub const MAX_LIFE: u32 = 6;
 pub const ABILITIES: [&str; 4] = ["upwell", "veil", "sunburst", "renewal"];
@@ -136,7 +135,6 @@ pub struct Quest {
     pub hidden: bool,
     pub retry: u32,
     pub miss: u32,
-    pub flow: u32,
     pub controls: bool,
     pub jolt: u32,
     pub strength: f32,
@@ -171,12 +169,6 @@ impl Quest {
     }
     pub fn aftermath(&self) -> bool {
         self.stage == Stage::Aftermath && self.age < 94
-    }
-    pub fn water(&self) -> f32 {
-        SEAL.x - self.flow as f32 * 0.175
-    }
-    pub fn playing(&self) -> bool {
-        self.flow > 0 && self.water() <= 2.92
     }
     pub fn ready(&self, i: usize) -> bool {
         self.reuse[i] == 0 && self.mana >= COST[i]
@@ -493,9 +485,6 @@ impl Walk {
         }
         if p.pressed("help") {
             q.controls = !q.controls
-        }
-        if q.flow > 0 {
-            q.flow = (q.flow + 1).min(1100);
         }
         if q.action == Action::Free && !q.shoving() {
             if q.fighting() && !riding {

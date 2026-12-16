@@ -15,7 +15,7 @@ from grove import (
     spring,
     tree,
 )
-from mesh import add, curve, grid, group, lathe, mul, orb, patch, radial, ring, tube
+from mesh import add, curve, grid, group, lathe, mul, orb, radial, ring, tube
 from palace import bronze, gold, ivory, light, pearl, pillar, pin, slate
 
 foam = (0.65, 0.95, 0.94)
@@ -217,7 +217,7 @@ def walk():
     for i in range(28):
         x = 5 + i
         for k in (-1, 1):
-            a = 0.314 + rand(0.01, 0.02)
+            a = rand(0.004, 0.009)
             b = 2.46
             color = mul(ivory if (i % 6) else lichen, rand(0.67, 0.92))
             rows = []
@@ -254,40 +254,6 @@ def walk():
                         "gold",
                         0.008,
                     )
-    for i in range(15):
-        x = 5.52 + i * 3.366
-        patch(
-            "stone",
-            [
-                (x, 0.645, 0.009),
-                (x + 3.366, 0.645, 0.009),
-                (x + 3.366, 1.355, 0.009),
-                (x, 1.355, 0.009),
-            ],
-            (0.045, 0.109, 0.137),
-        )
-
-    def bend(d, z):
-        arc = [radial((5.52, 2.15, z), 1.15 - d, -pi / 2 - j * pi / 48) for j in range(25)]
-        return arc + [(4.37 + d, 3.38, z)]
-
-    grid("stone", [bend(-0.355, 0.009), bend(0.355, 0.009)], (0.045, 0.109, 0.137), False)
-    for k in (-1, 1):
-        for d, c, r in [(0.348, gold, 0.024), (0.404, bronze, 0.013)]:
-            tube("gold", [(56.0, 1 + k * d, 0.018)] + bend(k * d, 0.018), r, c)
-    for i in range(36):
-        x = 5.91 + 1.16 * i
-        for k in (-1, 1):
-            curve(
-                "gold",
-                [
-                    (x - 0.24, 1, 0.022),
-                    (x, 1 + k * 0.046, 0.022),
-                    (x + 0.24, 1 + k * 0.24, 0.022),
-                ],
-                0.014,
-                gold,
-            )
     for x in (8, 28):
         arch(x)
 

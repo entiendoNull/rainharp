@@ -316,12 +316,14 @@ fn the_ford_tracks_each_boot_and_galloping_hoof() {
     ] {
         let mut contacts = 0;
         replay(path, if hoof { 2345 } else { 2620 }, |t, s| {
-            if t > 2200 && s.ripple_age == 0 && s.rowan.mounted == hoof {
-                let i = (s.realm.next as usize + 5) % 6;
-                let [x, z, age, strength] = s.realm.rings[i];
-                assert_eq!((x, z, age), (s.ripple.x, s.ripple.z, 0.));
+            let i = (s.realm.next as usize + s.realm.rings.len() - 1) % s.realm.rings.len();
+            let [x, z, age, strength] = s.realm.rings[i];
+            if t > 2200 && age == 0. && strength > 0. {
+                assert_eq!(s.rowan.mounted, hoof);
                 assert_eq!(strength, if hoof { 1. } else { 0.76 });
-                assert_eq!(rainharp::realm::surface(s.ripple), "water");
+                let step = rainharp::realm::point(x, z);
+                assert_eq!(rainharp::realm::surface(step), "water");
+                assert!((step - s.position).length() < 2.);
                 contacts += 1;
             }
         });

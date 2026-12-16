@@ -28,7 +28,7 @@ const ROUTES: &[(f32, f32, f32, f32)] = &[
     (41.9, -8.15, 41.9, -3.82),
 ];
 // Each group looks into its own circle, leaving the gate, stables and
-// channel open. Their feet stay planted throughout an exchange.
+// walkway open. Their feet stay planted throughout an exchange.
 pub const NEIGHBOURS: &[(f32, f32)] = &[
     (34.15, -3.47),
     (35.21, -4.38),

@@ -11,12 +11,11 @@ use exact_game_render_core::{Place, Renderer};
 #[derive(Clone, Copy, Debug, PartialEq, Data)]
 pub struct River {
     time: [f32; 4],
-    boots: [f32; 4],
+    levels: [f32; 4],
     hart: [f32; 4],
     warning: [f32; 4],
     palm: [f32; 4],
     aim: [f32; 4],
-    tide: [f32; 4],
     flash: [f32; 4],
 }
 #[derive(Clone, Copy, Debug, PartialEq, Data)]
@@ -324,7 +323,7 @@ impl Effect for River {
             blend: ParameterKind::Blend,
         },
         SnippetField {
-            name: "boots",
+            name: "levels",
             blend: ParameterKind::Blend,
         },
         SnippetField {
@@ -344,22 +343,17 @@ impl Effect for River {
             blend: ParameterKind::Blend,
         },
         SnippetField {
-            name: "tide",
-            blend: ParameterKind::Blend,
-        },
-        SnippetField {
             name: "flash",
             blend: ParameterKind::Blend,
         },
     ];
     fn parameters(&self, p: &mut Parameters) {
         p.vec4(self.time);
-        p.vec4(self.boots);
+        p.vec4(self.levels);
         p.vec4(self.hart);
         p.vec4(self.warning);
         p.vec4(self.palm);
         p.vec4(self.aim);
-        p.vec4(self.tide);
         p.vec4(self.flash);
     }
 }
@@ -738,15 +732,7 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             103000. + 18000. * cos(t * 6.),
         );
     }
-    if q.flow > 0 {
-        lamp(
-            "Return",
-            Vec3::new(q.water().max(4.37), 0.68, -1.),
-            aqua,
-            89000.,
-        );
-    }
-    if q.playing() && s.position.x < 60. {
+    if s.position.x < 60. {
         lamp(
             "Singing",
             HARP + Vec3::new(0., 1.24, 0.36),
@@ -868,7 +854,6 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
         warning: [warning, q.run, glow, 0.],
         palm: [a.x, a.y, a.z, v],
         aim: [b.x, b.y, b.z, q.aimed as u8 as f32],
-        tide: [q.water(), q.flow as f32, s.position.y, q.hurt as f32],
         flash: [
             s.position.x,
             s.position.z,
@@ -885,7 +870,7 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
             enabled("fire") as u8 as f32,
             enabled("falls") as u8 as f32,
         ],
-        boots: [s.ripple.x, s.ripple.z, s.ripple_age as f32 / 60., q.hart.y],
+        levels: [s.position.y, q.hurt as f32, 0., q.hart.y],
     });
     if enabled("water") {
         let cam = s.camera().pose;

@@ -412,7 +412,7 @@ impl Walk {
             self.heading = r.heading;
             return true;
         }
-        // Come alongside the channel as Rowan approaches either narrow gate.
+        // Centre Rowan on the path through either narrow gate.
         let mut wish = if r.braking {
             Vec3::ZERO
         } else {

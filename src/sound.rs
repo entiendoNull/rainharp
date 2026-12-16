@@ -5,12 +5,6 @@ use exact_game_core::{GlobalOut, World};
 pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     let d = (s.position - exact_game_core::math::Vec3::new(-2.55, 0., -3.35)).length();
     let q = s.quest;
-    let current = if q.flow > 0 {
-        (1. + (s.position.x - q.water()).min(0.) * 0.6).max(0.)
-            / (1. + 0.67 * (s.position.z + 1.).abs())
-    } else {
-        0.
-    };
     // Keep playback moving under the cast so the next downbeat still lands.
     let hit = crate::ward::ease(1. - crate::ward::contact(s) / 34.);
     let surge = if q.fighting() {
@@ -31,10 +25,6 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
             ));
     }
     for (name, gain) in [
-        (
-            "channel",
-            0.152 * current * (1. - crate::ward::ease((s.position.x - 48.) / 8.)),
-        ),
         (
             "spill",
             space * (0.105 - s.position.z * 0.004).max(0.)
@@ -62,23 +52,9 @@ impl Walk {
         hoof: bool,
         gain: f32,
     ) -> (String, f32, u32) {
-        let radius = (p - exact_game_core::math::Vec3::new(-2., 0., -1.)).length();
-        let city = (3.38..3.93).contains(&radius)
-            || (self.quest.flow > 0
-                && p.x > self.quest.water().max(4.37)
-                && p.x < 55.55
-                && (p.z + 1.).abs() < 0.38);
-        let floor = if city {
-            "water"
-        } else {
-            crate::realm::surface(p)
-        };
+        let floor = crate::realm::surface(p);
         if floor == "water" {
-            self.ripple = p;
-            self.ripple_age = 0;
-            if !city {
-                self.realm.ripple(p, hoof);
-            }
+            self.realm.ripple(p, hoof);
         }
         self.footfalls = self.footfalls.wrapping_add(1);
         let gain = gain
@@ -160,7 +136,6 @@ pub fn bank() -> exact_game_audio::Audio {
         ("unsling", 1),
         ("stone", 2),
         ("ash", 2),
-        ("channel", 6),
         ("slip", 1),
         ("resolve", 5),
     ] {
@@ -187,7 +162,6 @@ pub fn bank() -> exact_game_audio::Audio {
                             * (0.86 + 0.12 * (phase * 0.625).sin() + 0.09 * (phase * 1.5).sin())
                     }
                     "coals" => low * 0.72 + v * pop * 0.86 + mid * 0.064,
-                    "channel" => 0.67 * low + 0.56 * mid + 0.19 * pop * v,
                     "unsling" => {
                         let draw = (-14. * (t - 0.113).abs()).exp();
                         draw * ((v - mid) * 0.084 + mid * 0.49 + low * 0.46)
@@ -209,7 +183,7 @@ pub fn bank() -> exact_game_audio::Audio {
                     }
                     _ => unreachable!(),
                 };
-                let gate = if matches!(name, "channel" | "spill" | "coals") {
+                let gate = if matches!(name, "spill" | "coals") {
                     1.
                 } else {
                     ((len as f32 - t) * 16.).min(1.) * (t * 1000.).min(1.)

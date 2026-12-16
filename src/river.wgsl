@@ -155,14 +155,6 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                 let r=reflect(ray,vec3f(0.,1.,0.));
                 c=mix(c,c*.61+vec3f(.22,.31,.38)*pow(1.-abs(ray.y),2.2),wet);
                 c+=vec3f(.12,.083,.045)*wet*pow(dark,5.);
-                let drain=length(world.xz-vec2f(-2.,-1.));
-                if(drain>3.45 && drain<3.86 && p[0].y>0.){
-                    let wave=length(world.xz-p[1].xy)-p[1].z*.93;
-                    let ripple=cos(wave*71.)*exp(-abs(wave)*13.)*(1.-smoothstep(.42,1.1,p[1].z));
-                    let current=rh_variation(vec2f(32.*drain,world.x+world.z+1.6*t));
-                    let glint=smoothstep(.42,.88,current+.32*ripple);
-                    c=mix(c,vec3f(.025,.16,.152),.58)+vec3f(.68,.81,.82)*glint*.65;
-                }
             }
             if(world.z< -28. && world.z> -39. && abs(world.x-7.)<10. && world.y<10.6 && world.y> -1.65){
                 let flow=rh_fbm(vec2f(world.x*1.32+world.z*.7,world.y*.21));
@@ -204,7 +196,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         c=mix(c,vec3f(.63,.91,.98),fade*(.34+rh_variation(veil.xy*.6-vec2f(t*.22,t*.09))));
     }
     if(eye.x<67. && eye.z< -25.){
-        let near=1.-smoothstep(2.9,8.5,distance(p[7].xy,vec2f(7.,-48.35)));
+        let near=1.-smoothstep(2.9,8.5,distance(p[6].xy,vec2f(7.,-48.35)));
         let core=vec3f(7.,12.93+1.16*near+.073*sin(t*2.1),-48.35)-eye;
         let d=length(core-ray*clamp(dot(core,ray),0.,dist));
         let wave=sin(t*3.-d*23.);
@@ -260,36 +252,6 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let drift=fract(t*1.13+world.x*4.+world.y*.9);
         let note=1.-smoothstep(.0,.13,abs(drift-.35));
         c+=vec3f(.49,.86,.92)*note*smoothstep(.04,.33,c.b-c.r);
-    }
-    // Follow the pulse along the inlaid bed. Caustics slide faster at the
-    // middle of the run and break up at the bronze lips.
-    let tide=p[6];
-    if(tide.y>0. && abs(world.y)<.085 && world.x>3.9 && world.x<55.55 && world.z> -3.4){
-        var bank=world.z+1.;
-        var path_length=world.x;
-        if(world.x<5.52){
-            let v=world.xz-vec2f(5.52,-2.15);
-            bank=length(v)-1.15;
-            path_length=5.52-1.15*atan2(-v.x,v.y);
-            if(v.y<0.){bank=4.37-world.x;path_length=3.714+v.y;}
-        }
-        let edge=bank;
-        bank=abs(bank);
-        let front=path_length-tide.x;
-        if(bank<.4 && front>-.14){
-            let path=path_length+t*(2.37-bank*2.1);
-            let u=vec2f(path*1.63,edge*13.);
-            let foam=rh_variation(u);
-            let line=rh_noise(vec2f(.79*path,edge*23.+foam*2.4));
-            let sky=vec3f(.33,.67,.67)*(1.-abs(ray.y));
-            let glint=smoothstep(.48,.91,line)*smoothstep(.26,.64,foam);
-            let boot=length(world.xz-p[1].xy)-p[1].z*.97;
-            let ripple=cos(boot*86.)*exp(-abs(boot)*9.)*(1.-smoothstep(.42,.93,p[1].z));
-            let surge=exp(-abs(front)*1.52)+smoothstep(.23,.36,bank)*foam;
-            let shimmer=.5+.5*cos(edge*34.+foam*9.+line*5.);
-            let flow=vec3f(.002,.104,.141)+sky*(.12+.32*foam)+vec3f(.46,.86,.92)*(glint*1.27+surge*.56+.14*ripple+.157*shimmer);
-            c=mix(c,flow,smoothstep(-.13,.14,front+.18*line)*(1.-smoothstep(.293,.362,bank)));
-        }
     }
     let h=p[2].xy;
     let facing=p[2].zw;
@@ -348,17 +310,17 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let f=fract(t*.84);
         c+=vec3f(.23,.89,1.)*(.72*exp(-length(v)*2.8)+.39*exp(-abs(length(v)-f*1.4)*53.)*(1.-f));
     }
-    if(p[7].z>.001){
-        let heart=vec3f(p[7].x,tide.z+.93,p[7].y)-eye;
+    if(p[6].z>.001){
+        let heart=vec3f(p[6].x,p[1].x+.93,p[6].y)-eye;
         let delta=ray*clamp(dot(heart,ray),0.,dist)-heart;
-        let heal=p[7].z;
+        let heal=p[6].z;
         let angle=atan2(delta.x,delta.z+.001);
         let helix=sin(angle*3.+delta.y*5.+t*9.);
         let ring=exp(-27.*abs(length(delta.xz)-.96))*exp(-5.*abs(delta.y+1.-2.8*(1.-heal)));
         let veil=exp(-abs(length(delta)-1.04-helix*.12)*12.);
         c+=vec3f(.066,1.,.303)*heal*(veil*(.45+.32*helix)+ring);
     }
-    c+=vec3f(.42,.046,.017)*smoothstep(41.,65.,tide.w)*smoothstep(.23,.64,length(point-.5));
+    c+=vec3f(.42,.046,.017)*smoothstep(41.,65.,p[1].y)*smoothstep(.23,.64,length(point-.5));
     let shadow=1.-smoothstep(.07,.55,dot(c,vec3f(.22,.68,.10)));
     let adjusted=c*mix(vec3f(1.18,1.062,.98),vec3f(.78,.93,1.),shadow);
     return vec4f(max(adjusted-vec3f(.008,.01,.009),vec3f(.0)),colour.a);

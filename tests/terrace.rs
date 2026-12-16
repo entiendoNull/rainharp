@@ -26,25 +26,22 @@ fn diagonals_do_not_add_speed() {
     assert!(travel(&["forward", "sprint"], 18) > straight);
 }
 #[test]
-fn the_water_channel_keeps_the_last_step_for_ripples() {
-    let mut sim = Sim::new::<TheGame>(Args::default(), SEED, IDENTITY).unwrap();
-    for name in ["forward", "walk"] {
-        sim.input(InputEvent {
-            at: sim.tick(),
-            player: Player(0),
-            kind: InputKind::Pressed(name.to_string()),
-        })
-        .unwrap();
-    }
-    let mut hits = 0;
-    for _ in 0..208 {
-        sim.step(1);
-        let state = sim.world().resource::<rainharp::Walk>();
-        if state.ripple_age == 0 {
-            hits += 1;
+fn the_terrace_and_market_have_stone_under_boot_and_hoof() {
+    use exact_game_core::math::Vec3;
+    let sim = Sim::new::<TheGame>(Args::default(), SEED, IDENTITY).unwrap();
+    let mut s = *sim.world().resource::<rainharp::Walk>();
+    for p in [
+        Vec3::new(1.65, 0., -1.),
+        rainharp::quest::HARP,
+        Vec3::new(4.5, 0., -1.),
+        Vec3::new(18., 0., -1.),
+        Vec3::new(55., 0., -1.),
+    ] {
+        for (hoof, sound) in [(false, "bootstone"), (true, "hoofstone")] {
+            assert_eq!(s.footstep(p, hoof, 1.).0, sound, "{p:?}");
         }
     }
-    assert!((1..=2).contains(&hits), "water footfalls {hits}");
+    assert_eq!(s.realm.rings, [[0.; 4]; 6]);
 }
 
 #[test]

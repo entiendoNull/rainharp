@@ -28,7 +28,6 @@ fn socket(s: &Walk, bytes: &[u8], frame: u32) -> Vec3 {
     traveller::placement(s).transform(Vec3::new(v(0), v(1), v(2)))
 }
 pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
-    let q = s.quest;
     let t = s.ticks as f32 / 60.;
     s.tack(&mut add);
     for (i, [x, z, age, power]) in s.realm.rings.into_iter().enumerate() {
@@ -54,14 +53,15 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     if s.position.x < 55. && s.position.z < -17. {
         lily(s, t, &mut add);
     }
-    if q.playing() && s.position.x < 65. {
-        let v = 1.;
-        let mut a = at(
-            HARP + Vec3::new(0., 1.65, 0.04),
-            pitch(0.082 * sin(t * 11.)),
+    if s.position.x < 65. {
+        add(
+            "@note",
+            0,
+            at(
+                HARP + Vec3::new(0., 1.65, 0.04),
+                pitch(0.082 * sin(t * 11.)),
+            ),
         );
-        a.scale = Vec3::ONE * v;
-        add("@note", 0, a);
     }
 }
 
@@ -275,28 +275,6 @@ pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
                     q.hart + Vec3::new(r * cos(a), h, r * sin(a)),
                     (0.023 + 0.015 * sin(k * 2.9)) * rise,
                     a,
-                ),
-            );
-        }
-    }
-    if q.flow > 0 {
-        for i in 0..63 {
-            let k = i as f32;
-            let mut x = crate::quest::SEAL.x - (t * 3.1 + k * 3.21) % (crate::quest::SEAL.x - 4.42);
-            if i < 17 && q.water() > 4.37 {
-                x = q.water() + 0.93 * sin(k)
-            }
-            if x > 55. || x < q.water() || (x - s.position.x).abs() > 19. {
-                continue;
-            }
-            let h = (t * 1.7 + k * 1.38) % 1.;
-            add(
-                "@rain",
-                i + 180,
-                bead(
-                    Vec3::new(x, 0.052 + 0.16 * sin(h * PI), -1. + 0.23 * sin(k * 3.43)),
-                    0.022 * sin(h * PI),
-                    k + t,
                 ),
             );
         }

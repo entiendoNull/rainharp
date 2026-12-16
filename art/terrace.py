@@ -293,7 +293,7 @@ def patio():
                 )
         if j % 3 == 0:
             garden((-7.56, 6.42, 0) if j == 12 else p if j else (5.66, -1.65, 0), 13, 0.44)
-    # A shallow channel cut in the blue band of the paving.
+    # Bronze borders around the blue stone inlay.
     for s in (3.45, 3.86):
         ring("gold", center, s, 0.012, bronze, 160)
     group("Sanctuary")

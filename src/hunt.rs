@@ -666,7 +666,6 @@ impl Walk {
             *q = Quest {
                 life: MAX_LIFE,
                 mana: 100.,
-                flow: 1100,
                 retry: 180,
                 hidden: q.hidden,
                 steady: q.steady,

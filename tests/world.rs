@@ -201,7 +201,7 @@ fn defeat_keeps_felled_patrols_down_and_returns_rowan() {
     assert_eq!(s.quest.life, MAX_LIFE);
     assert!(s.position.x < 440. && s.can_mount());
     assert_eq!(s.pack.hunters[0].hp, 0);
-    assert!(s.quest.playing());
+    assert_eq!(s.quest.stage, Stage::Explore);
 }
 
 #[test]

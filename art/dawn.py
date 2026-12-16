@@ -245,6 +245,8 @@ def arm(j, chest, goal, hand, pole):
     # Distribute twist through the sleeve as in Rimewatch's seated rig.
     upper = align(chest, a, upper)
     lower = align(upper, b, lower)
+    if hand is None:
+        return [chest.inv() * upper, upper.inv() * lower, R.identity()]
     forearm = align(hand, b, lower)
     roll = (lower.inv() * forearm).as_rotvec() @ (b / np.linalg.norm(b))
     upper = upper * R.from_rotvec(0.32 * roll * a / np.linalg.norm(a))
@@ -618,18 +620,20 @@ def cut(end, name, keys):
         hands = []
         for side, j in [(-1, 6), (1, 12)]:
             if side > 0 and spin:
-                high = smooth((t - 29) / 15) * smooth((67 - t) / 14)
+                # Lead the turn with the elbow. As the chest rolls forward,
+                # leave the hand high and behind until the front leg pushes up.
+                high = smooth((t - 21) / 15) * smooth((71 - t) / 15)
                 sweep = smooth((t - 11) / 14)
-                balance = angles(turn, 0).apply(
+                plane = angles(turn + 0.44 * (twist - turn) + 10 * high, 0)
+                balance = plane.apply(
                     [
-                        0.32 - 0.16 * high,
-                        -0.17 + 0.554 * high,
-                        0.21 - 0.36 * sweep - 0.12 * high,
+                        0.32 - 0.111 * high,
+                        -0.17 + 0.538 * high,
+                        0.21 - 0.36 * sweep - 0.108 * high,
                     ]
                 )
-                free = angles(turn, 12 + high * 36, 57 + 59 * high)
-                elbow = angles(turn, 0).apply([0.24, -0.86, -0.83])
-                chain = arm(12, chest, balance, free, elbow)
+                elbow = plane.apply([0.58, -0.64, -0.83])
+                chain = arm(12, chest, balance, None, elbow)
                 rot[12:15] = mix(rot[12:15], R.concatenate(chain), w)
                 continue
             if side > 0 and not heavy:
@@ -678,7 +682,14 @@ def cut(end, name, keys):
         assert np.allclose(roots[[0, -1]], end[0])
         assert np.allclose(np.abs((q[[0, -1]] * end[1]).sum(axis=2)), 1.0)
     if spin:
+        # The free hand must clear the head and stay behind it from contact
+        # through the low pose, even as the chest turns past the hips.
+        hand, _ = palm(roots, q, 12)
         hip = R.from_quat(q[:, 0])
+        chest = hip * R.from_quat(q[:, 1])
+        neck = roots + hip.apply([0, 0.202, 0]) + chest.apply([0, 0.406, 0])
+        reach = (hand - neck)[hit:57]
+        assert reach[:, 1].min() > 0.28 and reach[:, 2].max() < -0.36, reach
         knees = []
         boots = []
         for side, j in [(-1, 3), (1, 9)]:
