@@ -59,6 +59,7 @@ fn main() -> Result<(), String> {
     let mut poses = std::io::BufWriter::new(std::fs::File::create("target/walk.tsv").unwrap());
     let mut pipe = std::io::stdout().lock();
     let survey = std::env::var_os("RAINHARP_SURVEY").is_some();
+    let audio_only = std::env::var_os("RAINHARP_AUDIO_ONLY").is_some();
     // A Blender key covers two ticks. The quest film shows both of them.
     let every_tick = std::env::var("RAINHARP_RATE").as_deref() == Ok("60");
     let mut previous = None;
@@ -73,7 +74,7 @@ fn main() -> Result<(), String> {
                 world.follow()?;
             }
             world.session.advance(1)?;
-            if !survey && (every_tick || subframe == 1) {
+            if !survey && !audio_only && (every_tick || subframe == 1) {
                 let Shown::Done(Some(pixels)) = world.draw(1., true, &mut |_| {})? else {
                     return Err("fix: restore the offscreen Metal display".into());
                 };

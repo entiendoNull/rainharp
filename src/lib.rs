@@ -366,7 +366,12 @@ impl Game for TheGame {
             }
         }
         for name in cues {
-            sound::cue(w, name, 0.6, 1.);
+            let gain = match name {
+                "storm" | "release" | "break" => 0.81,
+                "gather" | "swell" | "deflect" | "ward" => 0.72,
+                _ => 0.6,
+            };
+            sound::cue(w, name, gain, 1.);
         }
         if let Some(name) = step {
             sound::cue(w, name, 0.22, 0.9 + (ticks % 7) as f32 * 0.031);

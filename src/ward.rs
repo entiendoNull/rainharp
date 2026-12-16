@@ -81,8 +81,7 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     if !q.released() || q.clock < 34 {
         return;
     }
-    // A living spring emerges from the broken shell, turns and bounds
-    // out through the spray. The flash and water spiral bridge the change.
+    // The hart rises through the shell fragments, then bounds out of the hollow.
     let f = q.clock as f32;
     let turn = ease((f - 54.) / 32.);
     let face = q.facing + atan_diff(-0.49 - q.facing) * turn;
@@ -198,7 +197,7 @@ pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
         scale: Vec3::ONE * size.max(0.0001),
         rotation: yaw(spin) * pitch(spin * 1.73),
     };
-    if let Some((a, b, v)) = stream(s) {
+    if let Some((a, b, v)) = stream(s).filter(|_| !q.released()) {
         let axis = (b - a).normalize_or_zero();
         let mut side = axis.cross(Vec3::Y).normalize_or_zero();
         if side.length() < 0.1 {
@@ -262,7 +261,7 @@ pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
         }
     }
     let timer = contact(s);
-    if q.fighting() && q.beat == Beat::Open || timer < 58. {
+    if q.fighting() && (q.beat == Beat::Open || timer < 58.) {
         let rise = if timer < 58. {
             1.
         } else {

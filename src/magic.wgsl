@@ -132,6 +132,127 @@ fn streak(a:vec3f,b:vec3f,ray:vec3f,limit:f32)->f32{
     return length(p-ray*clamp(dot(p,ray),0.,limit));
 }
 
+// Split a discharge at successively smaller scales. Leave the kinks sharp.
+fn fissure(x:f32,seed:f32)->f32{
+    let b=floor(x);
+    return mix(hash2(vec2f(b,seed)),hash2(vec2f(b+1.,seed)),fract(x))-.5;
+}
+fn fork(x:f32,seed:f32)->f32{
+    return fissure(x,seed)+.43*fissure(x*3.6,seed+7.)+.18*fissure(x*12.7,seed+3.)
+        +.077*fissure(x*34.,seed+9.);
+}
+
+// The current starts at the animated palm. The two outer strands sweep
+// into the centre as the water reaches the shell.
+fn conduit(eye:vec3f,ray:vec3f,limit:f32,hand:vec3f,end:vec3f,u:f32,t:f32)->vec3f{
+    let a=hand-eye;
+    let ab=end-hand;
+    let axis=normalize(ab+vec3f(.00001));
+    let side=normalize(cross(axis,vec3f(0.,1.,.00001)));
+    let up=cross(side,axis);
+    let ortho=ab-ray*dot(ray,ab);
+    let f=clamp(-dot(ortho,a)/max(.0001,dot(ortho,ortho)),0.,u);
+    let p=a+ab*f;
+    let d=clamp(dot(p,ray),0.,limit);
+    let v=d*ray-p;
+    let dist=length(v);
+    let ball=length(a-ray*clamp(dot(a,ray),0.,limit));
+    if(min(dist,ball)>1.35){return vec3f(0.);}
+    let w=smoothstep(.01,.63,u);
+    let theta=f*13.4-t*28.;
+    let bend=sin(3.14159*f)*(1.-.6*u);
+    let polar=side*cos(theta)+up*sin(theta);
+    let kink=side*fork(f*7.,floor(t*14.))*bend*.32;
+    let r=length(v-kink);
+    let outer=min(length(v-.48*bend*polar),length(v+.48*bend*polar));
+    let flare=pow(u,3.);
+    let coil=length(v-.23*bend*polar.yzx);
+    let pool=line(ball-.12-.13*u,44.)+line(ball,4.)+3.*line(ball,15.);
+    return w*(aqua*(pool+.78*line(r,7.)+1.58*line(outer,62.))
+        +vec3f(1.7,3.8,5.2)*line(r,37.)*(.44+flare)
+        +amber*(line(coil,62.)+.17*pool));
+}
+
+// The three channels meet at chest height. Measure each against the scene
+// depth so limbs, columns and the foreground bank occlude the discharge.
+fn skyfall(eye:vec3f,ray:vec3f,limit:f32,centre:vec3f,age:f32,gold:f32)->vec3f{
+    let v=centre-eye;
+    let side=normalize(vec3f(-v.z,0.,v.x)+vec3f(.0001,0.,0.));
+    let ahead=cross(side,vec3f(0.,1.,0.));
+    let dist=dot(v.xz,ray.xz)/max(.0001,dot(ray.xz,ray.xz));
+    let local=dist*ray-v;
+    if(local.y< -1.5 || dist<0. || length(local.xz)>5.){return vec3f(0.);}
+    let height=local.y;
+    let energy=exp(-5.3*age)+.56*line(age-.145,33.);
+    let fork_time=floor(age*12.);
+    let seed=5.+fork_time*11.;
+    let color=mix(vec3f(.09,.64,2.4),vec3f(2.2,.73,.11),gold);
+    var glow=vec3f(0.);
+    for(var i=0;i<3;i++){
+        let k=f32(i);
+        let signum=select(-1.,1.,i==1);
+        let split=select(0.,signum,i>0);
+        let y=height+select(0.,.39,i==2);
+        let x=fork(y*1.82,seed+2.*k)*.58*min(1.,abs(y)*1.8);
+        let span=split*(.74+.63*abs(y))*(1.-exp(-abs(y)*1.9));
+        let z=.28*fissure(y*3.,seed+4.+k);
+        let p=v+side*(x+span)+ahead*z+vec3f(0.,height,0.);
+        let r=length(ray*clamp(dot(p,ray),0.,limit)-p);
+        let width=select(1.,.38,i>0);
+        let trail=line(r,19./width);
+        let spark=line(r,76./width);
+        glow+=width*(color*(1.9*trail+line(r,4.7))+vec3f(7.,8.,8.)*spark);
+    }
+    return glow*energy*(1.-smoothstep(.32,.54,age));
+}
+
+// A ragged, fast front followed by a much slower crest and a dark trough.
+// The water and spray ride cylinders in world space, not a screen overlay.
+fn breaker(eye:vec3f,ray:vec3f,limit:f32,at:vec2f,age:f32,gold:f32)->vec3f{
+    let v=eye-vec3f(at.x,0.,at.y);
+    let aa=max(.00001,dot(ray.xz,ray.xz));
+    let b=dot(ray.xz,v.xz);
+    let speed=1.-exp(-4.3*age);
+    let rad=.38+speed*(4.15+1.14*gold);
+    let det=b*b-aa*(dot(v.xz,v.xz)-rad*rad);
+    let tint=mix(aqua,vec3f(2.85,1.53,.39),gold);
+    var foam=vec3f(0.);
+    let envelope=smoothstep(0.,.048,age)*(1.-smoothstep(.18,.93,age));
+    if(det>0.){
+        for(var i=0;i<2;i++){
+            let d=(-b+select(-1.,1.,i==1)*sqrt(det))/aa;
+            let p=v+ray*d;
+            if(d<=0. || d>limit || p.y<0. || p.y>2.65){continue;}
+            let n=p.xz/rad;
+            let curl=veins(n*9.+vec2f(.3,-.56)*(p.y*2.-age*7.));
+            let brush=grain(n*82.+p.y*2.7-age*4.);
+            let angle=atan2(n.x,n.y+.00001);
+            let crests=pow(.5+.5*cos(angle*15.+11.*curl),4.);
+            let height=(.12+curl*.52+crests*.83)*(.35+brush)*(1.+gold*.5)*envelope;
+            let y=p.y-height;
+            let spray=line(y,24.)*(.24+brush*brush*1.5);
+            let water=(1.-smoothstep(-.25,.04,y))*(.19+curl*.29+brush*.46);
+            let fragment=step(.73,brush)*line(y-.32*curl,34.);
+            let fade=smoothstep(0.,.12,limit-d)*smoothstep(0.,.6,det);
+            foam+=fade*(tint*(spray+fragment)+lapis*water)*select(.62,1.,i==1);
+        }
+    }
+    let floor_pos=v+ray*limit;
+    if(abs(floor_pos.y)<.13){
+        let p=floor_pos.xz;
+        let r=length(p);
+        let n=p/max(.001,r);
+        let phase=atan2(n.x,n.y+.00001);
+        let shock=r-rad+(.07*sin(phase*11.)+.12*fissure(phase*19.,1.));
+        let wake=line(shock,11.)+1.26*line(shock+.17,43.)+.54*line(shock+.42,19.);
+        let stream=phase*8.+1.2*fork(r*4.,5.)+sin(phase*13.);
+        let cracks=line(sin(stream),29.)+line(sin(stream*.5+r),15.)*.32;
+        let scale=smoothstep(.2,.82,r)*(1.-smoothstep(rad-.8,rad+.1,r));
+        foam+=tint*(wake+cracks*scale*1.77)+lapis*.59*line(shock+.26,3.);
+    }
+    return foam*envelope;
+}
+
 fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec4f{
     let m=transpose(exact_globals.view_proj);
     let dx=m[0].xyz/dot(m[0].xyz,m[0].xyz);
@@ -144,23 +265,70 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     var c=colour.rgb;
     let t=p[1].w;
     let h=p[2].xy;
+    let charge=p[4].w;
+    let spell=p[5].w;
+    let lift=p[6].w;
+    let victory=p[2].w;
+    let damage=p[2].z;
+    let centre=vec3f(h.x,1.42,h.y);
+    let room=eye+ray*limit-centre;
+    let around=length(room);
+    let pulse=max(spell,damage);
+    let prime=max(lift,charge);
+    // Let the shadow move out from the contact and leave the actors legible.
+    let shade=smoothstep(1.1,4.7,around);
+    let gather=max(.73*prime,.56*smoothstep(.42,.98,pulse));
+    c*=mix(vec3f(1.),vec3f(.20,.32,.49),shade*gather);
+    if(charge>.001 && p[7].w>.5){
+        c+=conduit(eye,ray,limit,p[3].xyz,centre,charge,t);
+    }
+    if(prime>.001 && abs(room.y+1.42)<.12 && around<6.){
+        let r=length(room.xz);
+        let a=atan2(room.x,room.z+.00001);
+        let radius=.49+3.12*(1.-prime);
+        let leaves=abs(sin(a*6.+t*1.7));
+        let ring=line(r-radius,51.)+.45*line(r-radius+.24,85.);
+        let petals=line(r-radius*(.85+.22*leaves),48.);
+        c+=mix(aqua,amber,lift)*prime*(ring*1.83+petals+.5*line(r-radius,6.));
+    }
+    if(pulse>.001){
+        let age=1.-pulse;
+        let gold=select(0.,.76+.24*victory,damage>.001);
+        let burst=centre-eye;
+        let v0=ray*clamp(dot(burst,ray),0.,limit)-burst;
+        let d0=length(v0);
+        let fringe=veins(room.xz*1.64+room.y)*.14;
+        let front=around-.2-5.8*(1.-exp(-4.4*age))+fringe;
+        let tint=mix(vec3f(.16,1.05,2.75),amber,gold);
+        let flash=exp(-age*18.);
+        let key=line(d0,3.8)*4.+line(d0,1.56)*line(v0.y,34.)*5.25;
+        c*=1.-.54*pulse*line(front+.59,1.46);
+        c+=tint*(flash*key+pulse*pulse*line(front,7.)*.96);
+        if(spell>.001){
+            c+=breaker(eye,ray,limit,h,age,0.);
+            if(age<.54){c+=skyfall(eye,ray,limit,centre,age,0.);}
+        }else if(victory>.5){
+            // A warm radial fracture collapses to the hart's heart.
+            let turn=atan2(room.y,dot(room.xz,normalize(burst.zx*vec2f(1.,-1.)+.00001))+.00001);
+            let spoke=pow(abs(cos(turn*11.+fissure(turn*19.,1.))),19.);
+            let sparks=line(around-1.6*age,1.9)*spoke*(1.-smoothstep(.09,.31,age));
+            let caustic=line(d0-.63,11.)*line(age-.45,6.);
+            c+=amber*(sparks*.87+caustic*.45+line(d0,3.8)*.26)*pulse;
+        }
+    }
     if(p[0].z>.001){
         let dir=h-p[0].xy;
         let axis=vec3f(dir.x,0.,dir.y)/max(.001,length(dir));
         let origin=vec3f(p[0].x,1.16,p[0].y);
         c+=veil(eye,ray,limit,origin,axis,p[0].z,p[0].w,t);
     }
-    if(p[1].z>.001){
+    if(p[1].z>.001 && victory<.5){
         c+=spring(eye,ray,limit,p[1].xy,p[1].z,t,0.);
     }
-    if(p[2].z>.001){
-        let life=p[2].z;
-        let age=1.-life;
-        let burst=vec3f(h.x,1.42,h.y)-eye;
-        let r=length(burst-ray*clamp(dot(burst,ray),0.,limit));
-        let front=r-.18-3.85*(1.-exp(-5.*age));
-        c+=mix(aqua,amber,.72)*life*life*(.56*line(front,5.)+.96*line(front,53.));
-        if(p[2].w>.5){c+=spring(eye,ray,limit,h,life,t,1.)*.82;}
+    if(damage>.001){
+        let ring=length(room.xz)-6.4*(1.-exp(-5.*(1.-damage)));
+        let floorMask=1.-smoothstep(.06,.3,abs(room.y+1.42));
+        c+=amber*floorMask*(1.72*line(ring,23.)+.47*line(ring+.34,44.))*damage;
     }
     if(p[3].w>.001){
         let a=p[3].xyz-eye;

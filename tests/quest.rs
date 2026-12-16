@@ -430,3 +430,44 @@ fn the_veil_checks_the_sweep_before_the_arm_crosses_its_surface() {
     assert_eq!(contacts, 1);
     assert_eq!(state(&s).quest.beat, Beat::Tired);
 }
+
+#[test]
+fn the_storm_and_both_impacts_sound_on_contact_only() {
+    use rainharp::quest::{Action, Quest, COURT};
+    let mut w = Walk {
+        position: COURT,
+        quest: Quest {
+            stage: Stage::Fight,
+            hart: COURT + exact_game_core::math::Vec3::X * 2.,
+            beat: Beat::Tired,
+            action: Action::Draw,
+            frame: 17,
+            connected: true,
+            seams: 2,
+            ..Quest::default()
+        },
+        ..Walk::default()
+    };
+    let mut cues = Vec::new();
+    w.resolve(&mut cues);
+    assert!(cues.is_empty());
+    w.quest.frame = 18;
+    w.resolve(&mut cues);
+    assert_eq!(cues, vec!["storm"]);
+    assert_eq!(w.quest.beat, Beat::Open);
+    for (action, impact) in [(Action::Swing, "break"), (Action::Finish, "release")] {
+        w.quest.beat = Beat::Open;
+        w.quest.action = action;
+        w.quest.frame = w.quest.contact_frame() - 1;
+        cues.clear();
+        w.resolve(&mut cues);
+        assert!(cues.is_empty());
+        w.quest.frame += 1;
+        w.resolve(&mut cues);
+        assert_eq!(cues, vec![impact]);
+        w.quest.frame += 1;
+        cues.clear();
+        w.resolve(&mut cues);
+        assert!(cues.is_empty());
+    }
+}

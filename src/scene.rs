@@ -93,16 +93,42 @@ fn magic(s: &Walk) -> Option<Magic> {
     let contact = ward::contact(s);
     let offset = q.frame as i32 - q.contact_frame() as i32;
     let cutting = q.cutting() && (-10..=15).contains(&offset);
-    if !cutting && q.shield == 0 && q.resonance == 0 && contact >= 53. {
+    let drawing = q.fighting() && q.action == Action::Draw && q.frame < 18;
+    let lift = q.action == Action::Finish && q.frame < FINISH;
+    if !cutting && !drawing && !lift && q.shield == 0 && q.resonance == 0 && contact >= 53. {
         return None;
     }
-    let trace = |ago| {
-        if !cutting {
-            return [0.; 4];
-        }
-        let v = ward::tip_at(s, q.frame.saturating_sub(ago));
-        let power = ward::ease((offset + 10) as f32 / 7.) * ward::ease((15 - offset) as f32 / 11.);
-        [v.x, v.y, v.z, power]
+    // Position samples use xyz. The fourth components carry the envelopes
+    // so the hand, blade and storm all fit in Exact's eight effect uniforms.
+    let trace = |ago, value| {
+        let v = if cutting {
+            ward::tip_at(s, q.frame.saturating_sub(ago))
+        } else {
+            Vec3::ZERO
+        };
+        [v.x, v.y, v.z, value]
+    };
+    let power = ward::ease((offset + 10) as f32 / 7.) * ward::ease((15 - offset) as f32 / 11.);
+    let charge = if drawing {
+        (q.frame + 1) as f32 / 18.
+    } else {
+        0.
+    };
+    let storm = if q.fighting() && q.beat == Beat::Open {
+        (1. - q.clock as f32 / 64.).max(0.)
+    } else {
+        0.
+    };
+    let gather = if lift {
+        ward::ease(q.frame as f32 / FINISH as f32)
+    } else {
+        0.
+    };
+    let tip = if drawing {
+        let (hand, _, _) = ward::stream(s)?;
+        [hand.x, hand.y, hand.z, 0.]
+    } else {
+        trace(0, if cutting { power } else { 0. })
     };
     Some(Magic {
         ward: [s.position.x, s.position.z, q.veil_radius(), q.surge()],
@@ -118,11 +144,11 @@ fn magic(s: &Walk) -> Option<Magic> {
             (1. - contact / 53.).max(0.),
             q.released() as u8 as f32,
         ],
-        trace: trace(0),
-        one: trace(2),
-        two: trace(4),
-        three: trace(6),
-        four: trace(8),
+        trace: tip,
+        one: trace(2, charge),
+        two: trace(4, storm),
+        three: trace(6, gather),
+        four: trace(8, q.connected as u8 as f32),
     })
 }
 impl Effect for Edge {
@@ -342,7 +368,9 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
     };
     let aqua = [0.11, 0.85, 1.];
     if let Some((a, b, v)) = ward::stream(s) {
-        lamp("Wrist", a + (b - a) * 0.31, aqua, v * 107000.);
+        let gathering = q.fighting() && q.action == Action::Draw && q.frame < 18;
+        let strength = if gathering { 245000. } else { 107000. };
+        lamp("Wrist", a + (b - a) * 0.31, aqua, v * strength);
     }
     if q.shield > 0 {
         lamp(
@@ -352,25 +380,42 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             q.ward() * (105000. + q.parry as f32 * 8100.),
         );
     }
-    if q.resonance > 0 {
+    if q.resonance > 0 && !q.released() {
         let age = 1. - q.resonance as f32 / 64.;
+        let storm = q.fighting() && q.beat == Beat::Open;
+        let flash = if storm {
+            ward::ease(1. - age * 8.) + 0.47 * ward::ease(1. - (age * 64. - 9.).abs() / 4.)
+        } else {
+            0.
+        };
         lamp(
             "Spring",
             q.spring + Vec3::Y * (0.62 + age * 2.35),
             aqua,
-            168000. * (1. - ward::ease(age)),
+            168000. * (1. - ward::ease(age)) + 1250000. * flash,
         );
+        if storm {
+            let at = q.spring + Vec3::Y * 2.5;
+            lamp(
+                "Storm light",
+                at + (s.position - q.spring).normalize_or_zero() * 1.24,
+                [0.27, 0.49, 1.],
+                500000. * (1. - age) + flash * 880000.,
+            );
+        }
     }
     if q.fighting() || q.released() {
         let contact = ward::contact(s);
         let power = if contact < 40. {
-            205000. * (1. - ward::ease(contact / 40.))
+            205000. * (1. - ward::ease(contact / 40.)) + 1150000. * ward::ease(1. - contact / 7.)
         } else if q.beat == Beat::Open {
             133000. + 18000. * cos(t * 6.)
         } else {
             38500.
         };
-        let hue = if matches!(q.beat, Beat::Paw | Beat::Rush | Beat::Sweep | Beat::Coil) {
+        let hue = if contact < 12. || q.released() {
+            [1., 0.54, 0.18]
+        } else if matches!(q.beat, Beat::Paw | Beat::Rush | Beat::Sweep | Beat::Coil) {
             [1., 0.212, 0.049]
         } else {
             aqua
@@ -467,7 +512,9 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
     }
     view.post(look.grade);
     let q = s.quest;
-    let (a, b, v) = ward::stream(s).unwrap_or_default();
+    let (a, b, v) = ward::stream(s)
+        .filter(|_| !q.released())
+        .unwrap_or_default();
     let dir = crate::forward(q.facing);
     let impact = ward::contact(s);
     let clock = q.clock as f32;

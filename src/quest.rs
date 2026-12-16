@@ -395,7 +395,7 @@ impl Walk {
             } else {
                 pos + forward(self.yaw) * 2.1
             };
-            cues.push("lift");
+            cues.push(if q.fighting() { "gather" } else { "lift" });
         } else if !q.aimed && pressed("strike") && q.fighting() && q.equip == EQUIPPED {
             if q.action == Action::Free || (q.action == Action::Draw && q.frame >= 22) {
                 q.act(q.strike());
@@ -446,7 +446,8 @@ impl Walk {
                 cues.push("resolve");
             } else if q.fighting() && q.beat == Beat::Tired && q.connected {
                 q.start(Beat::Open);
-                cues.push("pour");
+                q.spring = q.hart;
+                cues.push("storm");
             } else {
                 q.miss = 50
             }
@@ -457,7 +458,7 @@ impl Walk {
         if q.cutting() && q.frame == q.contact_frame() && distance <= REACH {
             if q.beat == Beat::Open {
                 q.seams -= 1;
-                cues.push("break");
+                cues.push(if q.seams == 0 { "release" } else { "break" });
                 if q.seams == 0 {
                     q.start(Beat::Leap);
                     q.enter(Stage::Freed);

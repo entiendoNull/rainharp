@@ -16,14 +16,22 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     } else {
         0.
     };
+    // Keep playback moving under the cast so the next downbeat still lands.
+    let hit = crate::ward::ease(1. - crate::ward::contact(s) / 34.);
+    let surge = if q.fighting() {
+        (q.resonance as f32 / 64.).max(q.surge())
+    } else {
+        0.
+    };
+    let space = 1. - 0.62 * hit.max(surge);
     for (name, gain) in [
         ("counterpoint", 0.19 * home),
-        ("pulse", 0.147 * q.focus),
+        ("pulse", 0.147 * q.focus * space),
         ("channel", 0.152 * current),
-        ("harmony", 0.225 * (s.ticks as f32 / 96.).min(1.)),
+        ("harmony", 0.225 * space * (s.ticks as f32 / 96.).min(1.)),
         (
             "spill",
-            (0.105 - s.position.z * 0.004) / (1. + 0.0018 * s.position.x * s.position.x),
+            space * (0.105 - s.position.z * 0.004) / (1. + 0.0018 * s.position.x * s.position.x),
         ),
         ("coals", 0.165 / (1. + d * d * 0.44)),
     ] {
@@ -45,21 +53,35 @@ pub fn output(
     exact_game_native_sound::consumer(&bank(), run, reader)
 }
 #[cfg(not(target_arch = "wasm32"))]
+const SPELLS: [(&str, &[u8]); 7] = [
+    ("gather", include_bytes!("../assets/storm/gather.pcm")),
+    ("storm", include_bytes!("../assets/storm/storm.pcm")),
+    ("ward", include_bytes!("../assets/storm/ward.pcm")),
+    ("deflect", include_bytes!("../assets/storm/deflect.pcm")),
+    ("swell", include_bytes!("../assets/storm/swell.pcm")),
+    ("break", include_bytes!("../assets/storm/break.pcm")),
+    ("release", include_bytes!("../assets/storm/release.pcm")),
+];
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn bank() -> exact_game_audio::Audio {
     use exact_game_audio::{Audio, Samples, Source};
     use std::f32::consts::TAU;
     let mut bank = Audio::new();
+    for (name, pcm) in SPELLS {
+        let samples: Vec<_> = pcm
+            .chunks_exact(2)
+            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        bank = bank.sound(name, Source::Samples(Samples::stereo(24000, samples)));
+    }
     for (name, len) in [
         ("spill", 8),
         ("coals", 6),
         ("sole", 1),
         ("splash", 1),
         ("lift", 2),
-        ("ward", 2),
-        ("swell", 1),
-        ("deflect", 2),
         ("unsling", 1),
-        ("break", 2),
         ("stone", 2),
         ("scrape", 2),
         ("breath", 2),
@@ -112,34 +134,10 @@ pub fn bank() -> exact_game_audio::Audio {
                         let dark = 0.51 * (phase * 36.75 + 0.39 * (phase * 0.5).sin()).sin();
                         pulse + dark + 0.075 * (phase * 110.25).sin()
                     }
-                    "swell" => {
-                        let env = (t * 2.).min(1.) * (1. - ((t - 0.50) * 11.).clamp(0., 1.));
-                        env * (low * 0.69
-                            + 0.18 * (phase * (73.42 + t * 5.)).sin()
-                            + 0.14 * (phase * 146.83 + 0.23 * (phase * 3.).sin()).sin())
-                    }
                     "unsling" => {
                         let draw = (-11. * (t - 0.13).abs()).exp();
                         draw * ((v - mid) * 0.14 + 0.6 * mid + 0.4 * low)
                             + 0.085 * (phase * (566. + 182. * t)).sin() * (-8. * t).exp()
-                    }
-                    "ward" => {
-                        let bloom = (t * 6.).min(1.) * (-1.9 * t).exp();
-                        let rise = 1.7 * (1. - (-12. * t).exp());
-                        bloom
-                            * ((phase * 146.83 - rise).sin() * 0.32
-                                + (phase * 220. - 2. * rise).sin() * 0.21
-                                + (phase * 293.9 + mid * 0.54).sin() * 0.13
-                                + low * 1.4)
-                    }
-                    "deflect" => {
-                        let spray = (mid * 0.57 + low * 2.3) * (-6.6 * t).exp();
-                        let bass = (phase * 55. + 8. * (1. - (-51. * t).exp())).sin();
-                        spray
-                            + 0.56 * bass * (-5. * t).exp()
-                            + 0.19
-                                * (phase * 440. + 1.5 * (phase * 4.).sin()).sin()
-                                * (-3.3 * t).exp()
                     }
                     "lift" => {
                         let a = (-5.8 * (t - 0.266).abs()).exp();
@@ -174,19 +172,14 @@ pub fn bank() -> exact_game_audio::Audio {
                                 * (-4.3 * (t - 0.52).abs()).exp()
                     }
                     "breath" => (0.273 * mid + 1.16 * low) * (-7. * (t - 0.214).abs()).exp(),
-                    "break" | "stone" | "thud" => {
+                    "stone" | "thud" => {
                         let pitch = if name == "stone" { 129. } else { 82. };
                         let bass = 0.58
                             * (phase * (pitch * 0.61) + 7. * (1. - (-84. * t).exp())).sin()
                             * (-7. * t).exp();
                         let crack = (0.7 * mid + 0.33 * v + 1.66 * low) * (-26. * t).exp();
                         let chips = (0.17 * v * pop + 0.39 * mid + low * 1.43) * (-3.43 * t).exp();
-                        bass + crack
-                            + if name == "break" {
-                                chips + 0.168 * (phase * 146.832).sin() * (-2.67 * t).exp()
-                            } else {
-                                chips * 0.32
-                            }
+                        bass + crack + chips * 0.32
                     }
                     _ => unreachable!(),
                 };
