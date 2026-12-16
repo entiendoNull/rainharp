@@ -212,14 +212,6 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             let detail=rh_variation(q*3.1);
             let scale=rh_variation(world.xz*.85+world.y*.31);
             c*=.62+.49*detail+.21*scale+.12*rh_noise(q*42.);
-            if(abs(world.y)>.15 && world.y>-.98 && world.y<9. && dist>12. && world.z> -28. && world.x<28.){
-                let uv=vec2f(world.x+world.z*.8,world.y*.31);
-                let cliff=rh_variation(uv*1.57+detail*.89);
-                let rockmask=smoothstep(.0,.06,c.b-c.r);
-                let rills=smoothstep(.38,.69,cliff+.21*scale);
-                c=mix(c,c*mix(vec3f(.34,.59,.56),vec3f(.84,.99,.43),rills),rockmask);
-                c*=1.+(cliff-.5)*rockmask;
-            }
             if(world.z< -6. && world.x<27. && world.y>.03 && world.y<12.07){
                 let fleck=rh_noise(world.xz*82.+world.y*42.);
                 let joints=rh_variation(world.xz*8.+detail*1.76);

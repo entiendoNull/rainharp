@@ -19,8 +19,18 @@ done
 python3 - "$dest" <<'PY'
 from pathlib import Path
 import json
+import subprocess
 import sys
 dest=Path(sys.argv[1])
+def check_paving(path):
+    # Shaded flagstones just beyond the old 12 m cliff tint on the east ramp.
+    rgb = subprocess.check_output([
+        "ffmpeg", "-v", "error", "-i", path, "-vf", "crop=iw*.04:ih*.07:iw*.46:ih*.53",
+        "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"
+    ])
+    green = (sum(rgb[1::3]) - sum(rgb[2::3])) / (len(rgb) // 3)
+    assert green < 8, f"{path} green cast {green:.1f}. fix: keep cliff moss off the paving"
+
 def snapshots(size):
     shots=json.loads((dest/f"{size}.json").read_text())["shots"]
     assert len(shots)==50
@@ -29,6 +39,8 @@ def snapshots(size):
         assert not report["truncated"]
         assert any(row["on_screen"] and row["owner"].endswith(":Traveller") for row in report["seen"]),shot["name"]
         hall=shot["name"].startswith("hall")
+        if hall and shot["ticks"]==2060:
+            check_paving(shot["png"])
         people = {row["owner"] for row in report["seen"] if row["on_screen"] and ":Citizen " in row["owner"]}
         if hall and shot["ticks"] in (940,1020):
             assert len(people)==2,shot["name"]
