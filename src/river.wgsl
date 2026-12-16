@@ -244,7 +244,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                 c=mix(c,mix(c,c*vec3f(.4,.77,.32),moss)*(.34+flow*.67),bank);
             }
         }
-        let fog=1.-exp(-.007*max(0.,dist-13.));
+        let fog=1.-exp(-mix(.007,.00155,smoothstep(169.,230.,eye.x))*max(0.,dist-13.));
         if(world.x>58. && abs(world.y)<.075 && abs(world.z+1.)>.45){
             let grit=rh_variation(world.xz*1.64);
             let soot=rh_noise(world.xz*8.46+4.4*grit);
@@ -252,7 +252,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         }
         c=mix(c,vec3f(.49,.69,.79),fog*.61);
     }
-    if((ray.z< -.12 || eye.z < -24.) && p[0].w>0.){
+    if(eye.x<95. && (ray.z< -.12 || eye.z < -24.) && p[0].w>0.){
         for(var i=0;i<2;i++){
             let x=3.+8.*f32(i);
             let lip=vec3f(x,10.88,-33.16);
@@ -264,7 +264,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let fade=smoothstep(19.,31.,dist)*exp(-.066*abs(veil.x-7.)-.63*abs(veil.y+1.6));
         c=mix(c,vec3f(.63,.91,.98),fade*(.34+rh_variation(veil.xy*.6-vec2f(t*.22,t*.09))));
     }
-    if(eye.z< -25.){
+    if(eye.x<67. && eye.z< -25.){
         let near=1.-smoothstep(2.9,8.5,distance(p[7].xy,vec2f(7.,-48.35)));
         let core=vec3f(7.,12.93+1.16*near+.073*sin(t*2.1),-48.35)-eye;
         let d=length(core-ray*clamp(dot(core,ray),0.,dist));
@@ -272,7 +272,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         c+=near*(vec3f(.14,.87,1.36)*exp(-3.7*d)*(.87+.13*wave)+vec3f(2.7,1.22,.19)*exp(-7.3*d));
     }
     if (p[0].z>0.){
-    if(eye.x>139.) {
+    if(eye.x>139. && eye.x<210.) {
         for(var i=0;i<4;i++){
             let west=i>=2;
             let flame_origin=vec3f(select(183.7,171.8,west),1.24,-1.+select(5.8,7.6,west)*select(-1.,1.,i%2==1));
@@ -290,6 +290,21 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let haze=exp(-dot(swirl,swirl)*2.8)*smoothstep(.48,1.4,near.y)*(1.-smoothstep(1.45,3.55,near.y));
         c=mix(c,vec3f(.49,.42,.34),haze*Smoke*.46);
     }
+    }
+    if(eye.x>165.){
+        let outside=smoothstep(165.,207.,eye.x);
+        let sunward=max(0.,dot(ray,normalize(vec3f(.89,.41,-.24))));
+        let alpine=smoothstep(387.,540.,eye.x);
+        let sky=smoothstep(350.,670.,dist)*smoothstep(-.075,.135,ray.y);
+        let layers=ray.xz/max(ray.y+.06,.05);
+        let cloud=smoothstep(.48,.76,rh_variation(layers*vec2f(1.75,2.1)+vec2f(.012*t,0.)));
+        let azure=mix(vec3f(.84,.72,.54),vec3f(.04,.275,.55),smoothstep(.0,.54,ray.y));
+        let high=mix(azure,vec3f(1.34,1.27,1.04),cloud*.62);
+        c=mix(c,high,sky*outside*.86);
+        let haze=pow(sunward,9.)*smoothstep(8.,154.,dist);
+        c+=outside*vec3f(1.,.73,.42)*(haze*.42+pow(sunward,800.)*sky*3.);
+        let shadow=smoothstep(.13,.01+1.,1.-max(c.r,max(c.b,c.g)));
+        c*=mix(vec3f(1.),mix(vec3f(1.03,1.,.95),vec3f(.75,.86,1.17),alpine),outside*shadow);
     }
     // Warm sky behind the high arches. Break the light with the high branches.
     let toward=max(0.,dot(ray,normalize(vec3f(-.062,.386,-1.))));
@@ -342,7 +357,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     let warn=p[3].x;
     let opening=p[3].z;
     let hit=p[3].w;
-    if(abs(world.y)<.11 && (warn!=0. || opening>0. || hit>0.)){
+    if(abs(world.y-p[1].w)<.77 && (warn!=0. || opening>0. || hit>0.)){
         let r=world.xz-h;
         let along=dot(r,facing);
         let side=abs(dot(r,vec2f(facing.y,-facing.x)));
@@ -377,27 +392,37 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         c+=vec3f(.12,.83,1.17)*power*(core+.89*exp(-tear*10.));
     }
     if(hit+opening>.001){
-        let a=vec3f(h.x,1.41,h.y)-eye;
+        let a=vec3f(h.x,p[1].w+1.41,h.y)-eye;
         let rel=ray*clamp(dot(ray,a),0.,dist)-a;
         let d=length(rel);
         let shimmer=.36+.35*sin(t*4.5+rel.y*8.);
         let arc=exp(-abs(d-.94)*7.)*(.14+.27*shimmer);
         let star=exp(-d*2.74)*(.68+2.5*exp(-abs(rel.y)*57.));
         c+=vec3f(.12,.75,1.07)*opening*arc+vec3f(1.71,1.45,.75)*hit*hit*star;
-        if(opening>.75 && length(world.xz-h)<1.36 && world.y>.68 && world.y<2.2){
+        if(opening>.75 && length(world.xz-h)<1.36 && world.y-p[1].w>.68 && world.y-p[1].w<2.2){
             let vein=rh_variation(world.xy*3.7+world.z*4.2);
             c+=vec3f(.19,1.14,1.48)*exp(-abs(vein-.46)*52.)*(.65+shimmer);
         }
     }
-    if(tide.z>.01){
+    if(eye.x<29.){
         let a=vec3f(4.37,1.33,-3.3)-eye;
         let v=ray*clamp(dot(ray,a),0.,dist)-a;
         let f=fract(t*.84);
         c+=vec3f(.23,.89,1.)*(.72*exp(-length(v)*2.8)+.39*exp(-abs(length(v)-f*1.4)*53.)*(1.-f));
     }
-    if(p[7].w<23. && abs(world.y)<.07){
+    if(p[7].w<23. && abs(world.y-tide.z)<.62){
         let r=length(world.xz-p[7].xy);
         c+=vec3f(.29,.64,.76)*exp(-abs(r-p[7].w*.049)*35.)*(1.-p[7].w/23.);
+    }
+    if(p[7].z>.001){
+        let heart=vec3f(p[7].x,tide.z+.93,p[7].y)-eye;
+        let delta=ray*clamp(dot(heart,ray),0.,dist)-heart;
+        let heal=p[7].z;
+        let angle=atan2(delta.x,delta.z+.001);
+        let helix=sin(angle*3.+delta.y*5.+t*9.);
+        let ring=exp(-27.*abs(length(delta.xz)-.96))*exp(-5.*abs(delta.y+1.-2.8*(1.-heal)));
+        let veil=exp(-abs(length(delta)-1.04-helix*.12)*12.);
+        c+=vec3f(.066,1.,.303)*heal*(veil*(.45+.32*helix)+ring);
     }
     c+=vec3f(.42,.046,.017)*smoothstep(41.,65.,tide.w)*smoothstep(.23,.64,length(point-.5));
     let shadow=1.-smoothstep(.07,.55,dot(c,vec3f(.22,.68,.10)));

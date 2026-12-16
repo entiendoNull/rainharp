@@ -19,7 +19,7 @@ hall = track.name.startswith("hall-")
 scene.name = (
     "Rainharp | Harp Hall"
     if hall
-    else "Rainharp | The missing note"
+    else "Rainharp | The east road"
     if quest
     else "Rainharp | The traveller"
 )
@@ -57,7 +57,9 @@ def camera(name, location, target):
     cam = attach(name, data, "Cameras")
     cam.location = location
     cam.rotation_mode = "QUATERNION"
-    cam.rotation_quaternion = (Vector(target) - Vector(location)).to_track_quat("-Z", "Y")
+    cam.rotation_quaternion = (Vector(target) - Vector(location)).to_track_quat(
+        "-Z", "Y"
+    )
     cam["vertical_fov_radians"] = 0.96
     return cam
 
@@ -79,7 +81,9 @@ def light(name, kind, position, energy, tint):
 sun = light("Low sun", "SUN", (6.8, 5.6, 8.2), 3.7, (1.0, 0.804, 0.554))
 sun.rotation_euler = (-sun.location).to_track_quat("-Z", "Y").to_euler()
 sun.data.angle = math.radians(3.1)
-light("Kiln", "POINT", (-2.55, 3.35, 1.48), 310, (1.0, 0.29, 0.042)).data.shadow_soft_size = 0.26
+light(
+    "Kiln", "POINT", (-2.55, 3.35, 1.48), 310, (1.0, 0.29, 0.042)
+).data.shadow_soft_size = 0.26
 
 
 def material(name):
@@ -100,7 +104,9 @@ def material(name):
     if name in ("gold", "trim"):
         shader.inputs["Metallic"].default_value = 0.57
     if name in ["window", "spark", "rill", "fire"]:
-        mat.node_tree.links.new(vertex.outputs["Color"], shader.inputs["Emission Color"])
+        mat.node_tree.links.new(
+            vertex.outputs["Color"], shader.inputs["Emission Color"]
+        )
         shader.inputs["Emission Strength"].default_value = 1.5
     return mat
 
@@ -127,7 +133,8 @@ if quest or hall:
         camera("03  The falls", (3, 13, 9.6), (7, 37.5, 12.6))
         camera("04  The rain garden", (10.4, 44.6, 14.55), (7, 48.35, 13.25))
     else:
-        camera("03  The Ashbound", (173.8, -4.5, 2.45), (171.4, 1.3, 1.8))
+        landing = camera("03  Step down", (237.4, 5.2, 4.93), (239.8, 1.3, 5.0))
+        landing.data.lens = 37
     for line in track.with_suffix(".ward.tsv").read_text().splitlines():
         tick, name, k, *values = line.split()
         if name == "rowan":
@@ -137,7 +144,7 @@ if quest or hall:
             residents.setdefault(k, {})[int(tick)] = values
             continue
         if name == "clips":
-            ash_clips[int(tick)] = values
+            ash_clips.setdefault(k, {})[int(tick)] = values
             continue
         channels.setdefault((name, k), {})[int(tick)] = list(map(float, values))
 parts = {}
@@ -260,7 +267,8 @@ def actor(file, label, folder):
             glb,
             dtype={5126: "<f4", 5123: "<u2", 5125: "<u4"}[a["componentType"]],
             offset=end + 8 + v["byteOffset"],
-            count=a["count"] * {"VEC2": 2, "VEC3": 3, "VEC4": 4, "SCALAR": 1}[a["type"]],
+            count=a["count"]
+            * {"VEC2": 2, "VEC3": 3, "VEC4": 4, "SCALAR": 1}[a["type"]],
         ).reshape(a["count"], -1)
 
     def z_up(p):
@@ -278,7 +286,9 @@ def actor(file, label, folder):
         bones[i] = b
         if i in parents:
             b.parent = bones[parents[i]]
-        b.head = z_up(n["translation"]) + (b.parent.head if b.parent else Vector((0, 0, 0)))
+        b.head = z_up(n["translation"]) + (
+            b.parent.head if b.parent else Vector((0, 0, 0))
+        )
         b.tail = b.head + Vector((0, 0.055, 0))
         for j in n.get("children", []):
             parents[j] = i
@@ -290,7 +300,9 @@ def actor(file, label, folder):
         p = attrs["POSITION"]
         colours = attrs.get("COLOR_0")
         if colours is None:
-            pigment = doc["materials"][part["material"]]["pbrMetallicRoughness"]["baseColorFactor"]
+            pigment = doc["materials"][part["material"]]["pbrMetallicRoughness"][
+                "baseColorFactor"
+            ]
             colours = np.tile(pigment[:3], (len(p), 1))
         rgba = np.column_stack([colours, np.ones(len(p))]).astype("f").ravel()
         obj = make(
@@ -315,7 +327,9 @@ def actor(file, label, folder):
         keys = {}
         for c in anim["channels"]:
             target = c["target"]
-            keys[target["node"], target["path"]] = data(anim["samplers"][c["sampler"]]["output"])
+            keys[target["node"], target["path"]] = data(
+                anim["samplers"][c["sampler"]]["output"]
+            )
         tracks[anim["name"]] = keys
 
     def sample(clip, node, path, tick):
@@ -377,10 +391,10 @@ for k, keys in residents.items():
     citizen.parent = parts["@resident", k]
     for frame, (_, idle, clip, t, mix) in keys.items():
         stride(kind + "-rest", float(idle), kind + "-" + clip, float(t), float(mix))
-if ash_clips:
-    enemy, enemy_pose = actor("ashbound.glb", "Ashbound rig", "Ashbound")
-    enemy.parent = parts["@ashbound", "0"]
-    for frame, (first, t, second, u, mix) in ash_clips.items():
+for k, keys in ash_clips.items():
+    enemy, enemy_pose = actor("ashbound.glb", "Ashbound " + k, "Ashbound")
+    enemy.parent = parts["@ashbound", k]
+    for frame, (first, t, second, u, mix) in keys.items():
         enemy_pose(first, float(t), second, float(u), float(mix))
 
 rows = track.read_text().splitlines()
@@ -390,7 +404,9 @@ for key, part in parts.items():
         animate(part, "location", values[:3])
         animate(part, "rotation_quaternion", Quaternion(values[3:7]))
         animate(part, "scale", values[7:])
-    for frame in sorted({edge for i in samples for edge in (i - 1, i + 1) if edge not in samples}):
+    for frame in sorted(
+        {edge for i in samples for edge in (i - 1, i + 1) if edge not in samples}
+    ):
         animate(part, "scale", (0, 0, 0))
 for row in rows:
     fields = row.split()
@@ -431,11 +447,13 @@ if quest:
     offset = Vector((-0.51, 0.082, -0.26))
     grip.location = offset - Vector((0, 0.055, 0))
     grip.rotation_quaternion = (-offset).to_track_quat("-Z", "Y")
-    stance = camera("05  Dawn | at ease", (173.66, -1.19, 1.26), (172.43, 1.98, 0.971))
-    stance.data.lens = 36
-    neighbours = camera("06  Market conversation", (36.99, 1.14, 1.43), (34.68, 3.92, 1.12))
+    stance = camera("05  Into the saddle", (37.9, 2.48, 1.58), (40.0, -1.25, 1.32))
+    stance.data.lens = 33
+    neighbours = camera(
+        "06  Market conversation", (36.99, 1.14, 1.43), (34.68, 3.92, 1.12)
+    )
     neighbours.data.lens = 46
-scene.frame_set(501 if hall else 470 if quest else 86)
+scene.frame_set(501 if hall else 398 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -450,40 +468,27 @@ traveller_marks = [
     (442, "The braid"),
 ]
 quest_marks = [
-    (1, "The missing note"),
-    (42, "The keeper"),
-    (125, "Upwell"),
-    (242, "Root bridge"),
-    (370, "Silk market"),
-    (424, "Mount Rowan"),
-    (470, "In the saddle"),
-    (580, "East gate"),
-    (720, "Copperwood"),
-    (894, "Dismount"),
-    (952, "Reach for Dawn"),
-    (962, "The catch"),
-    (972, "Clear of the shoulder"),
-    (986, "At ease"),
-    (1023, "The cistern"),
-    (1033, "Rush"),
-    (1048, "Sidestep"),
-    (1086, "Dawn and Upwell"),
-    (1102, "The open shell"),
-    (1125, "First seam"),
-    (1185, "Raise the Veil"),
-    (1191, "Driven back"),
-    (1205, "Deflect"),
-    (1212, "Recoil"),
-    (1285, "Held lift"),
-    (1291, "Release"),
-    (1317, "The hart"),
-    (1335, "Bound"),
-    (1339, "Return Dawn"),
-    (1456, "First water"),
-    (1650, "Return to Rowan"),
-    (1820, "The stream"),
-    (2040, "Into the market"),
-    (2325, "Home"),
+    (1, "Aelthirion"),
+    (354, "Walk to the near side"),
+    (375, "Take the saddle"),
+    (390, "Boot in the iron"),
+    (398, "Weight on the stirrup"),
+    (406, "Clear the cantle"),
+    (420, "Seated"),
+    (448, "Take the reins"),
+    (575, "Copperwood"),
+    (881, "Plains of Havoc"),
+    (1006, "Step down"),
+    (1040, "Weight returns to the ground"),
+    (1054, "The patrol"),
+    (1061, "Aim Upwell"),
+    (1074, "Cancel"),
+    (1102, "Sunburst"),
+    (1113, "The Veil"),
+    (1162, "Upwell"),
+    (1185, "First cut"),
+    (1245, "Overhead"),
+    (1271, "Renewal"),
 ]
 hall_marks = [
     (1, "The terrace"),
@@ -502,11 +507,11 @@ hall_marks = [
 ]
 for frame, label in hall_marks if hall else quest_marks if quest else traveller_marks:
     mark = scene.timeline_markers.new(label, frame=frame)
-    if quest and frame in (1, 986, 1023):
-        mark.camera = stance if frame == 986 else player
+    if quest and frame in (1, 354, 448, 1006, 1054):
+        mark.camera = {354: stance, 1006: landing}.get(frame, player)
 
 if quest:
-    scene.camera = player
+    scene.camera = stance
 
 for screen in bpy.data.screens:
     for area in screen.areas:
@@ -538,11 +543,11 @@ if hall:
     )
 if quest:
     scene["Review"] = (
-        "Space plays the Exact take. Frame 470 shows the rider in the silk market. Scrub 424–445 to mount, 952–985 for the draw and 1205 for deflection. Frame 1291 shows the last strike. Water, flying fragments, the light and sound finish in the Mac game."
+        "Scrub 375–420 to mount and 1006–1054 to dismount. Press Space to play. The game renders the wind, spell light, shield and score."
     )
 bpy.context.view_layer.objects.active = player
 if quest:
-    # Share the animated objects while keeping the quest's camera cuts out of the close-up.
+    # Share the animated objects while keeping the ride's camera cuts out of the close-up.
     market = bpy.data.scenes.new("Rainharp | Silk Market")
     for child in scene.collection.children:
         market.collection.children.link(child)
@@ -553,10 +558,9 @@ if quest:
     market.frame_start, market.frame_end = 330, 594
     market.frame_set(381)
     market["Review"] = (
-        "Play the conversation with Space. Switch scenes to The missing note for the whole quest."
+        "Play the conversation with Space. Switch scenes to The east road for Rowan and the mountain road."
     )
-    bpy.context.window.scene = market
-    bpy.context.view_layer.objects.active = neighbours
+    bpy.context.view_layer.objects.active = stance
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(
     filepath=str(
@@ -564,7 +568,7 @@ bpy.ops.wm.save_as_mainfile(
         / (
             "Rainharp-Hall.blend"
             if hall
-            else "Rainharp-Quest.blend"
+            else "Rainharp-Rowan.blend"
             if quest
             else "Rainharp-Hero.blend"
         )

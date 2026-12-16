@@ -292,66 +292,11 @@ def walk():
         arch(x)
 
 
-def springhouse():
-    group("The seal")
-    p = (185, 1, 0)
-    lathe(
-        "stone",
-        p,
-        [(0, 1.08), (0.24, 1), (0.29, 0.83), (0.97, 0.57), (1.2, 0.81), (1.25, 0)],
-        pearl,
-        24,
-    )
-    for z, r in [(0.21, 1), (0.93, 0.63), (1.21, 0.82)]:
-        ring("gold", add(p, (0, 0, z)), r, 0.042, gold)
-    for j in (0, 1):
-        ringpath = [
-            (
-                185 + 0.35 * j,
-                1 + (1.71 + 0.15 * j) * cos(a * tau / 76),
-                2.72 + (1.71 + 0.15 * j) * sin(a * tau / 76),
-            )
-            for a in range(77)
-        ]
-        tube("gold", ringpath, 0.073, gold, 9)
-    for j in range(16):
-        a = tau * j / 16
-        b = (185, 1 + 1.68 * cos(a), 2.72 + 1.68 * sin(a))
-        orb("window", b, 0.061, light, 7)
-        for k in [-1, 1]:
-            curve(
-                "gold",
-                [
-                    b,
-                    (
-                        185,
-                        1 + 1.09 * cos(a + k * 0.38),
-                        2.72 + 1.09 * sin(a + k * 0.38),
-                    ),
-                    (185, 1 + 0.66 * cos(a), 2.72 + 0.66 * sin(a)),
-                ],
-                0.025,
-                bronze,
-            )
-    group("@lock")
-    lathe(
-        "gold",
-        (0, 0, 0),
-        [(-1, 0.018), (-0.4, 0.31), (0, 0.39), (0.57, 0.24), (1, 0.006)],
-        gold,
-        16,
-        0.42,
-        pi / 2,
-        0.27,
-    )
-    orb("window", (-0.19, 0, 0), 0.132, foam, 9, 1, 2.5)
-
-
 def build():
     seed(618)
     walk()
     import district
 
     district.build(court, arch, seed_lamp)
-    springhouse()
+
     hart.build()

@@ -93,7 +93,7 @@ fn magic(s: &Walk) -> Option<Magic> {
     let contact = ward::contact(s);
     let offset = q.frame as i32 - q.contact_frame() as i32;
     let cutting = q.cutting() && (-10..=15).contains(&offset);
-    let drawing = q.fighting() && q.action == Action::Draw && q.frame < 18;
+    let drawing = q.action == Action::Draw && q.frame < 18;
     let lift = q.action == Action::Finish && q.frame < FINISH;
     if !cutting && !drawing && !lift && q.shield == 0 && q.resonance == 0 && contact >= 53. {
         return None;
@@ -114,10 +114,16 @@ fn magic(s: &Walk) -> Option<Magic> {
     } else {
         0.
     };
-    let storm = if q.fighting() && q.beat == Beat::Open {
-        (1. - q.clock as f32 / 64.).max(0.)
+    let pulse = q.resonance as f32 / 64.;
+    let storm = if !cutting && !drawing { pulse } else { 0. };
+    let center = if drawing {
+        q.target
+    } else if storm > 0. {
+        q.spring
+    } else if q.fighting() || q.released() {
+        q.hart
     } else {
-        0.
+        s.position + crate::forward(s.heading) * 2.
     };
     let gather = if lift {
         ward::ease(q.frame as f32 / FINISH as f32)
@@ -133,14 +139,14 @@ fn magic(s: &Walk) -> Option<Magic> {
     Some(Magic {
         ward: [s.position.x, s.position.z, q.veil_radius(), q.surge()],
         source: [
-            q.spring.x,
-            q.spring.z,
+            s.position.y,
+            center.y,
             q.resonance as f32 / 64.,
             q.water_time(),
         ],
         heart: [
-            q.hart.x,
-            q.hart.z,
+            center.x,
+            center.z,
             (1. - contact / 53.).max(0.),
             q.released() as u8 as f32,
         ],
@@ -148,7 +154,7 @@ fn magic(s: &Walk) -> Option<Magic> {
         one: trace(2, charge),
         two: trace(4, storm),
         three: trace(6, gather),
-        four: trace(8, q.connected as u8 as f32),
+        four: trace(8, q.spell as f32),
     })
 }
 impl Effect for Edge {
@@ -251,6 +257,7 @@ fn material(kind: &str) -> Material {
             .roughness(0.55)
             .pattern(SurfacePattern::Stone, 2.1, 0.21)
             .rim(0.19),
+        "bud" => m.casts(false).emissive([10200., 110000., 21000.]),
         "vein" => m.casts(false).emissive([102000., 27800., 5400.]),
         "spray" => m.casts(false).emissive([20600., 86400., 115000.]),
         "silk" => m
@@ -261,6 +268,9 @@ fn material(kind: &str) -> Material {
         "cloth" => m.roughness(0.86).rim(0.21),
         "trim" => m.metallic(0.36).roughness(0.39),
         "stone" => m.roughness(0.64).pattern(SurfacePattern::Stone, 1.63, 0.14),
+        "reed" => m.roughness(0.92).sway(7.7).translucency(0.63).casts(false),
+        "fir" => m.roughness(0.81).translucency(0.31),
+        "heath" => m.roughness(0.97).pattern(SurfacePattern::Grass, 1.9, 0.62),
         "rock" => m.roughness(0.94).pattern(SurfacePattern::Stucco, 2.1, 0.61),
         "moss" => m.pattern(SurfacePattern::Grass, 1.4, 0.76),
         "bark" => m
@@ -334,7 +344,10 @@ fn sun() -> Vec3 {
 }
 pub fn place(out: &mut GlobalOut, s: &Walk) {
     let wood = ward::ease((s.position.x - 55.) / 45.);
-    let ash = ward::ease((s.position.x - 125.) / 43.);
+    let alpine = ward::ease((s.position.x - 397.) / 120.);
+    let ash = ward::ease((s.position.x - 125.) / 43.)
+        * (1. - ward::ease((s.position.x - 179.) / 28.))
+        + alpine * 0.52;
     let mut l = Lighting::day();
     l.sun = Sun::new(sun(), 121000. - 23000. * wood - 35000. * ash)
         .colour([1., 0.804, 0.554])
@@ -353,10 +366,26 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
         falloff: 0.012,
         density: 0.0017 + 0.0014 * wood + 0.0007 * ash,
     };
+    if s.position.x > 175. {
+        let w = ward::ease((s.position.x - 175.) / 61.);
+        l.environment.fog.density *= 1. - 0.78 * w;
+        l.environment.fog.base += s.position.y * 0.6;
+        l.environment.ambient += w * (0.048 - 0.05 * alpine);
+        l.environment.zenith = [550. + 1180. * w, 4100. + 1630. * w, 9700. + 4350. * w];
+    }
     l.atmosphere.wind = [0.6, 0.56, 0.052, 2.4];
     l.present_with_atmosphere(out);
     batches(|i, name, _, _, _| {
         if name.starts_with("@") || matches!(name, "Seed" | "Kiln sparks") {
+            return;
+        }
+        let wild = name.starts_with("Field")
+            || name.starts_with("Grove")
+            || matches!(name, "Star vault" | "Veyrath skyline" | "Gates of the wind");
+        if s.position.x > 336. && !wild && crate::forward(s.yaw).x > 0.68 {
+            return;
+        }
+        if s.position.x < 91. && wild && crate::forward(s.yaw).x < 0.44 {
             return;
         }
         out.instance(&format!("{name}{i}"))
@@ -367,6 +396,7 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
 pub fn moving(out: &mut GlobalOut, s: &Walk) {
     let t = s.ticks as f32 / 60.;
     let mut parts = Vec::new();
+    crate::realm::grass(s, |n, k, p| parts.push((n, k, p)));
     ward::parts(s, |n, k, p| parts.push((n, k, p)));
     ward::water(s, |n, k, p| parts.push((n, k, p)));
     let q = s.quest;
@@ -378,7 +408,7 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             }))
             .look(Lamp::new(colour, power, 5.1));
     };
-    if s.position.z < -30. {
+    if s.position.x < 55. && s.position.z < -30. {
         let open = crate::skywalk::bloom(s.position);
         lamp(
             "Spring",
@@ -393,7 +423,7 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             43000.,
         );
     }
-    if s.position.x > 139. {
+    if (139. ..210.).contains(&s.position.x) {
         for (i, (x, z)) in [(183.7, -6.8), (183.7, 4.8), (171.8, -8.6), (171.8, 6.6)]
             .into_iter()
             .enumerate()
@@ -407,9 +437,21 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             );
         }
     }
-    let aqua = [0.11, 0.85, 1.];
+    let aqua = if q.spell == 3 && (q.resonance > 0 || q.action == Action::Draw) {
+        [1., 0.267, 0.039]
+    } else {
+        [0.11, 0.85, 1.]
+    };
+    if q.heal > 0 {
+        lamp(
+            "Renewal",
+            s.position + Vec3::Y * 1.4,
+            [0.09, 1., 0.36],
+            201000. * ward::ease(q.heal as f32 / 85.),
+        );
+    }
     if let Some((a, b, v)) = ward::stream(s) {
-        let gathering = q.fighting() && q.action == Action::Draw && q.frame < 18;
+        let gathering = q.action == Action::Draw && q.frame < 18;
         let strength = if gathering { 245000. } else { 107000. };
         lamp("Wrist", a + (b - a) * 0.31, aqua, v * strength);
     }
@@ -423,14 +465,14 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
     }
     if q.resonance > 0 && !q.released() {
         let age = 1. - q.resonance as f32 / 64.;
-        let storm = q.fighting() && q.beat == Beat::Open;
+        let storm = q.spell == 1;
         let flash = if storm {
             ward::ease(1. - age * 8.) + 0.47 * ward::ease(1. - (age * 64. - 9.).abs() / 4.)
         } else {
             0.
         };
         lamp(
-            "Spring",
+            "Cast light",
             q.spring + Vec3::Y * (0.62 + age * 2.35),
             aqua,
             168000. * (1. - ward::ease(age)) + 1250000. * flash,
@@ -476,7 +518,7 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             89000.,
         );
     }
-    if q.playing() || (q.stage == Stage::Trail && q.age < 95) {
+    if q.playing() && s.position.x < 60. {
         lamp(
             "Singing",
             HARP + Vec3::new(0., 1.24, 0.36),
@@ -494,7 +536,7 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
                 }
             }
         }
-        if matches!(name, "Seed" | "Kiln sparks") {
+        if s.position.x < 210. && matches!(name, "Seed" | "Kiln sparks") {
             let ember = name == "Kiln sparks";
             let hollow = s.position.x > 139.;
             for j in 0..if ember { 24 } else { 56 } {
@@ -596,16 +638,11 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
         warning: [warning, q.run, glow, ward::ease(1. - impact / 39.)],
         palm: [a.x, a.y, a.z, v],
         aim: [b.x, b.y, b.z, q.aimed as u8 as f32],
-        tide: [
-            q.water(),
-            q.flow as f32,
-            q.playing() as u8 as f32,
-            q.hurt as f32,
-        ],
+        tide: [q.water(), q.flow as f32, s.position.y, q.hurt as f32],
         flash: [
             s.position.x,
             s.position.z,
-            q.accent(),
+            q.heal as f32 / 85.,
             if q.action == Action::Step {
                 q.frame as f32
             } else {
@@ -618,7 +655,7 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
             enabled("fire") as u8 as f32,
             enabled("falls") as u8 as f32,
         ],
-        boots: [s.ripple.x, s.ripple.z, s.ripple_age as f32 / 60., 0.],
+        boots: [s.ripple.x, s.ripple.z, s.ripple_age as f32 / 60., q.hart.y],
     });
     if let Some(spell) = magic(s) {
         view.post(spell);

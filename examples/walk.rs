@@ -82,11 +82,23 @@ fn main() -> Result<(), String> {
             }
         }
         let s = *world.sim().world().resource::<Walk>();
-        let event = (s.quest.stage, s.quest.beat, s.quest.life, s.quest.action);
+        let event = (
+            s.quest.stage,
+            s.quest.beat,
+            s.quest.life,
+            s.quest.action,
+            s.realm.region,
+            s.quest.selected,
+            s.pack
+                .hunters
+                .iter()
+                .filter(|h| h.alert > 0 && h.alive())
+                .count(),
+        );
         if survey && (previous != Some(event) || frame % 120 == 0) {
             let h = s.quest.hart;
             eprintln!(
-                "{:4} {:.1},{:.1} yaw {:.3}   {:?}    hart {:.2},{:.2}  gap {:.2}",
+                "{:4} {:.1},{:.1} yaw {:.3}   {:?}    target {:.1},{:.1}  gap {:.1}  music {:.2?}",
                 s.ticks,
                 s.position.x,
                 s.position.z,
@@ -94,7 +106,8 @@ fn main() -> Result<(), String> {
                 event,
                 h.x,
                 h.z,
-                (s.position - h).length()
+                (s.position - h).length(),
+                rainharp::sound::music(&s)
             );
             previous = Some(event);
         }
@@ -122,11 +135,23 @@ fn main() -> Result<(), String> {
                 people.push((id, kind, motion));
             }
         });
-        if let Some((pose, action)) = traveller::ashbound(&s) {
-            joint("@ashbound", 0, pose);
+        let mut enemies = Vec::new();
+        for (id, h) in s.pack.hunters.iter().enumerate() {
+            if h.visible(s.position) {
+                let (pose, action) = traveller::performance(&s, h);
+                joint("@ashbound", id, pose);
+                enemies.push((id, action));
+            }
+        }
+        for (id, action) in enemies {
             let (a, t, _) = action.first;
             let (b, u, _) = action.second;
-            writeln!(joints, "{frame} clips 0 {a} {t} {b} {u} {}", action.weight).unwrap();
+            writeln!(
+                joints,
+                "{frame} clips {id} {a} {t} {b} {u} {}",
+                action.weight
+            )
+            .unwrap();
         }
         for (id, kind, motion) in people {
             let idle = s.ticks.wrapping_add(id as u32 * 37) % 240;
@@ -139,7 +164,7 @@ fn main() -> Result<(), String> {
         }
         if (s.rowan.at - s.position).length() < 68. {
             let (moving, fast) = s.horse_gait();
-            let phase = s.stride * 60.;
+            let phase = s.horse_phase() * 60.;
             let idle = (s.ticks % 720) as f32 * 0.5;
             let (a, t, b, w) = if moving < 1. {
                 ("courser-rest", idle, "courser-trot", moving)

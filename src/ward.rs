@@ -20,17 +20,6 @@ pub fn ease(t: f32) -> f32 {
     let v = t.clamp(0., 1.);
     v * v * (3. - 2. * v)
 }
-pub fn keeper(s: &Walk) -> Pose {
-    let t = s.ticks as f32 / 60.;
-    let d = s.position - KEEPER;
-    let look = 2.18 + 0.38 * sin(t * 0.49);
-    let diff = angle(d) - look;
-    let a = look + atan_diff(diff) * ease((4.7 - d.length()) / 2.);
-    Pose {
-        scale: Vec3::new(0.94, 0.986 + 0.003 * sin(t * 2.7), 0.94),
-        ..at(KEEPER, yaw(a))
-    }
-}
 fn atan_diff(d: f32) -> f32 {
     exact_game_core::math::atan2(sin(d), cos(d))
 }
@@ -45,22 +34,11 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     let q = s.quest;
     let t = s.ticks as f32 / 60.;
     s.tack(&mut add);
-    if s.position.z < -17. {
+    if s.position.x < 55. && s.position.z < -17. {
         lily(s, t, &mut add);
     }
-    add("@keeper", 0, keeper(s));
-    let mut lock = at(
-        SEAL + Vec3::Y * (2.71 + 0.065 * sin(t * 1.61)),
-        yaw(t * 0.44),
-    );
-    lock.scale = Vec3::ONE * (1. - 0.997 * ease(q.flow as f32 / 63.));
-    add("@lock", 0, lock);
-    if q.playing() || (q.stage == Stage::Trail && q.age < 95) {
-        let v = if q.playing() {
-            1.
-        } else {
-            ease((95. - q.age as f32) / 28.)
-        };
+    if q.playing() && s.position.x < 65. {
+        let v = 1.;
         let mut a = at(
             HARP + Vec3::new(0., 1.65, 0.04),
             pitch(0.082 * sin(t * 11.)),
@@ -68,13 +46,22 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
         a.scale = Vec3::ONE * v;
         add("@note", 0, a);
     }
-    if q.fighting() && q.beat == Beat::Sweep && q.parry == 0 && (3..=15).contains(&q.clock) {
+    for (i, h) in s.pack.hunters.iter().enumerate() {
+        if h.beat != Beat::Sweep || !(3..=15).contains(&h.clock) {
+            continue;
+        }
+        let q = Quest {
+            clock: h.clock,
+            hart: h.at,
+            facing: h.facing,
+            ..s.quest
+        };
         let v = ease((q.clock as f32 - 2.) / 10.);
         let size = 1.15 + 2.48 * v;
         let fade = ease((16. - q.clock as f32) / 4.);
         add(
             "@arc",
-            0,
+            i,
             Pose {
                 translation: q.hart + Vec3::Y * (1.32 - 1.17 * v),
                 rotation: yaw(q.facing),
@@ -167,7 +154,7 @@ pub fn stream(s: &Walk) -> Option<(Vec3, Vec3, f32)> {
     let f = q.frame as f32;
     if q.action == Action::Draw {
         let hands = include_bytes!("../assets/hand.bin");
-        let offset = if q.fighting() { hands.len() / 2 } else { 0 };
+        let offset = if q.equip >= 22 { hands.len() / 2 } else { 0 };
         let hand = socket(s, &hands[offset..], q.frame);
         let target = q.target + Vec3::Y * if q.connected { 1.43 } else { 0.03 };
         let u = ease((f + 1.) / 17.);
@@ -249,7 +236,19 @@ pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
             );
         }
     }
-    if q.aimed || (q.stage == Stage::Lesson && s.cast_range()) {
+    if q.heal > 0 {
+        for i in 0..33 {
+            let phase = (i as f32 * 0.326 + t * 0.84) % 1.;
+            let a = i as f32 * 2.35 + phase * 2.5;
+            let pos = s.position + Vec3::new(sin(a) * 0.79, phase * 2.47, cos(a) * 0.79);
+            add(
+                "@bud",
+                i,
+                bead(pos, 0.04 * sin(phase * PI) * ease(q.heal as f32 / 22.), a),
+            );
+        }
+    }
+    if q.aimed {
         let origin = s.objective();
         let r = if q.fighting() { 1.2 } else { 0.54 };
         for i in 0..22 {

@@ -144,7 +144,7 @@ fn inspecting_the_face_keeps_the_same_world_position_and_returns_to_play() {
     assert_eq!(eye(&sim), before);
 }
 #[test]
-fn the_keeper_has_the_opening_terrace_to_herself() {
+fn the_opening_terrace_has_no_townspeople() {
     let mut s = rainharp::Walk::default();
     for tick in (0..2400).step_by(35) {
         s.ticks = tick;
@@ -289,7 +289,7 @@ fn the_gate_does_not_snap_the_camera_forward_after_the_descent() {
 }
 
 #[test]
-fn the_live_high_walk_reaches_both_landings_without_moving_the_quest() {
+fn the_live_high_walk_reaches_both_landings_in_peace() {
     use rainharp::{quest::Stage, Walk};
     let mut sim = Sim::new::<TheGame>(
         Args {
@@ -305,7 +305,7 @@ fn the_live_high_walk_reaches_both_landings_without_moving_the_quest() {
     for _ in 0..3000 {
         sim.step(1);
         let s = sim.world().resource::<Walk>();
-        assert!(s.quest.stage == Stage::Meet);
+        assert!(s.quest.stage == Stage::Explore);
         top |= s.position.y > 11.98;
         east |= s.position.x > 24. && s.position.z > -3.2;
         assert!(s.camera().pose.translation.y >= s.position.y + 0.4);

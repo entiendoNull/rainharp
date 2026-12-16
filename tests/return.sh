@@ -6,8 +6,9 @@ echo "$dest"
 bin="target/$(git -C engine rev-parse HEAD)/release/rainharp"
 case "${1:-quest}" in
     hall) clip=tests/hall.input; ticks=2644; checkpoints=(276 535 756 968 1122 1400 1820 2185) ;;
-    quest) clip=tests/quest.input; ticks=4800; checkpoints=(858 1302 1923 2194 2377 2416 2568 2672 2950 3790) ;;
-    *) echo "fix: use ./tests/return.sh quest or ./tests/return.sh hall"; exit 1 ;;
+    quest) clip=tests/quest.input; ticks=2780; checkpoints=(731 780 1321 1910 2051 2134 2194 2310 2377 2486 2567) ;;
+    crossing) clip=tests/crossing.input; ticks=4840; checkpoints=(1831 1951 3087 3187 3687 4350) ;;
+    *) echo "fix: use ./tests/return.sh quest, crossing or hall"; exit 1 ;;
 esac
 "$bin" --held --ticks "$ticks" --input "$clip" --hash >"$dest/whole"
 for at in "${checkpoints[@]}"; do

@@ -42,7 +42,9 @@ def mounted():
                         2 * sin(t - j), bend + (1 + pace) * sin(t - j * 0.79), side * 2
                     ).as_quat()
             for j in range(3):
-                q[23 + j] = angles(0, 1 + pace * 3 + 2 * cos(t - j), 3 * sin(t)).as_quat()
+                q[23 + j] = angles(
+                    0, 1 + pace * 3 + 2 * cos(t - j), 3 * sin(t)
+                ).as_quat()
             roots.append(hip)
             frames.append(q)
         roots, frames = np.array(roots), np.array(frames)
@@ -54,7 +56,9 @@ def reduce_part(part, cell):
     # Weld within one material and one joint only. Keep the two sides of the mantle.
     joint = w.argmax(1)
     # Keep the outline of ears and open fingers legible across the street.
-    fine = np.isin(joint, [2, 8, 14]) if cell < 0.03 else np.zeros(len(joint), dtype=bool)
+    fine = (
+        np.isin(joint, [2, 8, 14]) if cell < 0.03 else np.zeros(len(joint), dtype=bool)
+    )
     step = np.where(fine, 0.011, cell)
     group = np.column_stack((np.round(p / step[:, None]), joint))
     _, ix = np.unique(group, axis=0, return_inverse=True)
@@ -86,10 +90,14 @@ def exchange(rest, kind):
         for tick, frame in enumerate(q):
 
             def pulse(start, peak, hold, end, tick=tick):
-                return smooth((tick - start) / (peak - start)) * smooth((end - tick) / (end - hold))
+                return smooth((tick - start) / (peak - start)) * smooth(
+                    (end - tick) / (end - hold)
+                )
 
             def move(joint, yaw=0, pitch=0, roll=0, frame=frame):
-                frame[joint] = (R.from_quat(frame[joint]) * angles(yaw, pitch, roll)).as_quat()
+                frame[joint] = (
+                    R.from_quat(frame[joint]) * angles(yaw, pitch, roll)
+                ).as_quat()
 
             if name == "listen":
                 nod = pulse(88, 103, 105, 124) + 0.46 * pulse(122, 133, 135, 152)
@@ -109,20 +117,37 @@ def exchange(rest, kind):
                 accent = pulse(64, 88, 96, 123)
                 other = pulse(49, 83, 98, 132) * 0.72
             move(1, hand * 4.6 * phrase, 1.3 * accent, -hand * 1.35 * phrase)
-            move(2, -hand * 6.2 * phrase, 4.2 * accent - 2.7 * phrase, hand * 3.1 * accent)
+            move(
+                2,
+                -hand * 6.2 * phrase,
+                4.2 * accent - 2.7 * phrase,
+                hand * 3.1 * accent,
+            )
             move(
                 near,
                 -hand * 9 * phrase,
                 -11 * phrase - 4.9 * accent,
                 hand * (5 * phrase + 4 * accent),
             )
-            move(near + 1, -hand * 11 * phrase, -44 * phrase - 11 * accent, hand * 2.6 * accent)
-            move(near + 2, hand * 22 * phrase, -9 * phrase + 14 * accent, hand * 18 * accent)
+            move(
+                near + 1,
+                -hand * 11 * phrase,
+                -44 * phrase - 11 * accent,
+                hand * 2.6 * accent,
+            )
+            move(
+                near + 2,
+                hand * 22 * phrase,
+                -9 * phrase + 14 * accent,
+                hand * 18 * accent,
+            )
             move(far, hand * 11 * other, -11 * other, -hand * 5 * other)
             move(far + 1, hand * 7 * other, -48 * other, 0)
             move(far + 2, -hand * 25 * other, -11 * other, hand * 8 * other)
         assert np.allclose(q[[0, -1]], rotations[[0, -1]])
-        assert np.allclose(q[:, [0, 3, 4, 5, 9, 10, 11]], rotations[:, [0, 3, 4, 5, 9, 10, 11]])
+        assert np.allclose(
+            q[:, [0, 3, 4, 5, 9, 10, 11]], rotations[:, [0, 3, 4, 5, 9, 10, 11]]
+        )
         yield name, roots, q
 
 
@@ -147,7 +172,9 @@ def citizens(parts):
             y = p[:, 1].copy()
             if mat == "Traveller":
                 cloth = (y > 0.57) & (y < 1.38) & (w[:, 8] + w[:, 14] < 0.4)
-                c[cloth] = np.array(fabric) * (0.32 + 3 * c[cloth].mean(1, keepdims=True))
+                c[cloth] = np.array(fabric) * (
+                    0.32 + 3 * c[cloth].mean(1, keepdims=True)
+                )
                 if i % 2:
                     skirt = (y > 0.56) & (y < 0.93) & (abs(p[:, 0]) < 0.24)
                     p[skirt, 1] -= 0.16 * np.clip((0.93 - y[skirt]) / 0.36, 0, 1)
@@ -166,7 +193,10 @@ def citizens(parts):
         write(
             outfit,
             f"assets/folk{i}.glb",
-            [(f"{i}-{n}", r, q, None) for n, r, q in [*clips, *exchange(clips[0][1:], i)]],
+            [
+                (f"{i}-{n}", r, q, None)
+                for n, r, q in [*clips, *exchange(clips[0][1:], i)]
+            ],
         )
 
 
@@ -185,8 +215,22 @@ if __name__ == "__main__":
         **finery(),
     }
     citizens(
-        {**parts, "Traveller": fit(dict(np.load(elf)), source / "elf-rigged.glb", gloves=False)}
+        {
+            **parts,
+            "Traveller": fit(
+                dict(np.load(elf)), source / "elf-rigged.glb", gloves=False
+            ),
+        }
     )
-    parts["Dawn"] = blade(source / "fantasy-sword.glb", source / "fantasy-sword.npz", len(JOINTS))
-    write(parts, "assets/traveller.glb", chain(takes(), mounted()))
+    parts["Dawn"] = blade(
+        source / "fantasy-sword.glb", source / "fantasy-sword.npz", len(JOINTS)
+    )
+    from mount import transitions
+
+    ride = list(mounted())
+    write(
+        parts,
+        "assets/traveller.glb",
+        chain(takes(), ride, transitions(next(body_clips())[1:], ride[0][1:3])),
+    )
     copyfile(rime / "assets/rowan.glb", "assets/rowan.glb")

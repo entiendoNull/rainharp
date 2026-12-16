@@ -11,15 +11,19 @@ export default {
   get record() { return qualityRecord(this.name, process.env.EXACT_3D_QUALITY); },
   html: 'web/index.html',
   // The seed a page's world starts from: `SEED` in src/lib.rs, which the build holds this to.
-  seed: 1,
+  seed: 62,
   shaders: 'lit 3D solids with shadows and GPU surface effects, grade, filmic tone map and vignette in fixture.wasm',
-  start: options => ({ paused: !!options.paused, stride: options.stride ?? 8 }),
+  start: options => ({
+    paused: !!options.paused,
+    walk_test: false, fight_test: false, market_test: false, hall_test: false,
+  }),
   keys: {
-    ArrowLeft: 'left', KeyA: 'left',
-    ArrowRight: 'right', KeyD: 'right',
-    ArrowUp: 'forward', KeyW: 'forward',
-    ArrowDown: 'back', KeyS: 'back',
-    Space: 'mood',
+    ArrowLeft: 'west', ArrowRight: 'east', ArrowUp: 'up', ArrowDown: 'down',
+    KeyW: 'forward', KeyS: 'back', KeyA: 'left', KeyD: 'right', KeyE: 'use',
+    ShiftLeft: 'sprint', KeyX: 'walk', KeyC: 'portrait',
+    Digit1: 'upwell', Digit2: 'veil', Digit3: 'sunburst', Digit4: 'renewal',
+    KeyJ: 'primary', KeyF: 'cast', KeyR: 'shield', KeyK: 'aim', Escape: 'cancel',
+    Space: 'dodge', KeyQ: 'dodge', KeyP: 'hide', KeyH: 'help', KeyV: 'steady',
   },
   // Names a delivery still holds until the engine's owners of them change. Each list only falls.
   namesHeld: {

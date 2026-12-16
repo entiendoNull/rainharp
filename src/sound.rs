@@ -5,11 +5,6 @@ use exact_game_core::{GlobalOut, World};
 pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     let d = (s.position - exact_game_core::math::Vec3::new(-2.55, 0., -3.35)).length();
     let q = s.quest;
-    let home = if q.stage == crate::quest::Stage::Home {
-        (q.age as f32 / 160.).min(1.)
-    } else {
-        0.
-    };
     let current = if q.flow > 0 {
         (1. + (s.position.x - q.water()).min(0.) * 0.6).max(0.)
             / (1. + 0.67 * (s.position.z + 1.).abs())
@@ -24,23 +19,36 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
         0.
     };
     let space = 1. - 0.62 * hit.max(surge);
+    let gains = music(s);
+    for (name, gain) in crate::score::STEMS.into_iter().zip(gains) {
+        out.instance(name).look(
+            Voice::new(SoundId::named(name)).gain(gain * space * (s.ticks as f32 / 96.).min(1.)),
+        );
+    }
     for (name, gain) in [
         (
-            "counterpoint",
-            0.19 * home.max(crate::skywalk::bloom(s.position) * 0.82),
+            "channel",
+            0.152 * current * (1. - crate::ward::ease((s.position.x - 174.) / 18.)),
         ),
-        ("pulse", 0.147 * q.focus * space),
-        ("channel", 0.152 * current),
-        ("harmony", 0.225 * space * (s.ticks as f32 / 96.).min(1.)),
         (
             "spill",
-            space * (0.105 - s.position.z * 0.004) / (1. + 0.0018 * s.position.x * s.position.x),
+            space * (0.105 - s.position.z * 0.004).max(0.)
+                / (1. + 0.0018 * s.position.x * s.position.x),
         ),
         ("coals", 0.165 / (1. + d * d * 0.44)),
     ] {
         out.instance(name)
             .look(Voice::new(SoundId::named(name)).gain(gain));
     }
+}
+pub fn music(s: &Walk) -> [f32; 5] {
+    let x = s.position.x;
+    crate::score::gains(
+        crate::ward::ease((x - crate::realm::PASS + 19.) / 38.),
+        crate::ward::ease((x - crate::realm::FOOTHILLS + 24.) / 48.),
+        crate::ward::ease(s.realm.tension),
+        crate::skywalk::bloom(s.position) * 0.82,
+    )
 }
 pub fn cue(w: &World, name: &str, gain: f32, pitch: f32) {
     exact_game_audio::play(w, SoundId::named(name))
@@ -89,7 +97,6 @@ pub fn bank() -> exact_game_audio::Audio {
         ("stone", 2),
         ("scrape", 2),
         ("breath", 2),
-        ("pulse", 8),
         ("channel", 6),
         ("slip", 1),
         ("pour", 3),
@@ -139,13 +146,6 @@ pub fn bank() -> exact_game_audio::Audio {
                                 * (-23. * (t - 0.042).abs()).exp()
                     }
                     "channel" => 0.67 * low + 0.56 * mid + 0.19 * pop * v,
-                    "pulse" => {
-                        let u = t % 0.625;
-                        let pulse =
-                            (phase * 73.5).sin() * 0.39 * (-6. * u).exp() * (u * 46.).min(1.);
-                        let dark = 0.51 * (phase * 36.75 + 0.39 * (phase * 0.5).sin()).sin();
-                        pulse + dark + 0.075 * (phase * 110.25).sin()
-                    }
                     "unsling" => {
                         let draw = (-11. * (t - 0.13).abs()).exp();
                         draw * ((v - mid) * 0.14 + 0.6 * mid + 0.4 * low)
@@ -195,7 +195,7 @@ pub fn bank() -> exact_game_audio::Audio {
                     }
                     _ => unreachable!(),
                 };
-                let gate = if matches!(name, "pulse" | "channel" | "spill" | "coals") {
+                let gate = if matches!(name, "channel" | "spill" | "coals") {
                     1.
                 } else {
                     ((len as f32 - t) * 16.).min(1.) * (t * 1000.).min(1.)
@@ -205,147 +205,11 @@ pub fn bank() -> exact_game_audio::Audio {
             .collect();
         bank = bank.sound(name, Source::Samples(Samples::mono(24000, samples)));
     }
-    bank = bank.sound(
-        "counterpoint",
-        Source::Samples(Samples::stereo(24000, score(true))),
-    );
-    bank.sound(
-        "harmony",
-        Source::Samples(Samples::stereo(24000, harmony())),
-    )
-}
-
-// Eight six-beat phrases. Write the releases and early reflections through the
-// end of the buffer so the final suspension flows back into the opening D.
-#[cfg(not(target_arch = "wasm32"))]
-fn harmony() -> Vec<i16> {
-    score(false)
-}
-#[cfg(not(target_arch = "wasm32"))]
-fn score(answer: bool) -> Vec<i16> {
-    use std::f32::consts::TAU;
-    const BEAT: usize = 20000;
-    let frames = 48 * BEAT;
-    let mut mix = vec![[0_f32; 2]; frames];
-    let ease = |v: f32| {
-        let x = v.clamp(0., 1.);
-        x * x * (3. - 2. * x)
-    };
-    let mut note = |start: f32, duration: f32, key: i32, pan: f32, lead: bool| {
-        let start = (start * BEAT as f32) as usize;
-        let hz = 440. * 2_f32.powf((key - 69) as f32 / 12.);
-        let hold = duration * BEAT as f32 / 24000.;
-        let (rise, fall, gain) = if lead {
-            (0.25, 1.7, 0.167)
-        } else {
-            (1.45, 2.88, if key < 48 { 0.116 } else { 0.072 })
-        };
-        for i in 0..((hold + fall) * 24000.) as usize {
-            let t = i as f32 / 24000.;
-            let env = gain * ease(t / rise) * ease((hold + fall - t) / fall);
-            let ph = TAU * hz * t + 0.12 * (t * 2.7).sin();
-            let breath = 0.16 * (0.6 + 0.4 * (t * 1.83).sin());
-            let core = 0.70 * ph.sin() + breath * (ph * 2.).sin() + 0.055 * (ph * 3.).sin();
-            let pair = &mut mix[(start + i) % frames];
-            for (ch, dir) in [-1., 1.].into_iter().enumerate() {
-                let v = core + 0.30 * (ph * (1. + dir * 0.00155) + dir * 0.69).sin();
-                pair[ch] += env * v * (1. + dir * pan);
-            }
-        }
-    };
-    if answer {
-        for (i, key) in [
-            69, 74, 73, 71, 66, 69, 67, 66, 64, 61, 64, 69, 71, 69, 66, 64,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            note(i as f32 * 3. + 0.24, 2.38, key, -0.26, true);
-            note(i as f32 * 3. + 0.61, 2.71, key - 12, 0.39, false);
-        }
-    } else {
-        for (bar, chord) in [
-            [38, 45, 54, 61, 64],
-            [35, 42, 50, 57, 62],
-            [31, 43, 54, 59, 62],
-            [33, 45, 52, 57, 62],
-            [35, 42, 50, 57, 61],
-            [30, 42, 49, 57, 61],
-            [31, 43, 50, 57, 59],
-            [33, 45, 52, 59, 62],
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            for (i, key) in chord.into_iter().enumerate() {
-                note(
-                    (bar * 6) as f32 + i as f32 * 0.105,
-                    5.38,
-                    key,
-                    [0., -0.18, 0.29, -0.41, 0.36][i],
-                    false,
-                );
-            }
-        }
-        for (start, duration, key) in [
-            (1., 1.35, 64),
-            (2.5, 2.25, 66),
-            (6., 1.25, 69),
-            (7.5, 0.8, 66),
-            (8.5, 2., 62),
-            (13., 1., 59),
-            (14., 1.5, 62),
-            (15.5, 1.8, 69),
-            (18., 2.8, 64),
-            (23.5, 1.4, 64),
-            (25., 2., 66),
-            (27.5, 1.25, 69),
-            (29., 1.6, 73),
-            (31., 2.4, 69),
-            (36., 1.5, 71),
-            (37.5, 1.15, 69),
-            (39., 1.55, 66),
-            (41., 2.5, 64),
-        ] {
-            note(start, duration, key, 0.045, true);
-        }
+    for name in crate::score::STEMS {
+        bank = bank.sound(
+            name,
+            Source::Samples(Samples::stereo(24000, crate::score::render(name))),
+        );
     }
-    let mut wet = mix.clone();
-    for (ms, amount) in [
-        (143, 0.088),
-        (318, 0.125),
-        (619, 0.155),
-        (937, 0.11),
-        (1261, 0.078),
-        (1873, 0.042),
-    ] {
-        for (i, v) in mix.iter().enumerate() {
-            for ch in 0..2 {
-                wet[(i + 24 * ms + ch * 317) % frames][ch] += amount * v[1 - ch];
-            }
-        }
-    }
-    wet.into_iter()
-        .flatten()
-        .map(|x| (x * 24500.) as i16)
-        .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn harmony_loops_without_a_click_or_clipping() {
-        let samples = super::harmony();
-        for ch in 0..2 {
-            let v: Vec<_> = samples[ch..]
-                .iter()
-                .step_by(2)
-                .map(|&x| i32::from(x))
-                .collect();
-            assert!(v.iter().all(|x| x.abs() < 30000));
-            assert!(v.iter().any(|x| x.abs() > 8000));
-            assert!((v[0] - v.last().unwrap()).abs() < 1200);
-            assert!(v.windows(2).all(|p| (p[1] - p[0]).abs() < 1600));
-        }
-    }
+    bank
 }

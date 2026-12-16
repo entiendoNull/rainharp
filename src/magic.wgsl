@@ -270,7 +270,9 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     let lift=p[6].w;
     let victory=p[2].w;
     let damage=p[2].z;
-    let centre=vec3f(h.x,1.42,h.y);
+    let centre=vec3f(h.x,1.42+p[1].y,h.y);
+    let warm=p[7].w>2.5;
+    let sky_eye=eye-vec3f(0.,p[1].y,0.);
     let room=eye+ray*limit-centre;
     let around=length(room);
     let pulse=max(spell,damage);
@@ -279,8 +281,9 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     let shade=smoothstep(1.1,4.7,around);
     let gather=max(.73*prime,.56*smoothstep(.42,.98,pulse));
     c*=mix(vec3f(1.),vec3f(.20,.32,.49),shade*gather);
-    if(charge>.001 && p[7].w>.5){
-        c+=conduit(eye,ray,limit,p[3].xyz,centre,charge,t);
+    if(charge>.001){
+        let arc=conduit(eye,ray,limit,p[3].xyz,centre,charge,t);
+        c+=select(arc,arc.bgr*vec3f(1.38,.54,.22),warm);
     }
     if(prime>.001 && abs(room.y+1.42)<.12 && around<6.){
         let r=length(room.xz);
@@ -293,7 +296,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     }
     if(pulse>.001){
         let age=1.-pulse;
-        let gold=select(0.,.76+.24*victory,damage>.001);
+        let gold=select(0.,.76+.24*victory,damage>.001 || warm);
         let burst=centre-eye;
         let v0=ray*clamp(dot(burst,ray),0.,limit)-burst;
         let d0=length(v0);
@@ -305,8 +308,19 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         c*=1.-.54*pulse*line(front+.59,1.46);
         c+=tint*(flash*key+pulse*pulse*line(front,7.)*.96);
         if(spell>.001){
-            c+=breaker(eye,ray,limit,h,age,0.);
-            if(age<.54){c+=skyfall(eye,ray,limit,centre,age,0.);}
+            if(warm){
+                let a=atan2(room.x,room.z+.001);
+                let r=length(room.xz);
+                let flare=pow(abs(cos(a*8.+age*3.)),23.);
+                let crest=5.9*(1.-exp(-5.*age));
+                let heat=line(r-crest+.27*sin(a*7.+t),6.)*line(room.y+1.12,1.1);
+                let coals=pow(max(0.,sin(a*39.+r*5.+room.y+age*7.)),18.)*line(r-crest,2.);
+                c+=vec3f(2.84,.64,.078)*pulse*(2.*heat+coals+flash*(.42+flare)*line(d0,.46));
+                c+=breaker(sky_eye,ray,limit,h,age,1.);
+            }else{
+                c+=breaker(sky_eye,ray,limit,h,age,0.);
+                if(age<.54){c+=skyfall(eye,ray,limit,centre,age,0.);}
+            }
         }else if(victory>.5){
             // A warm radial fracture collapses to the hart's heart.
             let turn=atan2(room.y,dot(room.xz,normalize(burst.zx*vec2f(1.,-1.)+.00001))+.00001);
@@ -319,11 +333,11 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     if(p[0].z>.001){
         let dir=h-p[0].xy;
         let axis=vec3f(dir.x,0.,dir.y)/max(.001,length(dir));
-        let origin=vec3f(p[0].x,1.16,p[0].y);
+        let origin=vec3f(p[0].x,1.16+p[1].x,p[0].y);
         c+=veil(eye,ray,limit,origin,axis,p[0].z,p[0].w,t);
     }
-    if(p[1].z>.001 && victory<.5){
-        c+=spring(eye,ray,limit,p[1].xy,p[1].z,t,0.);
+    if(spell>.001 && victory<.5 && !warm){
+        c+=spring(sky_eye,ray,limit,h,spell,t,0.);
     }
     if(damage>.001){
         let ring=length(room.xz)-6.4*(1.-exp(-5.*(1.-damage)));

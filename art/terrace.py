@@ -469,4 +469,6 @@ if __name__ == "__main__":
     patio()
     reach.build()
     skywalk.build(sys.argv[1])
+    import realm
+    realm.build(sys.argv[1])
     save(sys.argv[1])

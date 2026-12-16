@@ -3,17 +3,20 @@ use exact_game_core::math::{atan2, cos, sin, Pose, Quat, Vec3};
 use exact_game_core::*;
 use exact_game_web::{Capabilities, Renderer, WebGame};
 mod hud;
+pub mod hunt;
 pub mod market;
 pub mod quest;
+pub mod realm;
 pub mod ride;
 mod scene;
+pub mod score;
 mod skywalk;
 use quest::{Action, Quest};
 pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_1333,
+    logic: 0x62da_7702_891b_1334,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -41,6 +44,8 @@ pub struct Walk {
     pub portrait: f32,
     pub quest: Quest,
     pub rowan: ride::Rowan,
+    pub realm: realm::Realm,
+    pub pack: hunt::Pack,
 }
 pub struct TheGame;
 components! {resources:[Walk]}
@@ -68,6 +73,7 @@ impl Walk {
         let lock = q.fighting() || q.released() && q.age < 48;
         q.focus += ((lock as u8 as f32) - q.focus) * 0.065;
         if lock
+            && !q.aimed
             && q.steer == 0
             && (q.hart - self.position).length() > 1.06
             && (q.beat != quest::Beat::Rush || q.action == Action::Step)
@@ -123,29 +129,35 @@ impl Walk {
         }
         let mut demo = "";
         if args.fight_test {
-            // The benchmark sends the same actions as the live controls.
-            // Repeat in place so a full minute covers release and both attacks.
-            let beat = self.ticks % 840;
-            if beat == 1 {
-                self.position = Vec3::new(quest::ENTRY + 1.8, 0., -1.8);
-                self.yaw = std::f32::consts::FRAC_PI_2;
-                self.heading = self.yaw;
+            if self.ticks % 1080 == 1 {
+                self.pack = hunt::Pack::default();
                 self.quest = Quest {
-                    stage: quest::Stage::Trail,
+                    life: quest::MAX_LIFE,
+                    mana: 100.,
+                    flow: 1100,
                     ..Quest::default()
                 };
+                self.position = realm::point(246., -1.);
+                self.heading = std::f32::consts::FRAC_PI_2;
+                self.yaw = self.heading;
             }
-            demo = match beat {
-                193 => "dodge",
-                493 => "shield",
-                273 | 582 => "cast",
-                356 | 662 => "primary",
+            demo = match self.ticks % 540 {
+                104 | 337 => "shield",
+                85 | 298 => "cast",
+                149 | 202 | 280 | 362 | 430 | 520 => "primary",
                 _ => "",
             };
         }
         let riding = self.ride(p.pressed("use"), wish, p.held("sprint"), p.held("walk"));
         self.intents(input, wish, demo, cues);
+        if self.rowan.seat == 1 {
+            cues.push("slip");
+        }
+        if self.rowan.seat == 30 || self.rowan.seat == 82 {
+            cues.push("hoof");
+        }
         if riding {
+            self.resolve(cues);
             self.arm_length = self.camera_arm().4.min(self.arm_length + 0.036);
             return;
         }
@@ -176,7 +188,8 @@ impl Walk {
             }
         }
         next = quest::walkable(prev, next);
-        next = self.quest.separate(prev, next);
+        next = self.beside_rowan(next);
+        next = self.pack.separate(prev, next, &self.quest);
         self.velocity = (next - prev) * 60.;
         self.velocity.y = 0.;
         self.position = next;
@@ -237,7 +250,14 @@ impl Walk {
             ward::ease(1. - ward::contact(self) / 14.)
         };
         let angle = self.yaw - a * 1.41;
-        let slope = skywalk::incline(self.position, forward(angle));
+        let dir = forward(angle) * 3.;
+        let slope = if self.position.x > 184. {
+            let a = self.position + dir;
+            let b = self.position - dir;
+            ((realm::ground(a.x, a.z) - realm::ground(b.x, b.z)) / 6.).clamp(-0.49, 0.42)
+        } else {
+            skywalk::incline(self.position, forward(angle))
+        };
         let pitch =
             (self.pitch - 0.05236 - self.seated() * 0.093 + 0.73 * slope) * (1. - a) + 0.111 * a;
         let line = forward(angle) * cos(pitch) + Vec3::Y * sin(pitch);
@@ -260,11 +280,6 @@ impl Walk {
             (48., 5.37, 0.41, 4.),
             (40., 5.16, 2.42, 4.3),
             (4.37, -3.38, 1.05, 3.9),
-            (quest::SEAL.x, -1., 1., 5.),
-            (quest::SEAL.x + 0.25, 0.58, 0.6, 4.3),
-            (quest::SEAL.x + 0.25, -2.58, 0.6, 4.3),
-            (8., -3.54, 0.42, 5.),
-            (8., 1.54, 0.42, 5.),
             (56., -3.54, 0.42, 5.),
             (56., 1.54, 0.42, 5.),
             (28., -3.54, 0.42, 5.),
@@ -311,6 +326,23 @@ impl Walk {
             let u = (clearance / margin).clamp(0., 1.);
             len = len.min(contact + (1. - contact) * u * u * (3. - 2. * u));
         }
+        if self.position.x > 184. {
+            for &[x, z, r, high] in realm::COVER {
+                let base = Vec3::new(x, 0., z);
+                let delta = base - Vec3::new(pivot.x, 0., pivot.z);
+                if delta.length_squared() > (distance + r + 1.) * (distance + r + 1.) {
+                    continue;
+                }
+                let f = (delta.dot(h) / h.length_squared()).clamp(0., 1.);
+                let edge = (delta - h * f).length() - r;
+                if edge < 0.7 && pivot.y + arm.y * f < realm::ground(x, z) + high + 0.3 {
+                    let k = (f
+                        - ((r * r - (edge + r) * (edge + r)).max(0.).sqrt() + 0.18) / distance)
+                        .max(0.18);
+                    len = len.min(k + (1. - k) * ward::ease(edge / 0.7));
+                }
+            }
+        }
         (pivot, arm, side, line, len)
     }
     pub fn field_of_view(&self) -> f32 {
@@ -346,6 +378,9 @@ impl Walk {
         let focus = self.position + Vec3::Y * (1.665 + 0.8 * self.seated());
         let portrait = focus - line * (4.5 * len).min(0.92);
         eye += (portrait - eye) * close;
+        if eye.x > 184. {
+            eye.y = eye.y.max(realm::ground(eye.x, eye.z) + 0.68);
+        }
         Camera::new(
             Pose {
                 translation: eye,
@@ -382,6 +417,12 @@ impl Game for TheGame {
     }
     fn setup(w: &mut World, _: &Args) {
         w.insert_resource(Walk {
+            quest: Quest {
+                life: quest::MAX_LIFE,
+                mana: 100.,
+                flow: 1100,
+                ..Quest::default()
+            },
             arm_length: 1.,
             ripple_age: 120,
             ..Walk::default()
@@ -395,6 +436,10 @@ impl Game for TheGame {
             let mut s = w.resource_mut::<Walk>();
             let before = s.stride;
             s.advance(input, args, &mut cues);
+            s.make_room(&mut cues);
+            let x = s.position.x;
+            let danger = s.quest.fighting() || s.pack.focus != hunt::NONE;
+            s.realm.update(x, danger);
             ticks = s.ticks;
             if s.rowan.mounted {
                 let crossed = |phase| {
@@ -418,6 +463,7 @@ impl Game for TheGame {
                 let wet = (3.38..3.93).contains(&radius)
                     || (s.quest.flow > 0
                         && boot.x > s.quest.water().max(4.37)
+                        && boot.x < 185.
                         && (boot.z + 1.).abs() < 0.42);
                 if wet {
                     s.ripple = boot;
@@ -426,11 +472,20 @@ impl Game for TheGame {
                 step = Some(if wet { "splash" } else { "sole" });
             }
         }
-        for name in cues {
+        // Several attackers can connect on one tick. Play coincident samples
+        // once and leave headroom for a spell and its killing impact.
+        let layered =
+            cues.contains(&"release") && (cues.contains(&"storm") || cues.contains(&"break"));
+        for (i, &name) in cues.iter().enumerate() {
+            if cues[..i].contains(&name) {
+                continue;
+            }
             let gain = match name {
-                "storm" | "release" | "break" => 0.81,
-                "gather" | "swell" | "deflect" | "ward" => 0.72,
-                _ => 0.6,
+                "storm" | "release" | "break" if layered => 0.39,
+                "storm" | "release" | "break" => 0.67,
+                "gather" | "swell" | "deflect" | "ward" => 0.60,
+                "stone" | "thud" | "scrape" => 0.45,
+                _ => 0.52,
             };
             sound::cue(w, name, gain, 1.);
         }
@@ -476,6 +531,11 @@ pub fn bindings() -> exact_game_native::Bindings {
     let mut b = exact_game_native::Bindings::new();
     for (a, k) in [
         ("use", "KeyE"),
+        ("upwell", "Digit1"),
+        ("veil", "Digit2"),
+        ("sunburst", "Digit3"),
+        ("renewal", "Digit4"),
+        ("cancel", "Escape"),
         ("cast", "KeyF"),
         ("dodge", "KeyQ"),
         ("shield", "KeyR"),

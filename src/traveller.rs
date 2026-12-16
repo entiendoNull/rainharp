@@ -100,7 +100,12 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     if s.riding() {
         let (moving, fast) = s.horse_gait();
         if s.rowan.seat < crate::ride::SWING {
-            return ("rest", "seat-rest", s.seated(), 0.);
+            let clip = if s.rowan.left {
+                "mount-left"
+            } else {
+                "mount-right"
+            };
+            return (clip, clip, 0., s.rowan.seat as f32);
         }
         if moving < 1. {
             return ("seat-rest", "seat-trot", moving, s.stride * 60.);
@@ -182,7 +187,16 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
         };
     let (a, b, weight, tick) = motion(s);
     let clip = |name| {
-        if name == "seat-rest" {
+        if name == "mount-left" || name == "mount-right" {
+            let mut action = Playing::new(ClipId::of(name), Mode::Once);
+            action.seek(s.rowan.seat * exact_game_clips::ONE as u32);
+            action.set_rate(if s.rowan.mounted {
+                exact_game_clips::ONE
+            } else {
+                -exact_game_clips::ONE
+            });
+            action
+        } else if name == "seat-rest" {
             cycle(name, (s.ticks % 240) as f32 * 0.25, 0.25)
         } else if matches!(name, "rest" | "dawn-rest") {
             cycle(name, (s.ticks % 240) as f32, 1.)
@@ -215,7 +229,15 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
     if (s.rowan.at - s.position).length() < 68. {
         let (moving, fast) = s.horse_gait();
         let rest = cycle("courser-rest", (s.ticks % 720) as f32, 1.);
-        let trot = cycle("courser-trot", s.stride * 60., speed);
+        let trot = cycle(
+            "courser-trot",
+            s.horse_phase() * 60.,
+            if s.riding() {
+                speed
+            } else {
+                s.rowan.trot / 3.45
+            },
+        );
         let gallop = cycle("courser-gallop", s.stride * 60., speed);
         let anim = LIB.with(|lib| {
             if moving < 1. {
@@ -246,11 +268,15 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
             .look(ModelLook::of(Model::named(&format!("folk{kind}.glb"))))
             .look(Animate(anim));
     });
-    if let Some((pose, action)) = ashbound(s) {
+    for (id, h) in s.pack.hunters.iter().enumerate() {
+        if !h.visible(s.position) {
+            continue;
+        }
+        let (pose, action) = performance(s, h);
         let run = |(name, frame, speed)| cycle(name, frame, speed);
         let animation =
             LIB.with(|lib| blend_runs(lib, run(action.first), run(action.second), action.weight));
-        out.instance("Ashbound")
+        out.instance(&format!("Ashbound {id}"))
             .look(Place(pose))
             .look(ModelLook::of(Model::named("ashbound.glb")))
             .look(Animate(animation));
@@ -267,13 +293,17 @@ pub struct Performance {
 
 // The second pose eases in as the Ashbound pulls back its arm. At the
 // eighth tick of Sweep, clip frame 26 coincides with the danger arc.
-pub fn ashbound(s: &Walk) -> Option<(Pose, Performance)> {
-    let q = s.quest;
-    if !(q.fighting() || q.released() && q.clock < 55) {
-        return None;
-    }
+pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
+    let q = crate::quest::Quest {
+        beat: h.beat,
+        clock: h.clock,
+        hart: h.at,
+        run: h.run,
+        facing: h.facing,
+        ..s.quest
+    };
     let f = q.clock as f32;
-    let mut p = q.hart;
+    let p = q.hart;
     let mut scale = 1.53;
     let idle = ("idle", (s.ticks % 120) as f32, 1.);
     let fade = |first, second, weight| Performance {
@@ -290,10 +320,11 @@ pub fn ashbound(s: &Walk) -> Option<(Pose, Performance)> {
         * ease(3.02, 2.86, (q.hart - s.position).length());
     let rocked = ("stagger", (rise + 1.).min(25.), 1.);
     let action = match q.beat {
-        Beat::Rise => {
-            p.y -= 2.85 * (1. - ease(0., 60., f));
-            one(idle)
-        }
+        Beat::Roam | Beat::Hunt => fade(
+            idle,
+            ("ash-rush", h.phase * 60., h.speed / (scale * 4.38)),
+            ease(0., 1.4, h.speed),
+        ),
         Beat::Paw => fade(idle, ("ash-rush", 0., 0.), ease(5., 72., f)),
         Beat::Rush | Beat::Sweep if q.parry > 0 => {
             // Hold at contact, then fold the arm back away from the Veil.
@@ -350,14 +381,14 @@ pub fn ashbound(s: &Walk) -> Option<(Pose, Performance)> {
             }
         }
     };
-    Some((
+    (
         Pose {
             translation: p,
             rotation: Quat::from_axis_angle(Vec3::Y, PI - q.facing),
             scale: Vec3::ONE * scale,
         },
         action,
-    ))
+    )
 }
 
 fn blend_runs(lib: &Library, a: Playing, b: Playing, weight: f32) -> FrameClips {
@@ -491,8 +522,8 @@ mod tests {
             );
             hits += 1;
         }
-        assert_eq!(hits, 2);
-        assert_eq!(cast_ticks, 76);
+        assert_eq!(hits, 4);
+        assert_eq!(cast_ticks, 38);
     }
 
     #[test]

@@ -10,6 +10,6 @@ body{margin:24px;background:#141218;color:#f0eae0;font:16px/24px system-ui}h1{fo
 import { open } from './host.mjs';
 const status = document.querySelector('#status');
 window.game = open(document.querySelector('canvas'), { onError: message => { status.textContent = message; } })
-  .then(game => { status.textContent = 'Focus the canvas. WASD or arrow keys move the explorer; Space cycles lighting moods.'; return game; })
+  .then(game => { status.textContent = 'Focus the canvas. Move with WASD and look with the arrow keys. Press E near Rowan. Choose magic with 1–4, cast or strike with J, and cancel with R.'; return game; })
   .catch(error => { status.textContent = String(error); throw error; });
 </script></html>

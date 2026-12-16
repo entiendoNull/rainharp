@@ -1,4 +1,4 @@
-//! The Missing Note. All clocks count fixed steps. Animation and sound read
+//! Traveller actions. All clocks count fixed steps. Animation and sound read
 //! the same moment of contact, including the first frame after a reload.
 use crate::{forward, right, Walk};
 use exact_game_core::{
@@ -6,12 +6,13 @@ use exact_game_core::{
     Data, Input, Player,
 };
 
-pub const KEEPER: Vec3 = Vec3::new(-1.39, 0., -2.85);
 pub const HARP: Vec3 = Vec3::new(4.37, 0., -3.38);
 pub const COURT: Vec3 = Vec3::new(177., 0., -1.);
 pub const SEAL: Vec3 = Vec3::new(COURT.x + 8., 0., -1.);
 pub const ENTRY: f32 = COURT.x - 6.6;
-pub const RETREAT: f32 = COURT.x - 8.05;
+pub const MAX_LIFE: u32 = 6;
+pub const COST: [f32; 4] = [16., 18., 32., 28.];
+pub const DELAY: [u32; 4] = [70, 150, 230, 520];
 pub const REACH: f32 = 4.2;
 pub const WINDUP: u32 = 84;
 pub const SWEEP: u32 = 65;
@@ -19,7 +20,7 @@ pub const CONTACT: u32 = 14;
 pub const FINISH: u32 = 41;
 pub const EQUIPPED: u32 = 59;
 pub const SHIELD: u32 = 84;
-const COURT_LIMIT: f32 = 7.45;
+
 const BODY_GAP: f32 = 1.22;
 pub const REBOUND: u32 = 16;
 pub const PARRY: u32 = 25;
@@ -27,18 +28,15 @@ pub const PARRY: u32 = 25;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub enum Stage {
     #[default]
-    Meet,
-    Lesson,
-    Trail,
+    Explore,
     Fight,
     Freed,
-    Return,
-    Home,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub enum Beat {
     #[default]
-    Rise,
+    Roam,
+    Hunt,
     Paw,
     Rush,
     Coil,
@@ -76,9 +74,13 @@ pub struct Quest {
     pub cooldown: u32,
     pub hurt: u32,
     pub shield: u32,
-    pub recharge: u32,
+    pub reuse: [u32; 4],
+    pub mana: f32,
+    pub selected: u32,
+    pub spell: u32,
+    pub heal: u32,
     pub parry: u32,
-    pub recoil: Vec3,
+
     pub equip: u32,
     pub resonance: u32,
     pub spring: Vec3,
@@ -108,7 +110,23 @@ impl Quest {
         SEAL.x - self.flow as f32 * 0.175
     }
     pub fn playing(&self) -> bool {
-        self.stage == Stage::Home || self.stage == Stage::Return && self.water() <= 2.92
+        self.flow > 0 && self.water() <= 2.92
+    }
+    pub fn ready(&self, i: usize) -> bool {
+        self.reuse[i] == 0 && self.mana >= COST[i]
+    }
+    fn spend(&mut self, i: usize) {
+        self.reuse[i] = DELAY[i];
+        self.mana -= COST[i];
+    }
+    fn guard(&mut self, cues: &mut Cues) {
+        self.spend(1);
+        self.shield = SHIELD;
+        cues.push("ward");
+    }
+    fn cancel(&mut self) {
+        self.aimed = false;
+        self.selected = 0;
     }
     pub fn step_speed(&self) -> f32 {
         if self.action == Action::Step && self.frame < 19 {
@@ -137,46 +155,9 @@ impl Quest {
     pub fn veil_radius(&self) -> f32 {
         1.4 * self.ward()
     }
-    fn clearance(&self) -> f32 {
+    pub(crate) fn clearance(&self) -> f32 {
         // Leave space for the leaning torso and the raised forearm.
         BODY_GAP + self.veil_radius() + 0.24 * self.ward()
-    }
-    fn push(&mut self, axis: Vec3, distance: f32) {
-        // Stop at the rim along the impulse, without sliding around the court.
-        let offset = self.hart - COURT;
-        let along = offset.dot(axis);
-        let room = (COURT_LIMIT * COURT_LIMIT - offset.length_squared() + along * along)
-            .max(0.)
-            .sqrt()
-            - along;
-        self.hart += axis * distance.min(room.max(0.));
-    }
-    pub(crate) fn separate(&mut self, prev: Vec3, next: Vec3) -> Vec3 {
-        if !self.fighting() || next.x < RETREAT {
-            return next;
-        }
-        let veiled = self.shield > 0;
-        if !veiled && self.beat == Beat::Rush && self.action != Action::Step && self.parry == 0 {
-            return next;
-        }
-        let delta = self.hart - next;
-        let gap = self.clearance();
-        if delta.length_squared() >= gap * gap {
-            return next;
-        }
-        let axis = if delta.length_squared() > 0.000001 {
-            delta.normalize_or_zero()
-        } else {
-            -forward(self.facing)
-        };
-        if veiled {
-            self.push(axis, gap - delta.length());
-        }
-        // When the Ashbound has its back to the wall, the traveller yields.
-        walkable(prev, self.hart - axis * gap)
-    }
-    fn rebounding(&self) -> bool {
-        self.parry > 0 && matches!(self.beat, Beat::Rush | Beat::Sweep)
     }
     pub fn surge(&self) -> f32 {
         self.parry as f32 / PARRY as f32
@@ -189,7 +170,7 @@ impl Quest {
         let distance = diff.length();
         let visible = diff.normalize_or_zero().dot(forward(yaw));
         let ease = crate::ward::ease;
-        let motion = if self.steady || self.steer > 0 {
+        let motion = if self.steady || self.steer > 0 || self.aimed {
             0.
         } else if self.shield > 0 && self.beat == Beat::Rush {
             // Start the turn before the oncoming body disappears behind the glow.
@@ -213,40 +194,20 @@ impl Quest {
         self.orbit += (goal - self.orbit).clamp(-0.047, 0.046);
     }
     fn strike(&self) -> Action {
-        if self.beat == Beat::Open && self.seams == 1 {
+        if self.seams == 1 || self.beat == Beat::Open && self.seams <= 2 {
             Action::Finish
         } else {
             Action::Swing
         }
     }
-    fn enter(&mut self, stage: Stage) {
+    pub(crate) fn enter(&mut self, stage: Stage) {
         self.stage = stage;
         self.age = 0;
-    }
-    fn start(&mut self, beat: Beat) {
-        self.beat = beat;
-        self.clock = 0;
     }
     fn act(&mut self, action: Action) {
         self.action = action;
         self.frame = 0;
         self.queued = false;
-    }
-    fn safe(&mut self) {
-        self.enter(Stage::Trail);
-        self.start(Beat::Rise);
-        self.act(Action::Free);
-        self.life = 3;
-        self.seams = 2;
-        self.hurt = 0;
-        self.shield = 0;
-        self.parry = 0;
-        self.recoil = Vec3::ZERO;
-        self.recharge = 0;
-        self.resonance = 0;
-        self.hart = Vec3::ZERO;
-        self.orbit = 0.;
-        self.aimed = false;
     }
 }
 pub type Cues = Vec<&'static str>;
@@ -258,52 +219,94 @@ pub fn turn(from: f32, to: f32, step: f32) -> f32 {
     from + atan2(sin(d), cos(d)).clamp(-step, step)
 }
 impl Walk {
-    pub fn objective(&self) -> Vec3 {
-        match self.quest.stage {
-            Stage::Meet => KEEPER,
-            Stage::Lesson | Stage::Return | Stage::Home => HARP,
-            Stage::Trail => {
-                if self.position.x < 4. {
-                    Vec3::new(6., 0., -1.)
-                } else {
-                    COURT
-                }
+    /// Resolve directly from the centre of the rendered lens, including shoulder offset.
+    pub fn aim_point(&self) -> (Vec3, bool) {
+        let cam = self.camera().pose;
+        let ray = cam.rotation.rotate(-Vec3::Z);
+        let mut closest = 0.075f32;
+        let mut pick = None;
+        for h in &self.pack.hunters {
+            let target = h.at + Vec3::Y * 1.4;
+            if !h.alive() || (h.at - self.position).length() > 32. {
+                continue;
             }
-            Stage::Fight => self.quest.hart,
-            Stage::Freed => SEAL,
+            let rel = target - cam.translation;
+            let depth = rel.dot(ray);
+            if depth < 0.25 {
+                continue;
+            }
+            let score = ((rel - ray * depth).length() - 0.63).max(0.) / depth + depth * 0.00055;
+            if score < closest
+                && crate::realm::visible(cam.translation, target)
+                && crate::realm::visible(self.position + Vec3::Y * 1.36, target)
+            {
+                closest = score;
+                pick = Some(h.at);
+            }
         }
+        if let Some(at) = pick {
+            return (at, true);
+        }
+        let mut hit = self.position;
+        for i in 1..=64 {
+            let at = cam.translation + ray * (4.5 + i as f32 * 0.5);
+            let floor = if at.x < 184. {
+                self.position.y
+            } else {
+                crate::realm::ground(at.x, at.z)
+            };
+            if !crate::realm::visible(self.position + Vec3::Y * 1.4, at) {
+                break;
+            }
+            hit = Vec3::new(at.x, floor, at.z);
+            if at.y <= floor + 0.12 {
+                break;
+            }
+        }
+        (hit, false)
     }
-    pub fn cast_range(&self) -> bool {
-        match self.quest.stage {
-            Stage::Lesson => (self.position - HARP).length() < 3.66,
-            Stage::Fight => (self.position - self.quest.hart).length() < 10.5,
-            _ => false,
+    pub fn objective(&self) -> Vec3 {
+        if self.quest.aimed {
+            self.aim_point().0
+        } else if self.quest.fighting() {
+            self.quest.hart
+        } else {
+            self.position + forward(self.yaw) * 12.
         }
     }
     pub fn intents(&mut self, input: &Input, wish: Vec3, demo: &str, cues: &mut Cues) {
         let p = input.player(Player(0));
         let pos = self.position;
-        let riding = self.riding();
-        let range = self.cast_range();
-        let target = self.objective();
+        let riding = self.riding() || self.rowan.approach;
+        let pressed = |key| p.pressed(key) || demo == key;
+        let primary = pressed("primary");
+        let target = if pressed("cast")
+            || primary
+                && (self.quest.aimed || p.held("aim") || pressed("sunburst") || pressed("upwell"))
+        {
+            self.aim_point()
+        } else {
+            (pos + forward(self.yaw) * 10., false)
+        };
         let q = &mut self.quest;
         q.age = q.age.saturating_add(1);
-        if !q.rebounding() {
-            q.clock = q.clock.saturating_add(1);
-        }
         for n in [
             &mut q.hurt,
             &mut q.shield,
-            &mut q.recharge,
             &mut q.parry,
             &mut q.resonance,
             &mut q.cooldown,
             &mut q.retry,
             &mut q.miss,
             &mut q.steer,
+            &mut q.heal,
         ] {
             *n = n.saturating_sub(1);
         }
+        for n in &mut q.reuse {
+            *n = n.saturating_sub(1);
+        }
+        q.mana = (q.mana + if q.fighting() { 0.118 } else { 0.25 }).min(100.);
         if p.pressed("hide") {
             q.hidden = !q.hidden
         }
@@ -313,40 +316,16 @@ impl Walk {
         if p.pressed("help") {
             q.controls = !q.controls
         }
-        if p.pressed("use") {
-            match q.stage {
-                Stage::Meet if (pos - KEEPER).length() < 2.65 => {
-                    q.enter(Stage::Lesson);
-                    cues.push("breath");
-                    self.heading = angle(KEEPER - pos);
-                }
-                Stage::Freed if (pos - SEAL).length() < 3. && !q.released() => {
-                    q.enter(Stage::Return);
-                    cues.push("pour");
-                }
-                Stage::Home if (pos - KEEPER).length() < 2.65 => {
-                    q.safe();
-                    q.flow = 0;
-                    q.enter(Stage::Lesson);
-                }
-                _ => {}
-            }
-        }
-        if matches!(q.stage, Stage::Return | Stage::Home) {
+        if q.flow > 0 {
             q.flow = (q.flow + 1).min(1100);
-            if q.stage == Stage::Return && q.playing() && (pos - HARP).length() < 4.25 {
-                q.enter(Stage::Home);
-                cues.push("resolve");
-            }
         }
-        // Reverse the same clip on retreat or once the freed spirit clears.
         if q.action == Action::Free {
-            if q.fighting() && (q.age > 23 || self.gait < 0.1) {
+            if q.fighting() && !riding {
                 q.equip = (q.equip + 1).min(EQUIPPED);
                 if q.equip == 23 {
                     cues.push("unsling")
                 }
-            } else if !q.fighting() && (!q.released() || q.age > 58) {
+            } else if !q.released() || q.age > 58 {
                 q.equip = q.equip.saturating_sub(1);
             }
         }
@@ -359,29 +338,56 @@ impl Walk {
             Action::Free => u32::MAX,
         };
         if q.frame >= end || (q.action == Action::Draw && q.queued && q.frame >= 22) {
-            q.act(if q.queued && q.fighting() {
+            q.act(if q.queued && q.fighting() && q.equip == EQUIPPED {
                 q.strike()
             } else {
                 Action::Free
             });
+            if q.cutting() {
+                q.target = q.hart;
+            }
         }
+        q.water_clock = q.water_clock.wrapping_add(match (q.action, q.frame) {
+            (Action::Finish, 9..=34) => 1,
+            (Action::Finish, FINISH..=46) => 0,
+            _ => 3,
+        });
         if riding {
-            q.aimed = false;
+            q.cancel();
             q.zoom = (q.zoom - 0.09).max(0.);
             return;
         }
-        q.aimed = p.held("aim") && matches!(q.stage, Stage::Lesson | Stage::Fight);
-        q.zoom += ((q.aimed as u8 as f32) - q.zoom).clamp(-0.09, 0.07);
-        let pressed = |key| p.pressed(key) || demo == key;
-        let primary = pressed("primary");
-        let lift = q.stage == Stage::Lesson || q.fighting() && q.beat == Beat::Tired;
-        let cast = pressed("cast") || primary && (lift || q.aimed);
-        if pressed("shield") && q.fighting() && q.recharge == 0 {
-            q.shield = SHIELD;
-            q.recharge = 123;
-            cues.push("ward");
+        let cancel = pressed("cancel") || q.aimed && pressed("shield");
+        let slot = ["upwell", "veil", "sunburst", "renewal"]
+            .iter()
+            .position(|k| pressed(k));
+        if cancel {
+            q.cancel();
+        } else if let Some(i) = slot {
+            q.cancel();
+            if q.ready(i) {
+                if i == 0 || i == 2 {
+                    q.selected = i as u32 + 1;
+                } else if i == 1 {
+                    q.guard(cues);
+                } else if q.life < MAX_LIFE {
+                    q.spend(3);
+                    q.heal = 85;
+                    q.life = (q.life + 3).min(MAX_LIFE);
+                    cues.push("resolve");
+                } else {
+                    q.miss = 42;
+                }
+            } else {
+                q.miss = 42;
+            }
+        } else if pressed("shield") && q.ready(1) {
+            q.guard(cues);
         }
+        q.aimed = q.selected != 0 || p.held("aim") && !cancel;
+        q.zoom += ((q.aimed as u8 as f32) - q.zoom).clamp(-0.09, 0.07);
         if pressed("dodge") && q.cooldown == 0 {
+            q.cancel();
             q.act(Action::Step);
             q.dash = if wish.length_squared() > 0.01 {
                 wish.normalize_or_zero()
@@ -392,208 +398,47 @@ impl Walk {
             };
             q.cooldown = 43;
             cues.push("slip");
-        } else if cast
-            && (q.stage == Stage::Lesson || q.fighting() && q.equip == EQUIPPED)
-            && q.action == Action::Free
-        {
-            q.act(Action::Draw);
-            q.connected = range;
-            q.target = if range {
-                target
+        } else if !cancel && (pressed("cast") || primary && q.aimed) {
+            let i = if q.selected == 3 { 2 } else { 0 };
+            if q.ready(i) && q.action == Action::Free {
+                q.spend(i);
+                q.spell = i as u32 + 1;
+                q.act(Action::Draw);
+                q.target = target.0;
+                q.connected = target.1;
+                q.cancel();
+                cues.push("gather");
             } else {
-                pos + forward(self.yaw) * 2.1
-            };
-            cues.push(if q.fighting() { "gather" } else { "lift" });
-        } else if !q.aimed && primary && !lift && q.fighting() && q.equip == EQUIPPED {
-            if q.action == Action::Free || (q.action == Action::Draw && q.frame >= 22) {
+                q.miss = 33;
+            }
+        } else if !cancel && primary && !q.aimed && q.fighting() {
+            if q.equip == EQUIPPED
+                && (q.action == Action::Free || q.action == Action::Draw && q.frame >= 22)
+            {
                 q.act(q.strike());
-            } else if q.cutting() || q.action == Action::Draw {
-                q.queued = true
+                q.target = q.hart;
+            } else if q.cutting() || q.action == Action::Draw || q.equip < EQUIPPED {
+                q.queued = true;
             }
         }
-        // The lift retimes the water and the Ashbound's breathing together.
-        // Leave the simulation and dodge window on the 60 Hz input clock.
-        let rate = match (q.action, q.frame) {
-            (Action::Finish, 9..=34) => 1,
-            (Action::Finish, FINISH..=46) => 0,
-            _ => 3,
-        };
-        q.water_clock = q.water_clock.wrapping_add(rate);
+        if q.action == Action::Free && q.queued && q.equip == EQUIPPED && q.fighting() {
+            q.act(q.strike());
+            q.target = q.hart;
+        }
         if q.action == Action::Finish && q.frame == 5 {
             cues.push("swell");
         }
         if q.cutting() && q.frame + 7 == q.contact_frame() {
-            cues.push("slip")
-        }
-    }
-    pub fn resolve(&mut self, cues: &mut Cues) {
-        let q = &mut self.quest;
-        let pos = self.position;
-        if q.fighting() && pos.x < RETREAT {
-            q.safe();
-            q.age = 260;
-            return;
-        }
-        if q.stage == Stage::Trail && pos.x >= ENTRY {
-            q.enter(Stage::Fight);
-            q.start(Beat::Rise);
-            q.hart = Vec3::new(COURT.x + 5.3, 0., -1.);
-            q.facing = angle(pos - q.hart);
-            q.life = 3;
-            q.seams = 2;
-            q.retry = 0;
-            cues.push("stone");
-        }
-        let d = pos - q.hart;
-        let distance = d.length();
-        if q.action == Action::Draw && q.frame == 18 {
-            q.resonance = 64;
-            q.spring = q.target;
-            if q.stage == Stage::Lesson && q.connected {
-                q.enter(Stage::Trail);
-                cues.push("resolve");
-            } else if q.fighting() && q.beat == Beat::Tired && q.connected {
-                q.start(Beat::Open);
-                q.spring = q.hart;
-                cues.push("storm");
-            } else {
-                q.miss = 50
-            }
-        }
-        if !q.fighting() {
-            return;
-        }
-        if q.cutting() && q.frame == q.contact_frame() && distance <= REACH {
-            if q.beat == Beat::Open {
-                q.seams -= 1;
-                cues.push(if q.seams == 0 { "release" } else { "break" });
-                if q.seams == 0 {
-                    q.start(Beat::Leap);
-                    q.enter(Stage::Freed);
-                    q.queued = false;
-                } else {
-                    q.start(Beat::Break);
-                }
-                return;
-            } else if q.beat != Beat::Break {
-                cues.push("stone");
-                q.miss = 36;
-            }
-        }
-        if q.rebounding() {
-            let elapsed = PARRY - q.parry;
-            let remaining = 1. - elapsed as f32 / REBOUND as f32;
-            let speed = if q.beat == Beat::Rush { 0.124 } else { 0.083 };
-            q.push(q.recoil, speed * remaining * remaining);
-            if elapsed >= REBOUND {
-                q.start(Beat::Tired);
-                q.recoil = Vec3::ZERO;
-                cues.push("breath");
-            }
-            return;
-        }
-        let mut hit = false;
-        match q.beat {
-            Beat::Rise | Beat::Break if q.clock >= 91 => {
-                q.start(if distance < 4.4 {
-                    Beat::Coil
-                } else {
-                    Beat::Paw
-                });
-                cues.push("scrape");
-            }
-            Beat::Paw => {
-                if q.clock < WINDUP - 30 {
-                    q.facing = turn(q.facing, angle(d), 0.065);
-                    q.run = (distance - 1.42).max(0.);
-                }
-                if q.clock >= WINDUP {
-                    q.start(Beat::Rush);
-                    cues.push("stone")
-                }
-            }
-            Beat::Rush => {
-                let advance = 0.246_f32.min(q.run);
-                let dir = forward(q.facing);
-                let next = q.hart + dir * advance;
-                let gap = q.clearance();
-                let along = d.dot(dir);
-                let nearest = d - dir * along.min(advance);
-                if q.shield > 0 && along > 0. && nearest.length_squared() <= gap * gap {
-                    // Test the whole step. Both ends can be outside on a grazing hit.
-                    let chord = (gap * gap - d.length_squared() + along * along)
-                        .max(0.)
-                        .sqrt();
-                    q.hart += dir * (along - chord).clamp(0., advance);
-                    hit = true;
-                } else {
-                    let wall = (next - COURT).length() > COURT_LIMIT;
-                    if !wall {
-                        q.hart = next;
-                    }
-                    q.run -= advance;
-                    hit = (pos - q.hart - dir * 0.58).length() < 1.29;
-                    if (q.run <= 0. || wall) && !(hit && q.shield > 0) {
-                        q.start(Beat::Tired);
-                        cues.push("breath")
-                    }
-                }
-            }
-            Beat::Coil => {
-                if q.clock < SWEEP - 25 {
-                    q.facing = turn(q.facing, angle(d), 0.095);
-                }
-                if q.clock >= SWEEP {
-                    q.start(Beat::Sweep);
-                    cues.push("slip")
-                }
-            }
-            Beat::Sweep => {
-                hit = (5..=12).contains(&q.clock)
-                    && distance < 3.65
-                    && d.dot(forward(q.facing)) > -0.75;
-                if q.clock >= 25 {
-                    q.start(Beat::Tired);
-                    cues.push("breath")
-                }
-            }
-            Beat::Open | Beat::Tired if q.clock > if q.beat == Beat::Open { 260 } else { 184 } => {
-                q.start(if distance < 4.4 {
-                    Beat::Coil
-                } else {
-                    Beat::Paw
-                });
-                cues.push("scrape");
-            }
-            _ => {}
-        }
-        if hit && q.shield > 0 {
-            q.parry = PARRY;
-            q.recoil = (q.hart - pos).normalize_or_zero();
-            q.run = 0.;
-            cues.push("deflect");
-        } else if hit && q.hurt == 0 && !(q.action == Action::Step && q.frame < 19) {
-            q.life -= 1;
-            q.hurt = 65;
-            cues.push("thud");
-            if q.life == 0 {
-                q.safe();
-                q.retry = 210;
-                q.equip = 0;
-                self.position = Vec3::new(RETREAT - 3.95, 0., -1.);
-                self.velocity = Vec3::ZERO;
-                self.gait = 0.;
-                self.yaw = std::f32::consts::FRAC_PI_2;
-                self.heading = self.yaw;
-                self.pitch = -0.12;
-            }
+            cues.push("slip");
         }
     }
 }
-
 // Slide onto the closest walkable point. The overlaps make both mouths
 // of the bridge traversable even when approached on a diagonal.
 pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
+    if next.x >= 184. {
+        return crate::realm::land(next, 0.35);
+    }
     let next = Vec3::new(next.x, 0., next.z);
     let mut best = next;
     let mut gap = f32::MAX;
@@ -668,8 +513,6 @@ pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
         (42.18, 3.52, 0.49),
         (37.82, 5.48, 1.),
         (42.18, 5.48, 1.),
-        (-1.39, -2.85, 0.61),
-        (SEAL.x, -1., 1.04),
         (4.37, -3.38, 1.08),
         (-7.2, -1., 3.2),
         (8., 5., 2.8),
@@ -688,54 +531,4 @@ pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
 }
 pub fn road(x: f32) -> f32 {
     -1. + 2.45 * sin((x - 58.) * (std::f32::consts::TAU / 56.))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn veil_holds_at_the_court_rim_and_stops_pushing_on_release() {
-        let mut q = Quest {
-            stage: Stage::Fight,
-            beat: Beat::Tired,
-            shield: SHIELD - 10,
-            hart: COURT + Vec3::X * 7.12,
-            ..Quest::default()
-        };
-        let mut hero = q.hart - Vec3::X * 1.28;
-        for _ in 0..15 {
-            hero = q.separate(hero, hero + Vec3::X * 0.1);
-            assert!((q.hart - COURT).length() <= COURT_LIMIT + 0.001);
-            assert!((q.hart - hero).x > 2.82);
-        }
-        let pinned = q.hart;
-        q.shield = 0;
-        let closer = hero + Vec3::X;
-        assert_eq!(q.separate(hero, closer), closer);
-        assert_eq!(q.hart, pinned);
-    }
-
-    #[test]
-    fn a_glancing_charge_cannot_cross_the_veil_between_ticks() {
-        let mut w = Walk {
-            position: COURT,
-            quest: Quest {
-                stage: Stage::Fight,
-                beat: Beat::Rush,
-                facing: std::f32::consts::FRAC_PI_2,
-                shield: SHIELD - 12,
-                run: 6.,
-                ..Quest::default()
-            },
-            ..Walk::default()
-        };
-        let gap = w.quest.clearance();
-        w.quest.hart = COURT + Vec3::new(-0.123, 0., gap - 0.001);
-        let mut cues = Vec::new();
-        w.resolve(&mut cues);
-        assert_eq!(cues, vec!["deflect"]);
-        assert!(w.quest.hart.x < COURT.x);
-        assert!(((w.quest.hart - COURT).length() - gap).abs() < 0.001);
-    }
 }

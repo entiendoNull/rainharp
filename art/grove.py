@@ -190,7 +190,7 @@ def ridge():
                 ring.append(
                     radial(
                         (0, 0, 0),
-                        58 + layer * 34 + j * 2 + rand(-3, 3) + 175 * max(0, cos(a)) ** 16,
+                        58 + layer * 34 + j * 2 + rand(-3, 3) + 48 * max(0, cos(a)) ** 16,
                         a,
                         -9 + (h + 9) * j / 9 + rand(-1.6, 1.6),
                     )
@@ -198,8 +198,8 @@ def ridge():
             rows.append(ring)
         grid(
             "vista",
-            rows,
+            [row[10:-9] for row in rows],
             (0.1, 0.19, 0.218),
-            True,
+            False,
             lambda j, i: rand(0.52, 1.3) * (1 + max(j - 7, 0) * 0.62),
         )
