@@ -428,7 +428,7 @@ impl Pack {
             }
             if !h.alive() {
                 if q.action == Action::Spin {
-                    // Carry the fall along the final sweep after the contact pause.
+                    // Carry the fall along the sweep from the instant of contact.
                     let sweep = arc[arc.len() - 1] - arc[0];
                     let across = Vec3::new(sweep.x, 0., sweep.z).normalize_or_zero();
                     h.recoil = (across * 0.74 + d.normalize_or_zero()).normalize_or_zero() * 0.90;
@@ -436,7 +436,7 @@ impl Pack {
                 cues.push("ash");
             }
             h.pause = if cut && q.finishing() {
-                4
+                0
             } else if heavy {
                 2
             } else {
@@ -471,11 +471,7 @@ impl Pack {
                 if q.finishing() {
                     q.finisher_cooldown = 180;
                 }
-                q.freeze = match q.action {
-                    Action::Spin => 3,
-                    Action::Finish => 2,
-                    _ => 1,
-                };
+                q.freeze = if q.finishing() { 0 } else { 1 };
                 cues.push(if q.finishing() && contact == "flesh" {
                     "crush"
                 } else {

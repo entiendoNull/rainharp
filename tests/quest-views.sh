@@ -16,12 +16,12 @@ route() {
         args+=(--shot "$tag$at:$at:$dest/$tag-$prefix.input")
     done
 }
-route at quest 53 305 638 730 780 800 863 954 1340 1700 1880 1990 2040 2075 2108 2133 2150 2170 2194 2202 2208 2230 2240 2298 2313 2333 2380 2416 2444 2500 2559 2710
+route at quest 53 305 638 730 780 800 863 954 1340 1700 1880 1990 2040 2075 2108 2133 2150 2170 2194 2202 2208 2230 2240 2298 2313 2333 2380 2416 2444 2458 2460 2500 2559 2710
 route far range 2110 2134 2205 2328 2336
 route ford ford 2460 2500
 route road crossing 2250 2302 2400 2720 3020 3110 3180 3370 3740 3900 3960 4120 4360 4670 5080 5310
 route hall hall 176 305 477 621 806 940 1020 1310 1460 1860 1910 1956 1996 2017 2060 2251 2485
-route steel steel 2178 2233 2288 2312 2375 2427 2447 2463 2520
+route steel steel 2178 2233 2288 2312 2375 2427 2447 2458 2462 2463 2473 2520
 route graze pasture 2590 2800 2848 2858 2950 3110 3320 3600
 capture() {
     local size=$1
@@ -48,7 +48,7 @@ def check_paving(path):
 
 def snapshots(size):
     shots=json.loads((dest/f"{size}.json").read_text())["shots"]
-    assert len(shots)==89
+    assert len(shots)==94
     for shot in shots:
         report=json.loads(Path(shot["look_report"]["path"]).read_text())
         assert not report["truncated"]
@@ -80,5 +80,5 @@ def snapshots(size):
         assert shot["metrics"]["clipped_white_pct"]<5,shot["name"]
     return [(s["name"],s["ticks"],s["hash"]) for s in shots]
 assert snapshots("1280x800")==snapshots("1920x1080")
-print("89 matching states, peaceful High Walk, both patrols, fight and ride, under 5% clipped white at both sizes")
+print("94 matching states, peaceful High Walk, both patrols, fight and ride, under 5% clipped white at both sizes")
 PY

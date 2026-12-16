@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_1339,
+    logic: 0x62da_7702_891b_133a,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -272,12 +272,15 @@ impl Walk {
         } else {
             0.
         };
-        let recoil = if q.steady {
+        let recoil = if q.steady || q.finishing() {
             0.
         } else {
             ward::ease(1. - ward::contact(self) / 14.)
         };
-        let angle = self.yaw - a * 1.41;
+        let push = a * q.finish_push();
+        let overhead = if q.action == Action::Finish { push } else { 0. };
+        let turn = push - overhead;
+        let angle = self.yaw - a * 1.41 + 0.54 * overhead + 0.68 * turn;
         let dir = forward(angle) * 3.;
         let slope = if self.position.x > 184. {
             let a = self.position + dir;
@@ -305,27 +308,36 @@ impl Walk {
         // Lift the view over the grass and leave the kneeling pose above the belt.
         let finish = if q.finishing() {
             a * ward::ease(q.pose_frame() / 20.)
-                * ward::ease((q.contact_frame() as f32 + 34. - q.pose_frame()) / 19.)
+                * ward::ease(
+                    (q.action_end().min(q.contact_frame() + 34) as f32 - q.pose_frame()) / 19.,
+                )
         } else {
             0.
         };
         let pitch = (self.pitch - 0.40 * lift - 0.05236 - self.seated() * 0.093 + 0.73 * slope)
             * (1. - a)
             + 0.111 * a
-            - 0.36 * finish;
+            - 0.36 * finish
+            + 0.13 * push;
         let line = forward(angle) * cos(pitch) + Vec3::Y * sin(pitch);
         let side = right(angle);
         let seat = self.seated();
-        let pivot = self.position
-            + Vec3::Y * (1.95 + 0.35 * seat - 0.574 * close - 0.08 * a - 0.15 * finish);
-        let shoulder = 0.80 + 0.17 * close - 0.95 * a;
+        // Follow the raised hands, then keep the crouch clear of the belt.
+        let hands = overhead
+            * ward::ease((q.pose_frame() - 23.) / 13.)
+            * ward::ease((48. - q.pose_frame()) / 10.);
+        let height = 1.95 + 0.35 * seat - 0.574 * close - 0.08 * a - 0.15 * finish;
+        let pivot =
+            self.position + Vec3::Y * (height + 0.39 * push + 0.21 * overhead + 0.28 * hands);
+        let shoulder = 0.80 + 0.17 * close - 0.95 * a - 0.78 * turn - 0.10 * overhead;
         let arm = side * shoulder + relative * (0.49 * a)
             - line
                 * (4.5 + 2.7 * seat - 0.94 * close
                     + 0.32 * dodge
                     + 0.37 * recoil
                     + 0.28 * a
-                    + 0.38 * finish);
+                    + 0.38 * finish
+                    - 0.26 * overhead);
         let mut len = 1f32;
         let h = Vec3::new(arm.x, 0., arm.z);
         let distance = h.length();
@@ -410,17 +422,19 @@ impl Walk {
         let zoom = if q.steady || q.steer > 0 {
             0.
         } else {
-            let raise = if q.finishing() {
-                ward::ease((q.contact_frame() as f32 + 6. - q.frame as f32) / 9.)
-            } else {
-                0.
-            };
             let aim = ward::ease(q.zoom);
-            0.085 * q.accent() + 0.097 * raise * q.accent() + 0.115 * aim
-                - 0.067 * ward::ease(1. - ward::contact(self) / 12.)
+            let recoil = if q.finishing() {
+                0.
+            } else {
+                ward::ease(1. - ward::contact(self) / 12.)
+            };
+            (0.085 + 0.223 * q.finish_push()) * q.accent() + 0.115 * aim
+                - 0.067 * recoil
                 - 0.045 * q.surge()
         };
-        let impulse = q.kick() * (0.068 - 0.108 * ward::ease((q.jolt as f32 - 10.) / 7.));
+        let impulse = q.kick()
+            * (0.068 - 0.108 * ward::ease((q.jolt as f32 - 10.) / 7.))
+            * if q.finishing() { 0.45 } else { 1. };
         0.96 - impulse - 0.31 * ward::ease(self.portrait) - zoom * (1. - self.portrait)
     }
     pub fn camera(&self) -> Camera {

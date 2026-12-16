@@ -124,7 +124,7 @@ pub struct Quest {
     pub backhand: bool,
     pub chain: u32,
     pub victim: u32,
-    pub half: bool,
+    pub quarter: u32,
     pub finisher_cooldown: u32,
     pub aimed: bool,
     pub connected: bool,
@@ -238,7 +238,35 @@ impl Quest {
         }
     }
     pub fn pose_frame(&self) -> f32 {
-        self.frame as f32 + if self.half { 0.5 } else { 0. }
+        self.frame as f32 + 0.25 * self.quarter as f32
+    }
+    // Quarter frames per tick. The last three ticks span six poses and land
+    // exactly on the contact key. Input and the camera still run at 60 Hz.
+    pub(crate) fn pose_step(&self) -> u32 {
+        if self.freeze > 0 {
+            return 0;
+        }
+        if !self.finishing() {
+            return 4;
+        }
+        let left = self.contact_frame() as i32 - self.frame as i32;
+        match left {
+            24 if self.action == Action::Finish && !self.steady => 2,
+            22..=23 | 14..=15 if !self.steady => 2,
+            16..=21 if !self.steady => 1,
+            7..=9 | -2..=0 => 6,
+            1..=6 => 8,
+            // A steady-camera toggle can end the windup between keys.
+            _ => 4 - self.quarter,
+        }
+    }
+    pub(crate) fn finish_push(&self) -> f32 {
+        if !self.finishing() {
+            return 0.;
+        }
+        let left = self.contact_frame() as f32 - self.pose_frame();
+        let ease = crate::ward::ease;
+        ease((32. - left) / 17.) * ease((left + 18.) / 34.)
     }
     pub fn finishing(&self) -> bool {
         matches!(self.action, Action::Finish | Action::Spin)
@@ -280,10 +308,11 @@ impl Quest {
         } else if self.aftermath() {
             ease((58. - self.age as f32) / 42.)
         } else if self.fighting() {
-            let frame = self.frame as f32;
+            let frame = self.pose_frame();
             match self.action {
-                Action::Finish => ease((frame + 1.) / 36.),
-                Action::Spin => 0.93 * ease((frame + 1.) / 31.),
+                Action::Finish | Action::Spin => {
+                    ease((frame + 2.) / (self.contact_frame() - 17) as f32)
+                }
                 Action::Swing => 0.48 * ease(frame / 15.) * ease((36. - frame) / 17.),
                 Action::Draw => 0.29 * ease(frame / 17.) * ease((39. - frame) / 18.),
                 _ => 0.41 * self.ward(),
@@ -305,7 +334,7 @@ impl Quest {
         } else if action != Action::Free {
             self.chain = 0;
         }
-        self.half = false;
+        self.quarter = 0;
         self.landed = false;
         self.freeze = 0;
         self.interrupted =
@@ -496,16 +525,11 @@ impl Walk {
                 q.equip = q.equip.saturating_sub(1);
             }
         }
-        // Half-speed on the approach and release, with full-rate input.
-        let accent = q.finishing() && q.frame.abs_diff(q.contact_frame()) <= 3 && !q.steady;
-        if q.freeze > 0 {
-            q.freeze -= 1;
-        } else if accent && !q.half {
-            q.half = true;
-        } else {
-            q.half = false;
-            q.frame = q.frame.saturating_add(1);
-        }
+        let step = q.pose_step();
+        q.freeze = q.freeze.saturating_sub(1);
+        q.quarter += step;
+        q.frame = q.frame.saturating_add(q.quarter / 4);
+        q.quarter %= 4;
         if q.frame >= q.action_end() || (q.action == Action::Draw && q.queued && q.frame >= 22) {
             q.act(if q.queued && q.fighting() && q.equip == EQUIPPED {
                 Action::Swing
@@ -516,7 +540,9 @@ impl Walk {
                 q.target = q.hart;
             }
         }
-        q.water_clock = q.water_clock.wrapping_add(if accent { 1 } else { 3 });
+        q.water_clock = q
+            .water_clock
+            .wrapping_add(if q.finishing() { step.min(3) } else { 3 });
         if riding {
             q.cancel();
             q.zoom = (q.zoom - 0.09).max(0.);
@@ -619,7 +645,13 @@ impl Walk {
             self.choose_finisher(wish);
         }
         let q = &self.quest;
-        let lead = if q.action == Action::Spin { 8 } else { 6 };
+        // Start the air sound before acceleration. Its peak is eight ticks
+        // away on the pitched spin sample and six on the overhead.
+        let lead = match q.action {
+            Action::Spin => 12,
+            Action::Finish => 10,
+            _ => 6,
+        };
         if q.cutting() && q.frame + lead == q.contact_frame() {
             cues.push(match q.action {
                 Action::Spin => "whirl",

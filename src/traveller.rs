@@ -218,13 +218,8 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
                     } else {
                         -1.
                     }
-                } else if s.quest.freeze > 0 {
-                    0.
-                } else if s.quest.finishing()
-                    && s.quest.frame.abs_diff(s.quest.contact_frame()) <= 3
-                    && !s.quest.steady
-                {
-                    0.5
+                } else if s.quest.cutting() {
+                    s.quest.pose_step() as f32 * 0.25
                 } else if s.quest.action == Action::Free && !s.quest.shoving() {
                     speed
                 } else {
@@ -521,11 +516,11 @@ mod tests {
                 continue;
             }
             let tip = placement(&s).transform(at(blade, Vec3::new(0., 0., 1.14)));
-            if !s.quest.half {
+            if s.quest.quarter == 0 {
                 assert!((tip - crate::ward::tip_at(&s, s.quest.frame)).length() < 0.002);
             }
             assert!(stream.is_none());
-            if s.quest.freeze == 0 && !s.quest.half {
+            if s.quest.freeze == 0 && s.quest.quarter == 0 {
                 hits += 1;
             }
         }

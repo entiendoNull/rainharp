@@ -573,6 +573,39 @@ fn the_oak_above_the_ford_keeps_the_same_crown_across_the_meadow() {
 }
 
 #[test]
+fn the_air_cue_and_contact_survive_toggling_the_camera_mid_turn() {
+    let input = Default::default();
+    for (action, cue, lead) in [(Action::Spin, "whirl", 8), (Action::Finish, "cleave", 6)] {
+        for toggle in 0..=61 {
+            let mut s = field(257., -1.);
+            s.quest.action = action;
+            let mut sound = None;
+            let mut hit = None;
+            for t in 1..=70 {
+                s.quest.steady = t >= toggle;
+                let mut cues = vec![];
+                s.intents(&input, Vec3::ZERO, "", &mut cues);
+                let q = s.quest;
+                if q.action != action {
+                    break;
+                }
+                if cues.contains(&cue) {
+                    assert!(sound.replace(t).is_none());
+                }
+                if q.frame == q.contact_frame() {
+                    assert_eq!(q.quarter, 0);
+                    assert!(hit.replace(t).is_none());
+                }
+                if toggle == 0 && q.frame < q.contact_frame() - 9 {
+                    assert_eq!(q.frame, t);
+                }
+            }
+            assert_eq!(hit.unwrap() - sound.unwrap(), lead);
+        }
+    }
+}
+
+#[test]
 fn the_blade_crosses_the_target_and_keeps_moving_after_contact() {
     let mut s = field(257., -1.);
     s.heading = std::f32::consts::PI;

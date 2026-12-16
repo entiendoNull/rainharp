@@ -131,6 +131,46 @@ fn one_raises_only_the_veil_even_during_an_upwell_cast() {
     }
 }
 
+// Both native replays have a clear approach and no camera override.
+fn check_finisher(s: &Walk, until_hit: i64) {
+    let q = s.quest;
+    let remaining = q.contact_frame() as f32 - q.pose_frame();
+    if (-8..=46).contains(&until_hit) {
+        use exact_game_core::math::Vec3;
+        assert!(q.finishing());
+        let camera = s.camera().pose;
+        let check = |point| {
+            let at = camera.rotation.inverse().rotate(point - camera.translation);
+            let half_height = -(s.field_of_view() * 0.5).tan() * at.z;
+            // Keep the arc and both figures inside even the narrower 16:10 frame.
+            assert!(
+                at.y.abs() < half_height && at.x.abs() < 1.6 * half_height,
+                "{:?} at {} ticks to contact: {at:?}",
+                q.action,
+                until_hit
+            );
+        };
+        let tip = rainharp::ward::tip_at(s, q.frame);
+        check(
+            tip + (rainharp::ward::tip_at(s, q.frame + 1) - tip)
+                * (q.pose_frame() - q.frame as f32),
+        );
+        check(s.position + Vec3::Y * 1.35);
+        check(q.hart + Vec3::Y * 2.35);
+    }
+    match until_hit {
+        27 | 26 => {
+            assert!(q.finishing() && !q.landed);
+            assert_eq!(remaining, if until_hit == 27 { 18.5 } else { 18.25 });
+        }
+        12 => assert!(s.field_of_view() < 0.70, "lens {}", s.field_of_view()),
+        1..=3 => assert_eq!(remaining, 2. * until_hit as f32),
+        0 => assert!(q.landed && remaining == 0. && q.freeze == 0),
+        -1 => assert!(remaining <= -1. && s.pack.hunters[1].clock > 0),
+        _ => {}
+    }
+}
+
 #[test]
 fn the_native_keys_and_mouse_play_the_entire_encounter() {
     use rainharp::{
@@ -140,9 +180,10 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
     let mut orbit = 0.0f32;
     let mut hits = 0;
     replay(include_str!("quest.input"), 2780, |t, s| {
+        check_finisher(&s, 2459 - t as i64);
         let q = s.quest;
         let h = s.pack.hunters;
-        if q.cutting() && q.frame == q.contact_frame() && q.freeze == 0 && !q.half {
+        if q.cutting() && q.frame == q.contact_frame() && q.freeze == 0 && q.quarter == 0 {
             hits += 1;
         }
         orbit = orbit.max(q.orbit);
@@ -170,7 +211,7 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
                 assert_eq!(h[1].hp, 6);
                 assert_eq!(s.pack.xp, 25);
             }
-            2443 => {
+            2459 => {
                 assert_eq!(q.action, Action::Finish);
                 assert_eq!(q.frame, q.contact_frame());
                 assert_eq!(s.pack.xp, 50);
@@ -199,11 +240,12 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
     let mut spins = 0;
     let mut returns = 0;
     replay(include_str!("steel.input"), 2620, |t, s| {
+        check_finisher(&s, 2461 - t as i64);
         let q = s.quest;
         assert!(q.action != Action::Draw && q.resonance == 0 && q.shield == 0);
         assert!(rainharp::ward::stream(&s).is_none());
         assert!(rainharp::ward::charge(&s).is_none());
-        if q.cutting() && q.frame == q.contact_frame() && q.freeze == 0 && !q.half {
+        if q.cutting() && q.frame == q.contact_frame() && q.freeze == 0 && q.quarter == 0 {
             if q.action == Action::Spin {
                 spins += 1;
             } else {
@@ -218,13 +260,13 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
             assert!(q.fighting() && !h[0].alive() && h[1].alive());
             assert!(h[0].visible(s.position));
         }
-        if t == 2444 {
+        if t == 2459 {
             assert_eq!(q.action, Action::Spin);
             assert!(h[1].alive() && h[1].hp == 12 && s.pack.xp == 25);
         }
-        if t == 2446 {
+        if t == 2461 {
             assert_eq!(q.frame, q.contact_frame());
-            assert!(q.landed && q.freeze > 0 && q.finisher_cooldown > 0 && s.pack.xp == 50);
+            assert!(q.landed && q.freeze == 0 && q.finisher_cooldown > 0 && s.pack.xp == 50);
             assert!(s
                 .pack
                 .notices
@@ -232,7 +274,7 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
                 .any(|n| n.xp == 25 && n.amount == 12 && n.age == 0));
             assert!(q.aftermath() && !h[0].visible(s.position) && h[1].visible(s.position));
         }
-        if t == 2466 {
+        if t == 2481 {
             let recoil = (h[1].at - q.hart).length();
             assert!((0.55..1.1).contains(&recoil), "spin recoil {recoil}");
         }

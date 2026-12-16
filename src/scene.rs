@@ -112,7 +112,7 @@ fn wake(s: &Walk) -> Option<Wake> {
     }
     let age = q.pose_frame() - q.contact_frame() as f32;
     let spin = q.action == Action::Spin;
-    let start = if spin { -17. } else { -7. };
+    let start = if spin { -12. } else { -8. };
     if age < start || age >= 22. {
         return None;
     }
@@ -125,8 +125,8 @@ fn wake(s: &Walk) -> Option<Wake> {
     let [tip, one, two, three, four, five, six] = std::array::from_fn(|i| {
         let f = q.frame - i as u32;
         let mut tip = ward::tip_at(s, f);
-        if q.half {
-            tip = (tip + ward::tip_at(s, f + 1)) * 0.5;
+        if q.quarter != 0 {
+            tip += (ward::tip_at(s, f + 1) - tip) * (0.25 * q.quarter as f32);
         }
         [tip.x, tip.y, tip.z, strength * (1. - i as f32 / 6.)]
     });

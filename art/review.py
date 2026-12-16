@@ -482,7 +482,7 @@ if pasture:
     whole.data.lens = 33
     for shot in (side, whole):
         shot.parent = parts["@tack", "0"]
-scene.frame_set(1232 if steel else 1304 if pasture else 944 if hall else 1112 if quest else 86)
+scene.frame_set(1236 if steel else 1304 if pasture else 944 if hall else 1112 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -522,10 +522,11 @@ quest_marks = [
     (1162, "Upwell"),
     (1185, "Cut across the opening"),
     (1201, "Take the second grip"),
-    (1214, "High hold"),
-    (1222, "Overhead contact"),
-    (1231, "Follow through"),
-    (1238, "Return to stance"),
+    (1216, "High hold"),
+    (1226, "Release the overhead"),
+    (1230, "Overhead contact"),
+    (1233, "Follow through"),
+    (1243, "Return to stance"),
     (1271, "Renewal"),
 ]
 if steel:
@@ -536,10 +537,11 @@ if steel:
         (1204, "Plant"),
         (1210, "Wind up"),
         (1217, "Pivot"),
-        (1224, "Spin contact"),
-        (1232, "Balance over the front boot"),
-        (1238, "Recover over the front boot"),
-        (1246, "Return to stance"),
+        (1226, "Release the turn"),
+        (1231, "Spin contact"),
+        (1236, "Balance over the front boot"),
+        (1241, "Recover over the front boot"),
+        (1251, "Return to stance"),
     ]
 hall_marks = [
     (1, "The terrace"),
@@ -611,11 +613,11 @@ if hall:
     )
 if quest:
     scene["Review"] = (
-        "Play the shield step from 1112. Scrub to 1070 for the sweep and 1138 for the block. The finishing blow lands at 1222. The game renders the wind, spell light, shield and score."
+        "Play the shield step from 1112. Scrub to 1070 for the sweep and 1138 for the block. The finishing blow lands at 1230. The game renders the wind, spell light, shield and score."
     )
 if steel:
     scene["Review"] = (
-        "Play from 1203 for the turn. Watch the grip at 1224, the high free hand and bent knee at 1232 and the cape settling at 1246. The game adds the air, dust and smoke."
+        "Play from 1203 for the turn. Watch the grip at 1231, the high free hand and bent knee at 1236 and the cape settling at 1251. The game adds the air, dust and smoke."
     )
 bpy.context.view_layer.objects.active = player
 if quest:
