@@ -64,7 +64,7 @@ def takes():
                 q[:, j] = (angles(0, -6) * R.from_quat(q[:, j])).as_quat()
             strides[name[5:]] = (roots.copy(), q.copy())
         if name == "upwell":
-            bare, _ = palm(roots, q)
+            bare = roots.copy(), q.copy()
         yield name, roots, q, stowed(roots, q, name)
         if name == "rest":
             start = roots[0].copy(), q[0].copy()
@@ -134,8 +134,7 @@ def takes():
                         R.from_quat(end[1][j]), R.from_quat(frame[j]), w
                     ).as_quat()
         if name == "upwell":
-            held, _ = palm(roots, q)
-            np.vstack([bare, held]).astype("<f4").tofile("assets/hand.bin")
+            held = roots.copy(), q.copy()
         yield "dawn-" + name, roots, q, held_keys(len(q))
     # The free hand bears the Veil while the blade stays low.
     roots = np.tile(end[0], (25, 1))
@@ -156,10 +155,42 @@ def takes():
     at_rest = draw(start, end)
     yield at_rest
     yield from moving_draw(at_rest, strides)
+    yield moving_cast(bare, held, at_rest[2], strides)
     yield cut(end, "sweep", side_keys)
     yield cut(end, "backhand", return_keys)
     yield cut(end, "finish", overhead_keys)
     yield cut(end, "spin", spin_keys)
+
+
+def moving_cast(bare, held, draw_keys, strides):
+    # A cast can interrupt any frame of the draw. Ease out of that exact
+    # shoulder pose and back into it, meeting the same release at frame 18.
+    tracks = [palm(*take)[0] for take in (bare, held)]
+    poses, offsets, rotations = [], [], []
+    for key, draw_pose in enumerate(draw_keys):
+        roots, cast = bare if key < 22 else held
+        take = cast.copy()
+        if 0 < key < len(draw_keys) - 1:
+            start = R.from_quat(draw_pose[1:15])
+            for i, frame in enumerate(take):
+                w = smooth(i / 9) * smooth((38 - i) / 10)
+                frame[1:15] = mix(start, R.from_quat(frame[1:15]), w).as_quat()
+        grip, _ = palm(roots, take)
+        tracks.append(R.from_quat(take[:, 0]).inv().apply(grip - roots))
+        blade = stowed(roots, take, "hero-jog") if key < 22 else held_keys(len(take))
+        poses.append(take)
+        offsets.append(blade[0])
+        rotations.append(blade[1])
+
+    # The legs supply the pelvis. Keep its three basis vectors and origin
+    # once per stride sample so ward::palm can follow both animation clocks.
+    for pace in ("gait", "jog", "run"):
+        travel, pose = strides[pace]
+        basis = R.from_quat(pose[:, 0]).as_matrix().transpose(0, 2, 1)
+        tracks.append(np.concatenate([basis, travel[:, None]], 1).reshape(-1, 3))
+    np.vstack(tracks).astype("<f4").tofile("assets/hand.bin")
+    blade = np.vstack(offsets), np.vstack(rotations)
+    return "cast-moving", np.tile(roots, (len(poses), 1)), np.vstack(poses), blade
 
 
 def moving_draw(still, strides):
@@ -183,6 +214,7 @@ def moving_draw(still, strides):
         ).as_quat()
         yield f"unsling-{pace}", roots, moving, (blade[0], rotation)
         yield f"legs-{pace}", travel, pose, None
+        yield f"stride-{pace}", travel, pose, None
 
 
 def mix(a, b, u):

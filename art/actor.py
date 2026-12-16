@@ -123,8 +123,9 @@ def write(parts, path, clips=None):
                 {"input": time, "output": data(values, kind), "interpolation": "LINEAR"}
             )
 
-        upper = name.startswith("unsling-")
-        lower = name.startswith("legs-")
+        upper = name.startswith(("unsling-", "cast-"))
+        lower = name.startswith(("legs-", "stride-"))
+        casting = name.startswith(("cast-", "stride-"))
         if not upper:
             keys(0, "translation", roots, "VEC3")
         if name in ("rest", "dawn-rest"):
@@ -140,8 +141,9 @@ def write(parts, path, clips=None):
                     "VEC3",
                 )
         for node, values in enumerate(rotations.transpose(1, 0, 2)):
-            leg = node in (0, 3, 4, 5, 9, 10, 11)
-            if (upper and leg) or (lower and not leg):
+            # Keep the hem and braid in phase with each moving spell's footfalls.
+            stride = node in (0, 3, 4, 5, 9, 10, 11) or (casting and node >= 15)
+            if (upper and stride) or (lower and not stride):
                 continue
             keys(node, "rotation", values, "VEC4")
         if blade is not None:

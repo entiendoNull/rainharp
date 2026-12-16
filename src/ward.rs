@@ -20,12 +20,15 @@ pub fn ease(t: f32) -> f32 {
     let v = t.clamp(0., 1.);
     v * v * (3. - 2. * v)
 }
-fn socket(s: &Walk, bytes: &[u8], frame: u32) -> Vec3 {
+fn sample(bytes: &[u8], frame: u32) -> Vec3 {
     let v = |index: usize| {
         let i = 12 * frame as usize + 4 * index;
         f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap())
     };
-    traveller::placement(s).transform(Vec3::new(v(0), v(1), v(2)))
+    Vec3::new(v(0), v(1), v(2))
+}
+fn socket(s: &Walk, bytes: &[u8], frame: u32) -> Vec3 {
+    traveller::placement(s).transform(sample(bytes, frame))
 }
 pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     let t = s.ticks as f32 / 60.;
@@ -91,13 +94,26 @@ pub fn tip_at(s: &Walk, frame: u32) -> Vec3 {
 }
 
 fn palm(s: &Walk, frame: u32) -> Vec3 {
+    // art/dawn.py writes two standing tracks, a hip-local track per draw
+    // pose, then the hip transforms of the three looping leg clips.
+    use traveller::CAST_KEYS;
+    const STRIDE: u32 = 61;
     let hands = include_bytes!("../assets/hand.bin");
-    let offset = if s.quest.equip >= 22 {
-        hands.len() / 2
-    } else {
-        0
+    const HIPS: u32 = (2 + EQUIPPED + 1) * CAST_KEYS;
+    let Some(pace) = traveller::cast_pace(s) else {
+        let key = frame + u32::from(s.quest.equip >= 22) * CAST_KEYS;
+        return socket(s, hands, key);
     };
-    socket(s, &hands[offset..], frame)
+    let p = sample(hands, (2 + s.quest.equip) * CAST_KEYS + frame);
+    let at = |i| {
+        let start = HIPS + (pace as u32 * STRIDE + i) * 4;
+        let hip = |j| sample(hands, start + j);
+        hip(3) + hip(0) * p.x + hip(1) * p.y + hip(2) * p.z
+    };
+    let phase = s.stride * 60.;
+    let i = phase as u32;
+    let a = at(i);
+    traveller::placement(s).transform(a + (at(i + 1) - a) * (phase - i as f32))
 }
 
 // A cast follows the animated palm. The two instant spells gather at

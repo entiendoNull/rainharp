@@ -199,14 +199,14 @@ fn skyfall(eye:vec3f,ray:vec3f,limit:f32,centre:vec3f,age:f32,gold:f32)->vec3f{
 
 // A ragged, fast front followed by a much slower crest and a dark trough.
 // The water and spray ride cylinders in world space, not a screen overlay.
-fn breaker(eye:vec3f,ray:vec3f,limit:f32,at:vec2f,age:f32,gold:f32)->vec3f{
+fn breaker(eye:vec3f,ray:vec3f,limit:f32,at:vec2f,age:f32)->vec3f{
     let v=eye-vec3f(at.x,0.,at.y);
     let aa=max(.00001,dot(ray.xz,ray.xz));
     let b=dot(ray.xz,v.xz);
     let speed=1.-exp(-4.3*age);
-    let rad=.38+speed*(4.15+1.14*gold);
+    let rad=.38+speed*4.15;
     let det=b*b-aa*(dot(v.xz,v.xz)-rad*rad);
-    let tint=mix(aqua,vec3f(2.85,1.53,.39),gold);
+    let tint=aqua;
     var foam=vec3f(0.);
     let envelope=smoothstep(0.,.048,age)*(1.-smoothstep(.18,.93,age));
     if(det>0.){
@@ -219,7 +219,7 @@ fn breaker(eye:vec3f,ray:vec3f,limit:f32,at:vec2f,age:f32,gold:f32)->vec3f{
             let brush=grain(n*82.+p.y*2.7-age*4.);
             let angle=atan2(n.x,n.y+.00001);
             let crests=pow(.5+.5*cos(angle*15.+11.*curl),4.);
-            let height=(.12+curl*.52+crests*.83)*(.35+brush)*(1.+gold*.5)*envelope;
+            let height=(.12+curl*.52+crests*.83)*(.35+brush)*envelope;
             let y=p.y-height;
             let spray=line(y,24.)*(.24+brush*brush*1.5);
             let water=(1.-smoothstep(-.25,.04,y))*(.19+curl*.29+brush*.46);
@@ -242,6 +242,57 @@ fn breaker(eye:vec3f,ray:vec3f,limit:f32,at:vec2f,age:f32,gold:f32)->vec3f{
         foam+=tint*(wake+cracks*scale*1.77)+lapis*.59*line(shock+.26,3.);
     }
     return foam*envelope;
+}
+
+// Sunburst. Two fronts lift off the same ground, the inner one shedding
+// embers through the gaps in the faster outer flame. Composite far to near.
+fn wildfire(col:vec3f,eye:vec3f,ray:vec3f,limit:f32,at:vec2f,age:f32)->vec3f{
+    let v=eye-vec3f(at.x,0.,at.y);
+    let aa=max(.00001,dot(ray.xz,ray.xz));
+    let b=dot(ray.xz,v.xz);
+    let speed=1.-exp(-4.3*age);
+    let life=smoothstep(0.,.052,age)*(1.-smoothstep(.26,.91,age));
+    let rise=age*3.6;
+    var c=col;
+    for(var i=0;i<4;i++){
+        let inner=f32(select(0,1,i==1 || i==2));
+        let rad=.38+speed*(5.29-.58*inner);
+        let det=b*b-aa*(dot(v.xz,v.xz)-rad*rad);
+        if(det<=0.){continue;}
+        let d=(-b+select(1.,-1.,i>=2)*sqrt(det))/aa;
+        let p=v+ray*d;
+        if(d<=0. || d>=limit || p.y < -.12 || p.y>3.){continue;}
+        // The advancing edge passes between the lens and the player.
+        let visibility=smoothstep(.72,3.8,d)*select(1.,.68,i>=2);
+        let fade=smoothstep(0.,.26,limit-d)*smoothstep(0.,.52,det)*life*visibility;
+        let n=p.xz/rad;
+        let y=p.y+.08;
+        let a=atan2(n.x,n.y+.00001);
+        let lift=y-rise*(1.+.38*inner);
+        let turbulence=veins(n*9.+vec2f(1.7,-.82)*lift+inner*13.);
+        let lean=y*(turbulence-.38);
+        let uv=n*33.+vec2f(n.y,-n.x)*(3.6*lean+inner*7.3);
+        let tongues=veins(uv+vec2f(.7,1.9)*lift);
+        let hot=(turbulence*.84+tongues*1.16-.58)*1.46-y*(.46+.33*inner)/max(.29,life);
+        let body=smoothstep(-.095,.24,hot);
+        let flame=mix(vec3f(1.29,.032,.003),vec3f(3.21,.43,.018),smoothstep(.02,.53,hot));
+        let core=mix(flame,vec3f(4.5,2.38,.48),smoothstep(.49,1.25,hot));
+        let haze=vec3f(.49,.068,.005)*smoothstep(-.42,.22,hot);
+        let ember=vec2f(a*62.+lean*1.12,lift*4.3);
+        let speck=fract(ember)-.5;
+        let seed=hash2(floor(ember));
+        let sparks=smoothstep(.88,.96,seed)*line(length(speck*vec2f(1.,.72)),10.);
+        let glow=vec3f(6.,1.83,.18)*sparks*(1.-smoothstep(.94,2.9,y));
+        c=c*(1.-.84*fade*body)+fade*(core*body+haze+glow);
+    }
+    let floor_pos=v+ray*limit;
+    if(abs(floor_pos.y)<.46){
+        let r=length(floor_pos.xz);
+        let coal=veins(floor_pos.xz*4.1);
+        let edge=r-.38-5.29*speed+coal*.59;
+        c+=vec3f(2.4,.39,.031)*life*line(floor_pos.y,6.)*line(edge,2.1)*(.36+coal);
+    }
+    return c;
 }
 
 // Integrate only the visible stretch of a plume. The bottom spreads as the
@@ -302,7 +353,8 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     // Let the shadow move out from the contact and leave the actors legible.
     let shade=smoothstep(1.1,4.7,around);
     let gather=max(.73*prime,.56*smoothstep(.42,.98,pulse));
-    c*=mix(vec3f(1.),vec3f(.20,.32,.49),shade*gather);
+    let shadow=select(vec3f(.20,.32,.49),vec3f(.46,.26,.18),warm);
+    c*=mix(vec3f(1.),shadow,shade*gather);
     if(charge>.001){
         let arc=conduit(eye,ray,limit,p[3].xyz,centre,charge,t);
         c+=select(arc,arc.bgr*vec3f(1.38,.54,.22),warm);
@@ -318,14 +370,13 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     }
     if(pulse>.001){
         let age=1.-pulse;
-        let gold=select(0.,.76,warm);
         let burst=centre-eye;
         let v0=ray*clamp(dot(burst,ray),0.,limit)-burst;
         let d0=length(v0);
         var fringe=0.;
         if(around<10.){fringe=veins(room.xz*1.64+room.y)*.14;}
         let front=around-.2-5.8*(1.-exp(-4.4*age))+fringe;
-        let tint=mix(vec3f(.16,1.05,2.75),amber,gold);
+        let tint=select(vec3f(.16,1.05,2.75),vec3f(3.1,.68,.065),warm);
         let flash=exp(-age*18.);
         let key=line(d0,3.8)*4.+line(d0,1.56)*line(v0.y,34.)*5.25;
         c*=1.-.54*pulse*line(front+.59,1.46);
@@ -341,9 +392,9 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                     let coals=pow(max(0.,sin(a*39.+r*5.+room.y+age*7.)),18.)*line(r-crest,2.);
                     c+=vec3f(2.84,.64,.078)*pulse*(2.*heat+coals+flash*(.42+flare)*line(d0,.46));
                 }
-                c+=breaker(sky_eye,ray,limit,h,age,1.);
+                c=wildfire(c,sky_eye,ray,limit,h,age);
             }else{
-                c+=breaker(sky_eye,ray,limit,h,age,0.);
+                c+=breaker(sky_eye,ray,limit,h,age);
                 if(age<.54){c+=skyfall(eye,ray,limit,centre,age,0.);}
             }
         }

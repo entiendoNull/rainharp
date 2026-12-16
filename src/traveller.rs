@@ -99,6 +99,28 @@ fn unarmed(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     };
     (name, name, 1., s.quest.pose_frame())
 }
+
+pub const CAST_KEYS: u32 = 39;
+const STRIDE: [&str; 3] = ["stride-gait", "stride-jog", "stride-run"];
+
+fn pace(gait: f32) -> usize {
+    if gait < 3. {
+        0
+    } else if gait < 5.8 {
+        1
+    } else {
+        2
+    }
+}
+
+pub fn follows_stride(clip: &str) -> bool {
+    clip.starts_with("legs-") || clip.starts_with("stride-")
+}
+
+pub fn cast_pace(s: &Walk) -> Option<usize> {
+    (s.gait >= 0.4).then(|| pace(s.gait))
+}
+
 pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     if s.riding() {
         let (moving, fast) = s.horse_gait();
@@ -120,21 +142,23 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
         let clip = if q.equip >= 22 { "dawn-shove" } else { "shove" };
         return (clip, clip, 0., (SHIELD - q.shield) as f32);
     }
+    // Disjoint channels let the spell and draw keep their own clocks
+    // while both boots follow distance travelled.
+    if q.action == Action::Draw {
+        if let Some(i) = cast_pace(s) {
+            let frame = (q.equip * CAST_KEYS) as f32 + q.pose_frame();
+            return ("cast-moving", STRIDE[i], 0.5, frame);
+        }
+    }
     if (1..EQUIPPED).contains(&q.equip) && q.action == Action::Free {
         let tick = q.equip as f32;
         if s.gait < 0.9 {
             return ("unsling", "unsling", 0., tick);
         }
-        // A missing channel inherits the other clip at full weight.
-        // The stride and upper body use independent clocks.
-        let (upper, lower) = if s.gait < 3. {
-            ("unsling-gait", "legs-gait")
-        } else if s.gait < 5.8 {
-            ("unsling-jog", "legs-jog")
-        } else {
-            ("unsling-run", "legs-run")
-        };
-        return (upper, lower, 0.5, tick);
+        let i = pace(s.gait);
+        let upper = ["unsling-gait", "unsling-jog", "unsling-run"][i];
+        let legs = ["legs-gait", "legs-jog", "legs-run"][i];
+        return (upper, legs, 0.5, tick);
     }
     if q.action == Action::Free && q.shield > 0 && s.gait < 0.25 && q.equip == EQUIPPED {
         return ("brace", "brace", 0., 11. * q.ward());
@@ -207,7 +231,7 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
             cycle(name, (s.ticks % 240) as f32 * 0.25, 0.25)
         } else if matches!(name, "rest" | "dawn-rest") {
             cycle(name, (s.ticks % 240) as f32, 1.)
-        } else if name.starts_with("legs-") {
+        } else if follows_stride(name) {
             cycle(name, s.stride * 60., speed)
         } else {
             cycle(
@@ -545,11 +569,11 @@ mod tests {
     }
 
     #[test]
-    fn drawing_during_a_jog_preserves_the_boot_track() {
+    fn drawing_and_casting_keep_the_boot_track_and_the_spell_in_the_palm() {
         let boot = joint("Boot.R");
         let wrist = joint("Wrist.R");
         let blade = joint("Dawn");
-        let replay = |fight_test| {
+        let replay = |fight_test, cast| {
             let mut sim = Sim::new::<TheGame>(
                 Args {
                     fight_test,
@@ -577,7 +601,19 @@ mod tests {
             })
             .unwrap();
             let mut points = Vec::new();
-            for tick in 1..=58 {
+            // Interrupt the draw after the catch, while the hand is still high.
+            if cast {
+                sim.input(InputEvent {
+                    at: Tick(39),
+                    player: Player(0),
+                    kind: InputKind::Pressed("cast".into()),
+                })
+                .unwrap();
+            }
+            let mut casts = Vec::new();
+            let mut previous = None;
+            let end = if cast { 80 } else { 58 };
+            for tick in 1..=end {
                 renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
                 if tick < 35 {
                     continue;
@@ -594,6 +630,24 @@ mod tests {
                         .unwrap()
                         .point(p)
                 };
+                if cast {
+                    let grip = at(wrist, Vec3::new(0., -0.064, 0.012));
+                    let prev = previous.replace(grip).unwrap_or(grip);
+                    if s.quest.action == Action::Draw {
+                        if casts.is_empty() {
+                            assert!((22..EQUIPPED).contains(&s.quest.equip));
+                            let jump = (grip - prev).length();
+                            assert!(jump < 0.14, "hand jumped {jump} m entering the cast");
+                        }
+                        let water = crate::ward::stream(&s).unwrap().0;
+                        assert!((placement(&s).transform(grip) - water).length() < 0.002);
+                        casts.push(at(boot, Vec3::ZERO));
+                    } else if casts.len() == 38 {
+                        let jump = (grip - prev).length();
+                        assert!(jump < 0.14, "hand jumped {jump} m leaving the cast");
+                    }
+                    continue;
+                }
                 if fight_test {
                     assert_eq!(motion(&s).1, "legs-jog");
                     if s.quest.equip >= 22 {
@@ -603,10 +657,19 @@ mod tests {
                 }
                 points.push(at(boot, Vec3::ZERO));
             }
+            if cast {
+                assert_eq!(casts.len(), 38);
+                let travel = casts
+                    .iter()
+                    .map(|p| (*p - casts[0]).length())
+                    .fold(0., f32::max);
+                assert!(travel > 0.31, "boot travel during moving cast {travel}");
+            }
             points
         };
-        let bare = replay(false);
-        let drawing = replay(true);
+        let bare = replay(false, false);
+        let drawing = replay(true, false);
+        replay(true, true);
         assert!(bare.iter().any(|point| (*point - bare[0]).length() > 0.33));
         for (a, b) in bare.iter().zip(drawing) {
             assert!((*a - b).length() < 0.004, "jog {a:?}, drawing {b:?}");
