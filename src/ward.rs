@@ -34,9 +34,9 @@ pub fn keeper(s: &Walk) -> Pose {
 fn atan_diff(d: f32) -> f32 {
     exact_game_core::math::atan2(sin(d), cos(d))
 }
-fn socket(s: &Walk, bytes: &[u8]) -> Vec3 {
+fn socket(s: &Walk, bytes: &[u8], frame: u32) -> Vec3 {
     let v = |index: usize| {
-        let i = 12 * s.quest.frame as usize + 4 * index;
+        let i = 12 * frame as usize + 4 * index;
         f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap())
     };
     traveller::placement(s).transform(Vec3::new(v(0), v(1), v(2)))
@@ -150,13 +150,22 @@ pub fn contact(s: &Walk) -> f32 {
         200.
     }
 }
+pub fn tip_at(s: &Walk, frame: u32) -> Vec3 {
+    let path: &[u8] = if s.quest.action == Action::Finish {
+        include_bytes!("../assets/finish.bin")
+    } else {
+        include_bytes!("../assets/tip.bin")
+    };
+    socket(s, path, frame)
+}
+
 pub fn stream(s: &Walk) -> Option<(Vec3, Vec3, f32)> {
     let q = s.quest;
     let f = q.frame as f32;
     if q.action == Action::Draw {
         let hands = include_bytes!("../assets/hand.bin");
         let offset = if q.fighting() { hands.len() / 2 } else { 0 };
-        let hand = socket(s, &hands[offset..]);
+        let hand = socket(s, &hands[offset..], q.frame);
         let target = q.target + Vec3::Y * if q.connected { 1.43 } else { 0.03 };
         let u = ease((f + 1.) / 17.);
         return Some((
@@ -165,8 +174,10 @@ pub fn stream(s: &Walk) -> Option<(Vec3, Vec3, f32)> {
             ease(f / 8.) * ease((38. - f) / 15.),
         ));
     }
-    if q.action == Action::Swing && (7..=24).contains(&q.frame) {
-        let tip = socket(s, include_bytes!("../assets/tip.bin"));
+    let beat = q.frame as i32 - q.contact_frame() as i32;
+    if q.cutting() && (-7..=10).contains(&beat) {
+        let f = beat as f32 + 14.;
+        let tip = tip_at(s, q.frame);
         let target = q.hart + Vec3::Y * 1.44;
         if (target - tip).length() <= 5.4 {
             return Some((
@@ -181,7 +192,7 @@ pub fn stream(s: &Walk) -> Option<(Vec3, Vec3, f32)> {
 
 pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     let q = s.quest;
-    let t = s.ticks as f32 / 60.;
+    let t = q.water_time();
     let bead = |pos, size: f32, spin: f32| Pose {
         translation: pos,
         scale: Vec3::ONE * size.max(0.0001),
@@ -213,6 +224,25 @@ pub fn water(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
                 "@rain",
                 i,
                 bead(a + (b - a) * u + d * r, 0.019 * v * sin(u * PI), theta),
+            );
+        }
+    }
+    if q.parry > 0 {
+        let u = 1. - q.parry as f32 / 25.;
+        let axis = (q.hart - s.position).normalize_or_zero();
+        let side = Vec3::Y.cross(axis);
+        for i in 0..42 {
+            let k = i as f32;
+            let a = k * 2.39996;
+            let r = (0.17 + 1.57 * u) * (1. + 0.34 * sin(k * 7.31));
+            let outward = side * cos(a) + Vec3::Y * sin(a);
+            let mut drop =
+                s.position + axis * (1.15 + u * (0.37 + 0.52 * sin(k * 2.5))) + outward * r;
+            drop.y = (drop.y + 1.15 + u * (0.79 + 0.65 * cos(k)) - 1.67 * u * u).max(0.032);
+            add(
+                "@rain",
+                260 + i,
+                bead(drop, (0.017 + 0.01 * sin(k)) * (1. - u), a + u * 5.),
             );
         }
     }

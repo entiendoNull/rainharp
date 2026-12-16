@@ -143,9 +143,9 @@ def fit(elf, source):
     )
     Y += arm * (ay - y)
     Z += arm * np.interp(y, [0.79, 0.925, 1.115, 1.35], [-0.021, 0.011, 0.036, 0.027])
-    curl = arm * ramp(y, 0.885, 0.79)
-    X -= np.sign(x) * 0.019 * curl
-    Z -= 0.017 * curl
+    # End the sleeve under the fitted glove cuff.
+    hand = (w[:, 8] + w[:, 14] > 0.3) & (Y < 0.845)
+    Y[hand] = 0.845 + (Y[hand] - 0.845) * 0.08
     # Transfer the lower coat to the moving pelvis. Keep the two front
     # panels free to follow the thigh as each leg passes.
     for j in (3, 9):
@@ -244,6 +244,7 @@ def fit(elf, source):
     for j, weight in [(-2, seam / 0.007), (-1, -seam / 0.003)]:
         w[:, j] = w[:, 2] * lid * np.clip(weight, 0, 1)
         w[:, 2] -= w[:, j]
+    dye((w[:, 8] + w[:, 14]) * 0.96, [0.087, 0.042, 0.028])
     # Rebuild the normals of sculpted areas, welding UV splits for lighting.
     ix = elf["index"].reshape(-1, 3)
     _, remap = np.unique(elf["positions"], axis=0, return_inverse=True)
@@ -264,7 +265,7 @@ def fit(elf, source):
         avg /= np.maximum(np.linalg.norm(avg, axis=1, keepdims=True), 1.0e-7)
         n += (avg - n) * (0.68 * smooth[:, None])
         n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1.0e-7)
-    return p, n, col, w, ix
+    return p, n, col, w, ix[~hand[ix].all(1)]
 
 
 if __name__ == "__main__":

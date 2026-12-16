@@ -117,7 +117,10 @@ def write(parts, path):
                 {"input": time, "output": data(values, kind), "interpolation": "LINEAR"}
             )
 
-        keys(0, "translation", roots, "VEC3")
+        upper = name.startswith("unsling-")
+        lower = name.startswith("legs-")
+        if not upper:
+            keys(0, "translation", roots, "VEC3")
         if name in ("rest", "dawn-rest"):
             # A quick closure, brief pause and slower release as he turns.
             blink = np.interp(np.arange(len(roots)), [0, 69, 72, 73, 80, 240], [0, 0, 1, 1, 0, 0])
@@ -131,10 +134,13 @@ def write(parts, path):
                     "VEC3",
                 )
         for node, values in enumerate(rotations.transpose(1, 0, 2)):
+            leg = node in (0, 3, 4, 5, 9, 10, 11)
+            if (upper and leg) or (lower and not leg):
+                continue
             keys(node, "rotation", values, "VEC4")
         if blade is not None:
-            keys(sword, "rotation", blade, "VEC4")
-        keys(sword, "scale", np.full((len(roots), 3), 0.001 if blade is None else 1.), "VEC3")
+            keys(sword, "translation", blade[0], "VEC3")
+            keys(sword, "rotation", blade[1], "VEC4")
     doc["buffers"] = [{"byteLength": len(blob)}]
     j = json.dumps(doc, separators=(",", ":")).encode()
     j += b" " * (-len(j) % 4)

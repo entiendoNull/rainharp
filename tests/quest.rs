@@ -179,12 +179,35 @@ fn the_sluice_restores_the_channel_and_survives_reload() {
     assert_eq!(state(&s).quest.stage, Stage::Home);
 }
 #[test]
+fn turning_back_at_the_seal_keeps_the_traveller_in_view() {
+    use exact_game_core::math::Vec3;
+    let mut walk = Walk {
+        position: Vec3::new(45.19, 0., -0.94),
+        arm_length: 1.,
+        ..Walk::default()
+    };
+    for step in 0..=90 {
+        walk.yaw = std::f32::consts::FRAC_PI_2 + std::f32::consts::PI * step as f32 / 90.;
+        let eye = walk.camera().pose;
+        let head = eye
+            .rotation
+            .inverse()
+            .rotate(walk.position + Vec3::Y * 1.665 - eye.translation);
+        assert!(
+            head.z < 0. && head.y.abs() < -0.48 * head.z && head.x.abs() < -0.78 * head.z,
+            "head at {head:?} on step {step}"
+        );
+    }
+}
+
+#[test]
 fn steady_camera_leaves_control_and_contact_times_alone() {
     let mut a = fight();
     let mut b = Sim::load::<TheGame>(&a.save()).unwrap();
     hold(&mut a, "steady", 1);
     b.step(2);
     let mut offset = 0f32;
+    let mut narrow = 1f32;
     for _ in 0..2 {
         for s in [&mut a, &mut b] {
             until(s, Beat::Tired);
@@ -192,6 +215,7 @@ fn steady_camera_leaves_control_and_contact_times_alone() {
             until(s, Beat::Open);
             hold(s, "strike", 1);
         }
+        let mut eye = state(&b).camera().pose.translation;
         for _ in 0..64 {
             a.step(1);
             b.step(1);
@@ -202,11 +226,21 @@ fn steady_camera_leaves_control_and_contact_times_alone() {
                 (u.position, u.yaw, u.quest.seams),
                 (v.position, v.yaw, v.quest.seams)
             );
+            let next = v.camera().pose.translation;
+            assert!(
+                (next - eye).length() < 0.41,
+                "camera jump at tick {}",
+                v.ticks
+            );
+            eye = next;
+            assert_eq!(u.field_of_view(), 0.96);
+            narrow = narrow.min(v.field_of_view());
             offset =
                 offset.max((u.camera().pose.translation - v.camera().pose.translation).length());
         }
     }
-    assert!(offset > 0.1 && offset < 4.7);
+    assert!(narrow < 0.81, "lens {narrow}");
+    assert!((4.7..6.9).contains(&offset), "orbit distance {offset}");
 }
 #[test]
 fn the_duel_moves_in_at_shoulder_height_and_keeps_both_silhouettes() {
@@ -247,4 +281,59 @@ fn sidestepping_the_rush_keeps_the_attacker_in_the_view() {
         );
         assert_eq!(w.quest.life, 3);
     }
+}
+
+#[test]
+fn the_ward_catches_the_sweep_and_the_second_cut_has_a_held_lift() {
+    let mut s = fight();
+    until(&mut s, Beat::Tired);
+    hold(&mut s, "cast", 1);
+    until(&mut s, Beat::Open);
+    hold(&mut s, "strike", 1);
+    until(&mut s, Beat::Coil);
+    s.step(46);
+    let hp = state(&s).quest.life;
+    hold(&mut s, "shield", 1);
+    let mut s = Sim::load::<TheGame>(&s.save()).unwrap();
+    until(&mut s, Beat::Tired);
+    assert_eq!(state(&s).quest.life, hp);
+    hold(&mut s, "cast", 1);
+    until(&mut s, Beat::Open);
+    hold(&mut s, "strike", 1);
+    s.step(30);
+    assert_eq!(state(&s).quest.seams, 1);
+    s.step(16);
+    assert_eq!(state(&s).quest.stage, Stage::Freed);
+}
+
+#[test]
+fn the_held_lift_slows_the_water_but_a_dodge_still_interrupts_it() {
+    let mut s = Sim::new::<TheGame>(
+        Args {
+            fight_test: true,
+            ..Args::default()
+        },
+        SEED,
+        IDENTITY,
+    )
+    .unwrap();
+    s.step(676);
+    let at = state(&s);
+    assert_eq!(at.quest.action, rainharp::quest::Action::Finish);
+    let water = |w: Walk| {
+        let mut found = None;
+        rainharp::ward::water(&w, |name, _, p| {
+            if name == "@eddy" {
+                found = Some(p.rotation.rotate(exact_game_core::math::Vec3::X))
+            }
+        });
+        found.unwrap()
+    };
+    s.step(12);
+    let shift = (water(state(&s)) - water(at)).length();
+    assert!((0.10..0.22).contains(&shift), "eddy motion {shift}");
+    hold(&mut s, "dodge", 1);
+    assert_eq!(state(&s).quest.action, rainharp::quest::Action::Step);
+    s.step(30);
+    assert_eq!(state(&s).quest.seams, 1);
 }

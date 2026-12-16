@@ -10,7 +10,7 @@ pub fn drive() -> Scenario {
             &[
                 "forward", "back", "left", "right", "east", "west", "up", "down", "sprint", "walk",
                 "portrait", "use", "cast", "dodge", "strike", "aim", "steady", "hide", "look",
-                "help",
+                "help", "shield",
             ],
         ))
         .view(ViewStart::new(0, 960., 540., 1.));
@@ -30,7 +30,7 @@ pub fn drive() -> Scenario {
     .step(Step::hold(Player(0), "right", 280))
     .step(Step::advance(10))
     .expect(Expect::pin(Pin {
-        world: Some(0xac064f362a59aa1f),
+        world: Some(0x2d6021666ae48941),
         emitted: Some(0x32cec19a3df48f21),
         state: None,
     }))
@@ -41,11 +41,13 @@ pub fn drive() -> Scenario {
     .step(Step::hold(Player(0), "strike", 2))
     .step(Step::advance(60))
     .expect(Expect::pin(Pin {
-        world: Some(0x23335382dd8b8037),
-        emitted: Some(0x888e922aeb738044),
+        world: Some(0xdea845850583c332),
+        emitted: Some(0x6922a5ee6a570acc),
         state: None,
     }))
-    .step(Step::advance(162))
+    .step(Step::advance(87))
+    .step(Step::hold(Player(0), "shield", 2))
+    .step(Step::advance(73))
     .step(Step::hold(Player(0), "cast", 2))
     .step(Step::advance(36))
     .step(Step::hold(Player(0), "strike", 2))
@@ -64,8 +66,8 @@ pub fn drive() -> Scenario {
         )
     })))
     .expect(Expect::pin(Pin {
-        world: Some(0x02fcf843f80517b9),
-        emitted: Some(0xc4ac67cf2f60b3c9),
+        world: Some(0x77a6a8809d95b9fc),
+        emitted: Some(0xc74726c19db1198f),
         state: None,
     }))
     .step(Step::axis(Player(0), "look", [0.507945, 0.]))
@@ -81,8 +83,8 @@ pub fn drive() -> Scenario {
         )
     })))
     .expect(Expect::pin(Pin {
-        world: Some(0x75d275cf2df040d1),
-        emitted: Some(0xacd429f661292ddb),
+        world: Some(0x0753629ffc40ca24),
+        emitted: Some(0x5d30915ee9a2c782),
         state: None,
     }))
     .step(Step::axis(Player(0), "look", [std::f32::consts::PI, 0.]))
@@ -97,8 +99,8 @@ pub fn drive() -> Scenario {
         )
     })))
     .expect(Expect::pin(Pin {
-        world: Some(0xb2689190deb19779),
-        emitted: Some(0x422236c23cd977f0),
+        world: Some(0x63a33cedffbe550b),
+        emitted: Some(0x88a93c111f74ae0d),
         state: None,
     }))
 }

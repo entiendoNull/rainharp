@@ -10,7 +10,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x91ce_3501_f287_baa4,
+    logic: 0x62da_7702_891b_1329,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -97,7 +97,7 @@ impl Walk {
         }
         let mut demo = "";
         if args.fight_test {
-            // The benchmark sends the same three actions as the live controls.
+            // The benchmark sends the same actions as the live controls.
             // Repeat in place so a full minute covers release and both attacks.
             let beat = self.ticks % 840;
             if beat == 1 {
@@ -110,7 +110,8 @@ impl Walk {
                 };
             }
             demo = match beat {
-                193 | 519 => "dodge",
+                193 => "dodge",
+                493 => "shield",
                 273 | 582 => "cast",
                 356 | 662 => "strike",
                 _ => "",
@@ -119,7 +120,7 @@ impl Walk {
         self.intents(input, wish, demo, cues);
         let q = self.quest;
         if q.aimed
-            || matches!(q.action, Action::Draw | Action::Swing)
+            || (q.action == Action::Draw || q.cutting() || q.shield > 0)
             || (q.fighting() && q.action == Action::Step)
         {
             speed *= 0.51;
@@ -131,6 +132,18 @@ impl Walk {
         }
         let prev = self.position;
         let mut next = prev + self.velocity * (1. / 60.);
+        // Follow the planted step into an exposed seam. Manual retreat
+        // and a dodge can still break the approach.
+        if q.cutting() && q.beat == quest::Beat::Open && q.frame < q.contact_frame() {
+            let gap = q.hart - prev;
+            let remaining = q.contact_frame() - q.frame;
+            if gap.length() <= quest::REACH && gap.dot(wish) >= 0. && remaining <= 13 {
+                let step = ((gap.length() - 2.03) / remaining as f32).clamp(0., 0.17);
+                if gap.length() >= 2.03 {
+                    next = prev + gap.normalize_or_zero() * step;
+                }
+            }
+        }
         next = quest::walkable(prev, next);
         for (x, z, r) in [
             (-2.55, -3.35, 1.02),
@@ -172,7 +185,7 @@ impl Walk {
             } else {
                 self.velocity
             };
-            if !matches!(q.action, Action::Draw | Action::Swing)
+            if !(q.action == Action::Draw || q.cutting() || q.shield > 0)
                 && !q.aimed
                 && !(q.fighting() && q.action == Action::Step)
             {
@@ -182,12 +195,12 @@ impl Walk {
             self.stride = (self.stride + moved / step) % 1.;
         }
         if q.aimed
-            || matches!(q.action, Action::Draw | Action::Swing)
+            || (q.action == Action::Draw || q.cutting() || q.shield > 0)
             || (q.fighting() && q.action == Action::Step)
         {
             let at = if q.action == Action::Draw {
                 q.target
-            } else if q.action == Action::Swing {
+            } else if q.cutting() {
                 q.hart
             } else {
                 self.objective()
@@ -217,14 +230,14 @@ impl Walk {
         } else {
             ward::ease(1. - ward::contact(self) / 14.)
         };
-        let angle = self.yaw - a * 0.94;
-        let pitch = (self.pitch - 0.05236) * (1. - a) + 0.071 * a;
+        let angle = self.yaw - a * 1.41;
+        let pitch = (self.pitch - 0.05236) * (1. - a) + 0.111 * a;
         let line = forward(angle) * cos(pitch) + Vec3::Y * sin(pitch);
         let side = right(angle);
-        let pivot = self.position + Vec3::Y * (1.95 - 0.574 * close - 0.15 * a);
-        let shoulder = 0.80 + 0.17 * close - 0.94 * a;
+        let pivot = self.position + Vec3::Y * (1.95 - 0.574 * close - 0.08 * a);
+        let shoulder = 0.80 + 0.17 * close - 0.95 * a;
         let arm = side * shoulder + relative * (0.49 * a)
-            - line * (4.5 - 0.94 * close + 0.32 * dodge + 0.14 * recoil + 0.29 * a);
+            - line * (4.5 - 0.94 * close + 0.32 * dodge + 0.37 * recoil + 0.28 * a);
         let mut len = 1f32;
         let h = Vec3::new(arm.x, 0., arm.z);
         let distance = h.length();
@@ -263,16 +276,34 @@ impl Walk {
         }
         (pivot, arm, side, line, len)
     }
+    pub fn field_of_view(&self) -> f32 {
+        let q = self.quest;
+        let zoom = if q.steady || q.steer > 0 {
+            0.
+        } else {
+            let raise = if q.action == Action::Finish {
+                ward::ease((41. - q.frame as f32) / 8.)
+            } else {
+                0.
+            };
+            let aim = ward::ease(q.zoom);
+            0.085 * q.accent() + 0.097 * raise * q.accent() + 0.115 * aim
+                - 0.067 * ward::ease(1. - ward::contact(self) / 12.)
+                - 0.045 * q.parry as f32 / 25.
+        };
+        0.96 - 0.31 * ward::ease(self.portrait) - zoom * (1. - self.portrait)
+    }
     pub fn camera(&self) -> Camera {
-        let (pivot, arm, side, mut line, limit) = self.camera_arm();
+        let (pivot, arm, side, line, limit) = self.camera_arm();
         let len = self.arm_length.min(limit);
         let mut eye = pivot + arm * len;
         eye.y = eye.y.max(0.45) + 0.4 * (1. - len);
-        let squeeze = ward::ease((1.85 - (arm * len).length()) / 1.35) * (1. - self.portrait);
+        // A wall shortens the boom. Keep the head on the left of the
+        // frame as the view closes in, without changing the player's aim.
+        let squeeze = ward::ease((2.35 - (arm * len).length()) / 1.75) * (1. - self.portrait);
         if squeeze > 0. {
-            let at = eye + line * 4.;
-            eye.y += 1.17 * squeeze;
-            line = (at - eye).normalize_or_zero();
+            eye.y += (1.79 + arm.y * len - eye.y) * squeeze;
+            eye += side * ((0.39 - arm.dot(side) * len).max(0.) * squeeze);
         }
         let close = self.portrait * self.portrait * (3. - 2. * self.portrait);
         let focus = self.position + Vec3::Y * 1.665;
@@ -284,7 +315,7 @@ impl Walk {
                 rotation: Quat::from_columns(side, side.cross(line), -line),
                 ..Pose::IDENTITY
             },
-            Lens::perspective(0.96 - 0.31 * close, 0.07),
+            Lens::perspective(self.field_of_view(), 0.07),
         )
     }
 }
@@ -384,6 +415,7 @@ pub fn bindings() -> exact_game_native::Bindings {
         ("use", "KeyE"),
         ("cast", "KeyF"),
         ("dodge", "KeyQ"),
+        ("shield", "KeyR"),
         ("strike", "MouseLeft"),
         ("strike", "KeyJ"),
         ("aim", "MouseRight"),

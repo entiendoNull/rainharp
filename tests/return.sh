@@ -5,7 +5,7 @@ dest=$(mktemp -d "$PWD/target/return.XXXXXX")
 echo "$dest"
 bin="target/$(git -C engine rev-parse HEAD)/release/rainharp"
 "$bin" --held --ticks 2700 --input tests/quest.input --hash >"$dest/whole"
-for at in 1044 1800; do
+for at in 773 1044 1244 1418 1522 1800; do
     awk -v t="$at" '$1<t' tests/quest.input >"$dest/start"
     { echo "$at lock granted"; awk -v t="$at" '$1>=t' tests/quest.input; } >"$dest/end"
     "$bin" --held --ticks "$at" --input "$dest/start" --save "$dest/checkpoint-$at"

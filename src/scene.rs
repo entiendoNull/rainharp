@@ -23,7 +23,108 @@ pub struct River {
 pub struct Edge {
     amount: [f32; 4],
 }
-components! {looks:[River,Edge]}
+// Exact gives a post effect eight vec4 slots. Only schedule this second
+// depth pass while a spell or the wake of a cut is visible.
+#[derive(Clone, Copy, Debug, PartialEq, Data)]
+pub struct Magic {
+    ward: [f32; 4],
+    source: [f32; 4],
+    heart: [f32; 4],
+    trace: [f32; 4],
+    one: [f32; 4],
+    two: [f32; 4],
+    three: [f32; 4],
+    four: [f32; 4],
+}
+components! {looks:[River,Magic,Edge]}
+impl Effect for Magic {
+    const NAME: &'static str = "rainharp.magic";
+    const GLOBALS: bool = true;
+    const DEPTH: bool = true;
+    const WGSL: &'static str = include_str!("magic.wgsl");
+    const FIELDS: &'static [SnippetField] = &[
+        SnippetField {
+            name: "ward",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "source",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "heart",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "trace",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "one",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "two",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "three",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "four",
+            blend: ParameterKind::Blend,
+        },
+    ];
+    fn parameters(&self, p: &mut Parameters) {
+        p.vec4(self.ward);
+        p.vec4(self.source);
+        p.vec4(self.heart);
+        p.vec4(self.trace);
+        p.vec4(self.one);
+        p.vec4(self.two);
+        p.vec4(self.three);
+        p.vec4(self.four);
+    }
+}
+
+fn magic(s: &Walk) -> Option<Magic> {
+    let q = s.quest;
+    let contact = ward::contact(s);
+    let offset = q.frame as i32 - q.contact_frame() as i32;
+    let cutting = q.cutting() && (-10..=15).contains(&offset);
+    if !cutting && q.shield == 0 && q.resonance == 0 && contact >= 53. {
+        return None;
+    }
+    let trace = |ago| {
+        if !cutting {
+            return [0.; 4];
+        }
+        let v = ward::tip_at(s, q.frame.saturating_sub(ago));
+        let power = ward::ease((offset + 10) as f32 / 7.) * ward::ease((15 - offset) as f32 / 11.);
+        [v.x, v.y, v.z, power]
+    };
+    Some(Magic {
+        ward: [s.position.x, s.position.z, q.ward(), q.parry as f32 / 25.],
+        source: [
+            q.spring.x,
+            q.spring.z,
+            q.resonance as f32 / 64.,
+            q.water_time(),
+        ],
+        heart: [
+            q.hart.x,
+            q.hart.z,
+            (1. - contact / 53.).max(0.),
+            q.released() as u8 as f32,
+        ],
+        trace: trace(0),
+        one: trace(2),
+        two: trace(4),
+        three: trace(6),
+        four: trace(8),
+    })
+}
 impl Effect for Edge {
     const NAME: &'static str = "rainharp.edges";
     const GLOBALS: bool = true;
@@ -188,6 +289,7 @@ pub fn register(r: &mut Renderer) -> AnimationState {
             .effect::<AmbientOcclusion>()
             .effect::<ContactShadows>()
             .effect::<River>()
+            .effect::<Magic>()
             .effect::<Bloom>()
             .effect::<Edge>(),
     );
@@ -241,6 +343,23 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
     let aqua = [0.11, 0.85, 1.];
     if let Some((a, b, v)) = ward::stream(s) {
         lamp("Wrist", a + (b - a) * 0.31, aqua, v * 107000.);
+    }
+    if q.shield > 0 {
+        lamp(
+            "Veil",
+            s.position + Vec3::Y * 1.22 + (q.hart - s.position).normalize_or_zero() * 0.83,
+            [0.07, 0.64, 1.],
+            q.ward() * (105000. + q.parry as f32 * 8100.),
+        );
+    }
+    if q.resonance > 0 {
+        let age = 1. - q.resonance as f32 / 64.;
+        lamp(
+            "Spring",
+            q.spring + Vec3::Y * (0.62 + age * 2.35),
+            aqua,
+            168000. * (1. - ward::ease(age)),
+        );
     }
     if q.fighting() || q.released() {
         let contact = ward::contact(s);
@@ -399,6 +518,9 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
         ],
         boots: [s.ripple.x, s.ripple.z, s.ripple_age as f32 / 60., 0.],
     });
+    if let Some(spell) = magic(s) {
+        view.post(spell);
+    }
     if !LOW && option_env!("RAINHARP_BLOOM") == Some("1") {
         view.post(Bloom {
             threshold: 1.04,

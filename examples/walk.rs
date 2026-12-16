@@ -126,7 +126,7 @@ fn main() -> Result<(), String> {
         let (a, b, weight, phase) = traveller::motion(&s);
         writeln!(
             poses,
-            "{frame} {} {} {} {} {} {} {} {} {} {} {} {} {} {a} {b} {weight} {}",
+            "{frame} {} {} {} {} {} {} {} {} {} {} {} {} {} {a} {b} {weight} {} {} {}",
             v.x,
             -v.z,
             v.y,
@@ -140,7 +140,13 @@ fn main() -> Result<(), String> {
             s.heading,
             s.ticks % 240,
             phase,
-            s.portrait
+            s.portrait,
+            s.field_of_view(),
+            if b.starts_with("legs-") {
+                s.stride * 60.
+            } else {
+                phase
+            }
         )
         .unwrap();
     }

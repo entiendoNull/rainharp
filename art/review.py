@@ -322,7 +322,14 @@ def actor(file, label, folder):
             for prop in ["rotation", "translation", "scale"]:
                 if (i, prop) not in properties:
                     continue
-                value = blend(sample(first, i, prop, t), sample(second, i, prop, u), mix)
+                a = sample(first, i, prop, t)
+                b_value = sample(second, i, prop, u)
+                if (i, prop) not in tracks[first] and mix > 0:
+                    value = b_value
+                elif (i, prop) not in tracks[second] and mix < 1:
+                    value = a
+                else:
+                    value = blend(a, b_value, mix)
                 if prop == "translation":
                     animate(b, "location", value - z_up(doc["nodes"][i]["translation"]))
                 elif prop == "scale":
@@ -355,20 +362,35 @@ for row in rows:
     frame = int(fields[0])
     x, y, z, qw, qx, qy, qz, ax, ay, az, heading, idle, phase = map(float, fields[1:14])
     first, second = fields[14:16]
-    mix, portrait = map(float, fields[16:])
+    mix, portrait, *timing = map(float, fields[16:])
+    angle, second_tick = timing or (0.96 - 0.31 * portrait**2 * (3 - 2 * portrait), phase)
     animate(player, "location", (x, y, z))
     animate(
         player,
         "rotation_quaternion",
         Quaternion((qw, qx, qy, qz)) @ Quaternion((1, 0, 0), math.pi / 2),
     )
-    angle = 0.96 - 0.31 * portrait**2 * (3.0 - 2.0 * portrait)
     animate(player.data, "lens", 12.0 / math.tan(0.5 * angle))
     animate(rig, "location", (ax, ay, az))
     animate(rig, "rotation_euler", (0, 0, math.pi - heading))
-    traveller_pose(first, idle if first in ("rest", "dawn-rest") else phase, second, phase, mix)
+    traveller_pose(
+        first, idle if first in ("rest", "dawn-rest") else phase, second, second_tick, mix
+    )
 scene.frame_end = len(rows)
-scene.frame_set(527 if quest else 86)
+if quest:
+    # Follow the gloved hand in rig space, independent of the action lens.
+    grip = camera("04  Dawn | grip", (0, 0, 0), (0, 0, -1))
+    grip.data.lens = 44
+    grip.data.clip_start = 0.008
+    grip.parent = rig
+    grip.parent_type = "BONE"
+    grip.parent_bone = "Dawn"
+    offset = Vector((-0.51, 0.082, -0.26))
+    grip.location = offset - Vector((0, 0.055, 0))
+    grip.rotation_quaternion = (-offset).to_track_quat("-Z", "Y")
+    stance = camera("05  Dawn | at ease", (35.66, -1.19, 1.26), (34.43, 1.68, 0.971))
+    stance.data.lens = 36
+scene.frame_set(424 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -387,29 +409,41 @@ quest_marks = [
     (42, "The keeper"),
     (125, "Upwell"),
     (242, "Root bridge"),
-    (416, "The cistern"),
+    (377, "Reach for Dawn"),
+    (387, "The catch"),
+    (397, "Clear of the shoulder"),
+    (411, "At ease"),
+    (448, "The cistern"),
     (458, "Rush"),
     (473, "Sidestep"),
     (511, "Dawn and Upwell"),
     (527, "The open shell"),
     (550, "First seam"),
-    (623, "Sweep"),
-    (703, "Release"),
-    (733, "The hart"),
-    (748, "Bound"),
+    (617, "The Veil"),
+    (630, "Deflect"),
+    (710, "Held lift"),
+    (716, "Release"),
+    (742, "The hart"),
+    (760, "Bound"),
+    (764, "Return Dawn"),
     (881, "First water"),
     (1115, "The stream"),
     (1254, "Home"),
 ]
 for frame, label in quest_marks if quest else traveller_marks:
-    scene.timeline_markers.new(label, frame=frame)
+    mark = scene.timeline_markers.new(label, frame=frame)
+    if quest and frame in (1, 411, 448):
+        mark.camera = stance if frame == 411 else player
+
+if quest:
+    scene.camera = stance
 
 for screen in bpy.data.screens:
     for area in screen.areas:
         if area.type != "VIEW_3D":
             continue
         space = area.spaces.active
-        space.camera = player
+        space.camera = scene.camera
         space.region_3d.view_perspective = "CAMERA"
         space.region_3d.view_camera_zoom = 10
         space.region_3d.view_distance = 1.65
@@ -430,7 +464,7 @@ scene["Review"] = (
 )
 if quest:
     scene["Review"] = (
-        "Space plays the Exact take. Frame 511 shows Dawn, 527 the exposed Ashbound, 703 the final strike and 733 the freed hart. Water, flying fragments, the light and sound finish in the Mac game."
+        "Space plays the Exact take. Frame 424 shows the relaxed arm in profile. Scrub frames 377–410 for the draw. Camera 04 follows the grip. Frame 630 shows the deflection pose, 710 the lift and 716 the strike. Water, flying fragments, the light and sound finish in the Mac game."
     )
 bpy.context.view_layer.objects.active = player
 bpy.context.preferences.filepaths.save_version = 0

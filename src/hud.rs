@@ -169,6 +169,10 @@ fn prompt(s: &Walk) -> (&'static str, &'static str) {
         Stage::Fight => match q.beat {
             Beat::Rise => ("THE ASHBOUND", "A river spirit is trapped inside"),
             Beat::Paw | Beat::Rush => ("THE ASHBOUND", "Q    Sidestep the charge"),
+            Beat::Coil | Beat::Sweep if q.shield > 0 => ("THE ASHBOUND", "The veil holds"),
+            Beat::Coil | Beat::Sweep if q.recharge == 0 => {
+                ("THE ASHBOUND", "R    Raise the veil     /     Q    Dodge")
+            }
             Beat::Coil | Beat::Sweep => ("THE ASHBOUND", "Q    Dodge the sweep"),
             Beat::Tired if !s.cast_range() => ("THE ASHBOUND TIRES", "Move closer to cast Upwell"),
             Beat::Tired => ("THE ASHBOUND TIRES", "F    Draw water from its shell"),
@@ -212,9 +216,9 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             ("F", "Upwell"),
             ("RIGHT + LEFT CLICK", "Preview and cast"),
             ("J   /   LEFT CLICK", "Strike"),
-            ("Q", "Dodge"),
+            ("Q   /   R", "Dodge   /   Raise the veil"),
             ("C   /   P", "Portrait   /   Hide guidance"),
-            ("V", "Toggle the finishing camera"),
+            ("V", "Toggle cinematic camera"),
             ("H", "Close controls"),
         ]
         .iter()

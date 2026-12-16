@@ -233,17 +233,142 @@ def hair():
         ring("Gold", core(v), 0.038 - 0.015 * v, 0.0045, gold, 28)
 
 
+def harness():
+    # A saddle behind the guard, fixed to the mantle. Its two bronze
+    # cheeks leave the top open as the right hand lifts the hilt away.
+    group("Chest")
+    leather = (0.104, 0.042, 0.016)
+    path = [
+        (0.205, -0.045, 1.361),
+        (0.174, -0.108, 1.393),
+        (0.145, -0.169, 1.356),
+        (0.103, -0.187, 1.291),
+        (0.057, -0.153, 1.187),
+        (0.041, -0.104, 1.157),
+    ]
+    tube("Leather", path, [0.021, 0.031, 0.038, 0.033, 0.024, 0.009], leather, 12)
+    for side in (-1, 1):
+        edge = [(x + side * 0.017, y - 0.024, z - side * 0.011) for x, y, z in path[1:-1]]
+        tube("Gold", edge, 0.0029, bronze, 6)
+        catch = [
+            (0.14 + side * 0.036, -0.129, 1.37 - side * 0.024),
+            (0.14 + side * 0.052, -0.177, 1.36 - side * 0.033),
+            (0.143 + side * 0.049, -0.224, 1.357 - side * 0.034),
+            (0.146 + side * 0.042, -0.234, 1.36 - side * 0.028),
+        ]
+        tube("Gold", catch, [0.015, 0.014, 0.009, 0.005], bronze, 10)
+        orb("Gold", catch[-1], 0.008, gold, 10)
+    orb("Gold", (0.106, -0.221, 1.289), 0.023, gold, 12, 0.43, 1.28)
+    orb("Gold", (0.106, -0.229, 1.289), 0.013, gem, 12, 0.46, 1.36)
+
+
+def gloves():
+    from dawn import GRIP
+
+    # Authored in hilt space, then carried by the wrist. The source elf
+    # has neither finger joints nor a closed-hand shape.
+    for side, j in [(-1, 8), (1, 14)]:
+        group("Glove")
+        wrist = np.array(JOINTS[j][2]) + GRIP
+
+        def at(x, y, z):
+            a, b, c = wrist + [side * x, y, z]
+            return (-a, c, b)
+
+        hide = (0.118, 0.052, 0.025)
+        seam = (0.32, 0.154, 0.052)
+        orb("Leather", at(0.014, 0.053, 0.001), 0.039, hide, 14, 1.14, 1.01)
+        orb("Leather", at(0.027, 0.018, 0.001), 0.022, hide, 14, 2.1, 1.68)
+        tube(
+            "Leather",
+            [at(0.012, 0.042, 0.001), at(0.012, 0.059, 0.001), at(0.014, 0.077, 0.001)],
+            [0.036, 0.046, 0.039],
+            hide,
+            16,
+        )
+        for y in [0.054, 0.064]:
+            tube(
+                "Gold",
+                [
+                    at(0.012 + 0.045 * cos(tau * i / 28), y, 0.001 + 0.045 * sin(tau * i / 28))
+                    for i in range(29)
+                ],
+                0.0017,
+                bronze,
+                6,
+            )
+        for i, z in enumerate([0.033, 0.011, -0.011, -0.032]):
+            arc = [-0.59, -0.34, 0, 0.42, 0.80, 1.16, 1.55, 1.92, 2.31, 2.68, 3.0, 3.35, 3.54]
+            finger = [
+                at(0.030 * cos(a), -0.031 * sin(a), z + 0.003 * sin(a + i * 0.58)) for a in arc
+            ]
+            widths = [
+                0.013,
+                0.014,
+                0.014,
+                0.013,
+                0.012,
+                0.011,
+                0.012,
+                0.011,
+                0.011,
+                0.010,
+                0.009,
+                0.007,
+                0.002,
+            ]
+            tube(
+                "Leather",
+                finger,
+                [r * (0.88 if i == 3 else 1.0) for r in widths],
+                mul(hide, 1.12 - 0.06 * i),
+                10,
+            )
+            orb("Leather", at(0.029, 0.006, z), 0.014, hide, 10, 0.88, 1.16)
+        # Opposing thumb folds over the index finger and the next pad.
+        tube(
+            "Leather",
+            [
+                at(*v)
+                for v in [
+                    (0.012, 0.052, 0.018),
+                    (-0.009, 0.042, 0.03),
+                    (-0.026, 0.028, 0.04),
+                    (-0.039, 0.014, 0.035),
+                    (-0.042, 0.002, 0.023),
+                    (-0.042, -0.009, 0.012),
+                    (-0.04, -0.013, 0.009),
+                ]
+            ],
+            [0.019, 0.02, 0.018, 0.016, 0.014, 0.011, 0.002],
+            hide,
+            12,
+        )
+        for z in [-0.02, 0, 0.02]:
+            curve(
+                "Leather",
+                [at(0.046, 0.036, z * 0.56), at(0.051, 0.025, z), at(0.048, 0.011, z)],
+                0.0014,
+                seam,
+            )
+        orb("Gold", at(0.05, 0.052, 0), 0.007, gold, 10, 1.06, 1.24)
+
+
 def finery():
     cape()
     mantle()
     hair()
+    gloves()
+    harness()
     parts = {}
     for (part, mat), (vertices, index) in meshes.items():
         p, n, col = np.asarray(vertices).transpose(1, 0, 2)
         p = p[:, [0, 2, 1]] * [-1, 1, 1]
         n = n[:, [0, 2, 1]] * [-1, 1, 1]
         w = np.zeros((len(p), len(JOINTS)))
-        if part in ("Braid", "Cape"):
+        if part == "Glove":
+            w[np.arange(len(w)), np.where(p[:, 0] < 0, 8, 14)] = 1
+        elif part in ("Braid", "Cape"):
             braid = part == "Braid"
             offset = 23 if braid else 15 + 4 * (p[:, 0] > 0).astype(int)
             level = (JOINTS[23 if braid else 15][2][1] - p[:, 1]) / (0.133 if braid else 0.188)

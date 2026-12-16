@@ -55,6 +55,10 @@ pub fn bank() -> exact_game_audio::Audio {
         ("sole", 1),
         ("splash", 1),
         ("lift", 2),
+        ("ward", 2),
+        ("swell", 1),
+        ("deflect", 2),
+        ("unsling", 1),
         ("break", 2),
         ("stone", 2),
         ("scrape", 2),
@@ -107,6 +111,35 @@ pub fn bank() -> exact_game_audio::Audio {
                             (phase * 73.5).sin() * 0.39 * (-6. * u).exp() * (u * 46.).min(1.);
                         let dark = 0.51 * (phase * 36.75 + 0.39 * (phase * 0.5).sin()).sin();
                         pulse + dark + 0.075 * (phase * 110.25).sin()
+                    }
+                    "swell" => {
+                        let env = (t * 2.).min(1.) * (1. - ((t - 0.50) * 11.).clamp(0., 1.));
+                        env * (low * 0.69
+                            + 0.18 * (phase * (73.42 + t * 5.)).sin()
+                            + 0.14 * (phase * 146.83 + 0.23 * (phase * 3.).sin()).sin())
+                    }
+                    "unsling" => {
+                        let draw = (-11. * (t - 0.13).abs()).exp();
+                        draw * ((v - mid) * 0.14 + 0.6 * mid + 0.4 * low)
+                            + 0.085 * (phase * (566. + 182. * t)).sin() * (-8. * t).exp()
+                    }
+                    "ward" => {
+                        let bloom = (t * 6.).min(1.) * (-1.9 * t).exp();
+                        let rise = 1.7 * (1. - (-12. * t).exp());
+                        bloom
+                            * ((phase * 146.83 - rise).sin() * 0.32
+                                + (phase * 220. - 2. * rise).sin() * 0.21
+                                + (phase * 293.9 + mid * 0.54).sin() * 0.13
+                                + low * 1.4)
+                    }
+                    "deflect" => {
+                        let spray = (mid * 0.57 + low * 2.3) * (-6.6 * t).exp();
+                        let bass = (phase * 55. + 8. * (1. - (-51. * t).exp())).sin();
+                        spray
+                            + 0.56 * bass * (-5. * t).exp()
+                            + 0.19
+                                * (phase * 440. + 1.5 * (phase * 4.).sin()).sin()
+                                * (-3.3 * t).exp()
                     }
                     "lift" => {
                         let a = (-5.8 * (t - 0.266).abs()).exp();

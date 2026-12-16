@@ -1,5 +1,5 @@
 use crate::{
-    quest::{Action, Beat},
+    quest::{Action, Beat, EQUIPPED},
     Walk,
 };
 use exact_game_3d::{Animate, ModelAssets, ModelLook, Solids};
@@ -87,6 +87,7 @@ fn unarmed(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     let name = match s.quest.action {
         Action::Draw => "upwell",
         Action::Swing => "sweep",
+        Action::Finish => "finish",
         Action::Step => "sidestep",
         Action::Free => {
             let (a, b, w) = blend(s);
@@ -96,9 +97,29 @@ fn unarmed(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     (name, name, 1., s.quest.frame as f32)
 }
 pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
+    let q = s.quest;
+    if (1..EQUIPPED).contains(&q.equip) && q.action == Action::Free {
+        let tick = q.equip as f32;
+        if s.gait < 0.9 {
+            return ("unsling", "unsling", 0., tick);
+        }
+        // A missing channel inherits the other clip at full weight.
+        // The stride and upper body use independent clocks.
+        let (upper, lower) = if s.gait < 3. {
+            ("unsling-gait", "legs-gait")
+        } else if s.gait < 5.8 {
+            ("unsling-jog", "legs-jog")
+        } else {
+            ("unsling-run", "legs-run")
+        };
+        return (upper, lower, 0.5, tick);
+    }
+    if q.action == Action::Free && q.shield > 0 && s.gait < 0.25 && q.equip == EQUIPPED {
+        return ("brace", "brace", 0., 11. * q.ward());
+    }
     let (a, b, w, phase) = unarmed(s);
     let armed = |clip: &'static str| {
-        if s.quest.fighting() || s.quest.released() && s.quest.age < 55 {
+        if q.equip >= 22 {
             match clip {
                 "rest" => "dawn-rest",
                 "hero-gait" => "dawn-hero-gait",
@@ -145,11 +166,19 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
     let clip = |name| {
         if matches!(name, "rest" | "dawn-rest") {
             cycle(name, (s.ticks % 240) as f32, 1.)
+        } else if name.starts_with("legs-") {
+            cycle(name, s.stride * 60., speed)
         } else {
             cycle(
                 name,
                 tick,
-                if s.quest.action == Action::Free {
+                if name.starts_with("unsling") {
+                    if s.quest.fighting() {
+                        1.
+                    } else {
+                        -1.
+                    }
+                } else if s.quest.action == Action::Free {
                     speed
                 } else {
                     1.
@@ -227,7 +256,7 @@ pub fn ashbound(s: &Walk) -> Option<(Pose, Performance)> {
         )),
         Beat::Open => one((
             "stagger",
-            21. - 11. * ease(0., 30., f) + 1.3 * exact_game_core::math::sin(f * 0.092),
+            21. - 11. * ease(0., 30., f) + 1.3 * exact_game_core::math::sin(q.water_time() * 5.52),
             0.,
         )),
         Beat::Break => fade(
@@ -289,7 +318,7 @@ mod tests {
     }
 
     #[test]
-    fn upwell_follows_the_palm_and_leaves_dawn_on_both_contact_ticks() {
+    fn dawn_tracks_the_catch_and_each_glove_and_upwell_follows_the_tip() {
         let mut sim = Sim::new::<TheGame>(
             Args {
                 fight_test: true,
@@ -312,16 +341,15 @@ mod tests {
         let animation = crate::scene::register(&mut renderer);
         let blade = joint("Dawn");
         let wrist = joint("Wrist.R");
+        let other = joint("Wrist.L");
+        let shoulder = joint("Shoulder.R");
+        let elbow = joint("Elbow.R");
+        let chest = joint("Chest");
         let mut hits = 0;
         let mut cast_ticks = 0;
         for _ in 0..745 {
             renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
             let s = *sim.world().resource::<Walk>();
-            if s.quest.action != Action::Draw
-                && (s.quest.action != Action::Swing || s.quest.frame != crate::quest::CONTACT)
-            {
-                continue;
-            }
             let (owner, _) = sim
                 .looks()
                 .instances::<ModelLook>()
@@ -333,8 +361,41 @@ mod tests {
                     .unwrap()
                     .point(p)
             };
-            let palm = at(wrist, Vec3::new(0., -0.047, 0.035));
-            assert!((palm - at(blade, Vec3::ZERO)).length() < 0.001);
+            let palm = at(wrist, Vec3::new(0., -0.064, 0.012));
+            let grip = at(blade, Vec3::ZERO);
+            if s.quest.equip < 22 {
+                let catch = at(chest, Vec3::new(-0.236, 0.459, -0.187));
+                assert!((grip - catch).length() < 0.002, "catch at tick {}", s.ticks);
+                continue;
+            }
+            assert!((palm - grip).length() < 0.001, "palm at tick {}", s.ticks);
+            let offhand = at(other, Vec3::new(0., -0.064, 0.012));
+            let lower = at(blade, Vec3::new(0., 0., -0.102));
+            if s.quest.equip == EQUIPPED && s.quest.action == Action::Free && s.gait < 0.1 {
+                let arm = at(elbow, Vec3::ZERO) - at(shoulder, Vec3::ZERO);
+                assert!(arm.x.abs() < 0.091 && arm.y < -0.245, "idle arm {arm:?}");
+                assert!(palm.x.abs() < 0.325 && palm.y < 0.84, "idle palm {palm:?}");
+                let tip = at(blade, Vec3::new(0., 0., 1.14));
+                assert!((0.16..0.54).contains(&tip.y), "idle tip {tip:?}");
+            }
+            if s.quest.action == Action::Finish && (17..=50).contains(&s.quest.frame) {
+                assert!(
+                    (lower - offhand).length() < 0.002,
+                    "two hands at tick {}",
+                    s.ticks
+                );
+            } else if s.quest.action != Action::Finish {
+                assert!(
+                    (lower - offhand).length() > 0.095,
+                    "one hand at tick {}",
+                    s.ticks
+                );
+            }
+            if s.quest.action != Action::Draw
+                && (!s.quest.cutting() || s.quest.frame != s.quest.contact_frame())
+            {
+                continue;
+            }
             let water = crate::ward::stream(&s).unwrap().0;
             if s.quest.action == Action::Draw {
                 assert!(
@@ -356,6 +417,75 @@ mod tests {
         }
         assert_eq!(hits, 2);
         assert_eq!(cast_ticks, 76);
+    }
+
+    #[test]
+    fn drawing_during_a_jog_preserves_the_boot_track() {
+        let boot = joint("Boot.R");
+        let wrist = joint("Wrist.R");
+        let blade = joint("Dawn");
+        let replay = |fight_test| {
+            let mut sim = Sim::new::<TheGame>(
+                Args {
+                    fight_test,
+                    ..Args::default()
+                },
+                SEED,
+                IDENTITY,
+            )
+            .unwrap();
+            let mut renderer = Renderer::for_post(Default::default(), 1, 1);
+            let mut view = View::new(
+                ViewId(0),
+                Size {
+                    width: 960.,
+                    height: 540.,
+                },
+                1.,
+            )
+            .lit();
+            let animation = crate::scene::register(&mut renderer);
+            sim.input(InputEvent {
+                at: Tick(1),
+                player: Player(0),
+                kind: InputKind::Pressed("forward".into()),
+            })
+            .unwrap();
+            let mut points = Vec::new();
+            for tick in 1..=58 {
+                renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
+                if tick < 35 {
+                    continue;
+                }
+                let s = *sim.world().resource::<Walk>();
+                let (owner, _) = sim
+                    .looks()
+                    .instances::<ModelLook>()
+                    .find(|(_, look)| look.model == Model::named("traveller.glb"))
+                    .unwrap();
+                let at = |joint, p| {
+                    animation
+                        .node(None, owner, (sim.tick(), 1.), joint)
+                        .unwrap()
+                        .point(p)
+                };
+                if fight_test {
+                    assert_eq!(motion(&s).1, "legs-jog");
+                    if s.quest.equip >= 22 {
+                        let palm = at(wrist, Vec3::new(0., -0.064, 0.012));
+                        assert!((palm - at(blade, Vec3::ZERO)).length() < 0.002);
+                    }
+                }
+                points.push(at(boot, Vec3::ZERO));
+            }
+            points
+        };
+        let bare = replay(false);
+        let drawing = replay(true);
+        assert!(bare.iter().any(|point| (*point - bare[0]).length() > 0.33));
+        for (a, b) in bare.iter().zip(drawing) {
+            assert!((*a - b).length() < 0.004, "jog {a:?}, drawing {b:?}");
+        }
     }
 
     #[test]

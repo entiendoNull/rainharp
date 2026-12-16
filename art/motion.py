@@ -333,7 +333,7 @@ def body_clips():
             check_stride(roots, q, legs, pace)
         assert np.abs((q[1:] * q[:-1]).sum(2)).min() > cos(tau / 24)
         yield name, roots, q
-    for name, length in (("upwell", 38), ("sweep", 34), ("sidestep", 24)):
+    for name, length in (("upwell", 38), ("sidestep", 24)):
         roots, q = map(np.array, zip(*(gesture(name, i, length) for i in range(length + 1))))
         yield name, roots, q
 
@@ -343,13 +343,7 @@ def gesture(name, frame, length):
     t = frame / length
     strength = smooth(t * 4.8) * smooth((1 - t) * 3.1)
     f = smooth((frame - 6) / 12)
-    if name == "sweep":
-        twist = -44 + 92 * f
-        pitch = 4 + 9 * f
-        a, b = -52 - 24 * f, -51 + 29 * f
-        roll = -36 + 53 * f
-        other = 33 - 27 * f
-    elif name == "upwell":
+    if name == "upwell":
         twist = -24 + 37 * f
         pitch = 9 - 16 * f
         a, b = -22 - 55 * f, -58 + 22 * f
