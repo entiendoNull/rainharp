@@ -13,7 +13,9 @@ base = Path(__file__).resolve().parents[1]
 output = base / "target"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
-scene.name = "Rainharp | The traveller"
+track = Path(sys.argv[-2])
+quest = track.name.startswith("quest-")
+scene.name = "Rainharp | The missing note" if quest else "Rainharp | The traveller"
 scene.render.resolution_x = 1920
 scene.render.resolution_y = 1080
 scene.render.resolution_percentage = 100
@@ -107,6 +109,24 @@ def make(name, kind, folder, vertices, faces, colours, normals=None):
     return attach(mesh.name, mesh, folder)
 
 
+channels = {}
+if quest:
+    camera("03  The shell", (35.8, -4.5, 2.45), (33.4, 1.3, 1.8))
+    for line in track.with_suffix(".ward.tsv").read_text().splitlines():
+        tick, name, k, *values = line.split()
+        channels.setdefault((name, k), {})[int(tick)] = list(map(float, values))
+parts = {}
+for name, k in channels:
+    folder = (
+        "Hart"
+        if name in ("@brow", "@hart", "@fore", "@hind", "@shin", "@hock", "@neck")
+        else "Quest"
+    )
+    part = attach(name[1:].title() + " " + k, None, folder)
+    part.empty_display_size = 0.07
+    part.rotation_mode = "QUATERNION"
+    parts[name, k] = part
+
 with open(sys.argv[-1], "rb") as f:
     while header := f.read(48):
         name, kind, n, indices = struct.unpack("<24s16sII", header)
@@ -123,7 +143,22 @@ with open(sys.argv[-1], "rb") as f:
             coords.append((x, -z, y))
             normals.append((nx, -nz, ny))
             rgba.extend((r / 255.0, g / 255.0, b / 255.0, a / 255.0))
-        make(name, kind, name, coords, list(struct.iter_unpack("<3I", tris)), rgba, normals)
+        faces = list(struct.iter_unpack("<3I", tris))
+        if name.startswith("@"):
+            for (base_name, k), part in parts.items():
+                if name == base_name:
+                    obj = make(
+                        name[1:].title(),
+                        kind,
+                        part.users_collection[0].name,
+                        coords,
+                        faces,
+                        rgba,
+                        normals,
+                    )
+                    obj.parent = part
+        else:
+            make(name, kind, name, coords, faces, rgba, normals)
 
 # These are visual guides. Exact computes the final water and fire at scene depth.
 sys.path.insert(0, str(base / "art"))
@@ -272,7 +307,15 @@ def animate(target, key, value):
     target.keyframe_insert(key, frame=frame)
 
 
-rows = Path(sys.argv[-2]).read_text().splitlines()
+rows = track.read_text().splitlines()
+for key, part in parts.items():
+    samples = channels[key]
+    for frame, values in samples.items():
+        animate(part, "location", values[:3])
+        animate(part, "rotation_quaternion", Quaternion(values[3:7]))
+        animate(part, "scale", values[7:])
+    for frame in sorted({edge for i in samples for edge in (i - 1, i + 1) if edge not in samples}):
+        animate(part, "scale", (0, 0, 0))
 for row in rows:
     fields = row.split()
     frame = int(fields[0])
@@ -302,9 +345,9 @@ for row in rows:
             else:
                 animate(b, "rotation_quaternion", value)
 scene.frame_end = len(rows)
-scene.frame_set(86)
+scene.frame_set(527 if quest else 86)
 bpy.context.view_layer.update()
-for frame, label in [
+traveller_marks = [
     (1, "Approach"),
     (45, "Portrait"),
     (86, "Cape at rest"),
@@ -315,7 +358,25 @@ for frame, label in [
     (278, "Sprint"),
     (317, "The falls"),
     (442, "The braid"),
-]:
+]
+quest_marks = [
+    (1, "The missing note"),
+    (42, "The keeper"),
+    (125, "Upwell"),
+    (242, "Root bridge"),
+    (416, "The cistern"),
+    (458, "Rush"),
+    (473, "Sidestep"),
+    (527, "The open shell"),
+    (550, "First seam"),
+    (623, "Sweep"),
+    (703, "Release"),
+    (738, "Bound"),
+    (881, "First water"),
+    (1115, "The stream"),
+    (1254, "Home"),
+]
+for frame, label in quest_marks if quest else traveller_marks:
     scene.timeline_markers.new(label, frame=frame)
 
 for screen in bpy.data.screens:
@@ -342,6 +403,12 @@ for screen in bpy.data.screens:
 scene["Review"] = (
     "Space plays the walk, jog and sprint. Frame 45 shows the face, 86 the cape at rest, 442 the braid. The second camera looks down over the terrace. Use the Mac game for water, fire and final light."
 )
+if quest:
+    scene["Review"] = (
+        "Space plays the Exact take. Frame 527 shows the exposed seams and frame 703 the break. Water, flying fragments, the light and sound finish in the Mac game."
+    )
 bpy.context.view_layer.objects.active = player
 bpy.context.preferences.filepaths.save_version = 0
-bpy.ops.wm.save_as_mainfile(filepath=str(output / "Rainharp-Hero.blend"))
+bpy.ops.wm.save_as_mainfile(
+    filepath=str(output / ("Rainharp-Quest.blend" if quest else "Rainharp-Hero.blend"))
+)

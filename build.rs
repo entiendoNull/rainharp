@@ -3,7 +3,7 @@ use exact_game_asset_bake::{bake, Inputs, Memo, Named, Seeds};
 use std::{env, fs, path::PathBuf, process::Command};
 
 fn main() {
-    for name in ["terrace", "grove", "palace", "mesh"] {
+    for name in ["terrace", "grove", "palace", "mesh", "reach", "hart"] {
         println!("cargo:rerun-if-changed=art/{name}.py");
     }
     let path = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("terrace.mesh");

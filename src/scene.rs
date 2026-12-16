@@ -1,4 +1,4 @@
-use crate::Walk;
+use crate::{quest::*, ward, Walk};
 use exact_game_3d::*;
 use exact_game_core::math::{cos, sin, Pose, Quat, Vec3};
 use exact_game_core::{components, Data, GlobalOut, ViewId, ViewTick};
@@ -12,6 +12,12 @@ use exact_game_render_core::{Place, Renderer};
 pub struct River {
     time: [f32; 4],
     boots: [f32; 4],
+    hart: [f32; 4],
+    warning: [f32; 4],
+    palm: [f32; 4],
+    aim: [f32; 4],
+    tide: [f32; 4],
+    flash: [f32; 4],
 }
 #[derive(Clone, Copy, Debug, PartialEq, Data)]
 pub struct Edge {
@@ -48,10 +54,40 @@ impl Effect for River {
             name: "boots",
             blend: ParameterKind::Blend,
         },
+        SnippetField {
+            name: "hart",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "warning",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "palm",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "aim",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "tide",
+            blend: ParameterKind::Blend,
+        },
+        SnippetField {
+            name: "flash",
+            blend: ParameterKind::Blend,
+        },
     ];
     fn parameters(&self, p: &mut Parameters) {
         p.vec4(self.time);
         p.vec4(self.boots);
+        p.vec4(self.hart);
+        p.vec4(self.warning);
+        p.vec4(self.palm);
+        p.vec4(self.aim);
+        p.vec4(self.tide);
+        p.vec4(self.flash);
     }
 }
 const LOW: bool =
@@ -84,6 +120,12 @@ fn vec(bytes: &[u8]) -> Vec3 {
 fn material(kind: &str) -> Material {
     let m = Material::new([1.; 3]).double_sided(true);
     match kind {
+        "hide" => m
+            .roughness(0.55)
+            .pattern(SurfacePattern::Stone, 2.1, 0.21)
+            .rim(0.19),
+        "vein" => m.casts(false).emissive([102000., 27800., 5400.]),
+        "spray" => m.casts(false).emissive([20600., 86400., 115000.]),
         "cloth" => m.roughness(0.86).rim(0.21),
         "trim" => m.metallic(0.36).roughness(0.39),
         "stone" => m.roughness(0.64).pattern(SurfacePattern::Stone, 1.63, 0.14),
@@ -150,6 +192,7 @@ pub fn register(r: &mut Renderer) -> AnimationState {
             .effect::<Edge>(),
     );
     r.light(ViewId(0));
+    r.add(exact_game_2d::Sprites::screen_hud().atlas(crate::hud::atlas()));
     animation
 }
 fn sun() -> Vec3 {
@@ -173,7 +216,7 @@ pub fn place(out: &mut GlobalOut) {
     l.atmosphere.wind = [0.6, 0.56, 0.052, 2.4];
     l.present_with_atmosphere(out);
     batches(|i, name, _, _, _| {
-        if matches!(name, "Seed" | "Kiln sparks") {
+        if name.starts_with("@") || matches!(name, "Seed" | "Kiln sparks") {
             return;
         }
         out.instance(&format!("{name}{i}"))
@@ -183,7 +226,69 @@ pub fn place(out: &mut GlobalOut) {
 }
 pub fn moving(out: &mut GlobalOut, s: &Walk) {
     let t = s.ticks as f32 / 60.;
+    let mut parts = Vec::new();
+    ward::parts(s, |n, k, p| parts.push((n, k, p)));
+    ward::water(s, |n, k, p| parts.push((n, k, p)));
+    let q = s.quest;
+    let mut lamp = |name: &str, pos, colour, power| {
+        out.instance(name)
+            .look(Place(Pose {
+                translation: pos,
+                ..Pose::IDENTITY
+            }))
+            .look(Lamp::new(colour, power, 5.1));
+    };
+    let aqua = [0.11, 0.85, 1.];
+    if let Some((a, b, v)) = ward::stream(s) {
+        lamp("Wrist", a + (b - a) * 0.31, aqua, v * 107000.);
+    }
+    if q.fighting() || q.released() {
+        let contact = ward::contact(s);
+        let power = if contact < 40. {
+            205000. * (1. - ward::ease(contact / 40.))
+        } else if q.beat == Beat::Open {
+            133000. + 18000. * cos(t * 6.)
+        } else {
+            38500.
+        };
+        let hue = if matches!(q.beat, Beat::Paw | Beat::Rush | Beat::Sweep | Beat::Coil) {
+            [1., 0.212, 0.049]
+        } else {
+            aqua
+        };
+        lamp(
+            "Jewel",
+            q.hart + Vec3::Y * 1.35 + crate::forward(q.facing) * 1.31,
+            hue,
+            power,
+        );
+    }
+    if q.flow > 0 {
+        lamp(
+            "Return",
+            Vec3::new(q.water().max(4.37), 0.68, -1.),
+            aqua,
+            89000.,
+        );
+    }
+    if q.playing() || (q.stage == Stage::Trail && q.age < 95) {
+        lamp(
+            "Singing",
+            HARP + Vec3::new(0., 1.24, 0.36),
+            aqua,
+            64000. + 20400. * cos(t * 4.8),
+        );
+    }
     batches(|i, name, _, _, _| {
+        if name.starts_with('@') {
+            for &(n, k, pose) in &parts {
+                if n == name {
+                    out.instance(&format!("ward{i}/{k}"))
+                        .look(Place(pose))
+                        .look(Solid::new(ShapeId(i), MaterialId(i)));
+                }
+            }
+        }
         if matches!(name, "Seed" | "Kiln sparks") {
             let ember = name == "Kiln sparks";
             for j in 0..if ember { 24 } else { 56 } {
@@ -242,7 +347,50 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
         );
     }
     view.post(look.grade);
+    let q = s.quest;
+    let (a, b, v) = ward::stream(s).unwrap_or_default();
+    let dir = crate::forward(q.facing);
+    let impact = ward::contact(s);
+    let clock = q.clock as f32;
+    let warning = if q.fighting() {
+        match q.beat {
+            Beat::Paw => (clock + 1.) / (WINDUP + 1) as f32,
+            Beat::Rush => 1.,
+            Beat::Coil => -(clock + 1.) / (SWEEP + 1) as f32,
+            Beat::Sweep => -1.,
+            _ => 0.,
+        }
+    } else {
+        0.
+    };
+    let glow = if q.fighting() && q.beat == Beat::Open {
+        1.
+    } else if q.fighting() && q.beat == Beat::Tired {
+        0.35
+    } else {
+        0.
+    };
     view.post(River {
+        hart: [q.hart.x, q.hart.z, dir.x, dir.z],
+        warning: [warning, q.run, glow, ward::ease(1. - impact / 39.)],
+        palm: [a.x, a.y, a.z, v],
+        aim: [b.x, b.y, b.z, q.aimed as u8 as f32],
+        tide: [
+            q.water(),
+            q.flow as f32,
+            q.playing() as u8 as f32,
+            q.hurt as f32,
+        ],
+        flash: [
+            s.position.x,
+            s.position.z,
+            q.accent(),
+            if q.action == Action::Step {
+                q.frame as f32
+            } else {
+                30.
+            },
+        ],
         time: [
             s.ticks as f32 / 60.,
             enabled("water") as u8 as f32,

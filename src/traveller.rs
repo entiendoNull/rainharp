@@ -1,4 +1,4 @@
-use crate::Walk;
+use crate::{quest::Action, Walk};
 use exact_game_3d::{Animate, ModelAssets, ModelLook, Solids};
 use exact_game_asset::{Model, Shelf};
 use exact_game_clips::{Clip, ClipId, Fading, FrameClips, Library, Mode, Playback, Playing};
@@ -80,6 +80,18 @@ pub fn blend(s: &Walk) -> (&'static str, &'static str, f32) {
     }
 }
 
+pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
+    let name = match s.quest.action {
+        Action::Draw => "upwell",
+        Action::Swing => "sweep",
+        Action::Step => "sidestep",
+        Action::Free => {
+            let (a, b, w) = blend(s);
+            return (a, b, w, s.stride * 60.);
+        }
+    };
+    (name, name, 1., s.quest.frame as f32)
+}
 pub fn placement(s: &Walk) -> Pose {
     Pose {
         translation: s.position,
@@ -106,14 +118,23 @@ pub fn footfall(s: &Walk) -> Vec3 {
 pub fn show(out: &mut GlobalOut, s: &Walk) {
     thread_local! { static LIB: Library=library(); }
     let speed = s.velocity.length() / stride(s.gait);
+    let (a, b, weight, tick) = motion(s);
     let clip = |name| {
         if name == "rest" {
             cycle(name, (s.ticks % 240) as f32, 1.)
         } else {
-            cycle(name, s.stride * 60., speed)
+            cycle(
+                name,
+                tick,
+                if s.quest.action == Action::Free {
+                    speed
+                } else {
+                    1.
+                },
+            )
         }
     };
-    let (a, b, weight) = blend(s);
+
     let animation = LIB.with(|lib| blend_runs(lib, clip(a), clip(b), weight));
     out.instance("Traveller")
         .look(Place(placement(s)))

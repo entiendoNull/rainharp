@@ -58,6 +58,9 @@ fn main() -> Result<(), String> {
     let (mut world, _) = held::run(&options, &command)?;
     let mut poses = std::io::BufWriter::new(std::fs::File::create("target/walk.tsv").unwrap());
     let mut pipe = std::io::stdout().lock();
+    let survey = std::env::var_os("RAINHARP_SURVEY").is_some();
+    let mut previous = None;
+    let mut joints = std::io::BufWriter::new(std::fs::File::create("target/ward.tsv").unwrap());
     for frame in 1..=frames {
         for _ in 0..2 {
             while let Some((_, line)) = lines.next_if(|(at, _)| *at == world.sim().tick().0) {
@@ -70,11 +73,43 @@ fn main() -> Result<(), String> {
             world.session.advance(1)?;
         }
         let s = *world.sim().world().resource::<Walk>();
+        let event = (s.quest.stage, s.quest.beat, s.quest.life, s.quest.action);
+        if survey && (previous != Some(event) || frame % 120 == 0) {
+            let h = s.quest.hart;
+            eprintln!(
+                "{:4} {:.1},{:.1} yaw {:.3}   {:?}    hart {:.2},{:.2}  gap {:.2}",
+                s.ticks,
+                s.position.x,
+                s.position.z,
+                s.yaw,
+                event,
+                h.x,
+                h.z,
+                (s.position - h).length()
+            );
+            previous = Some(event);
+        }
+        let mut joint = |name: &str, k: usize, p: exact_game_core::math::Pose| {
+            if matches!(name, "@rain" | "@shed") {
+                return;
+            }
+
+            let v = p.translation;
+            let q = p.rotation;
+            writeln!(
+                joints,
+                "{frame} {name} {k} {} {} {} {} {} {} {} {} {} {}",
+                v.x, -v.z, v.y, q.w, q.x, -q.z, q.y, p.scale.x, p.scale.z, p.scale.y
+            )
+            .unwrap();
+        };
+        rainharp::ward::parts(&s, &mut joint);
+        rainharp::ward::water(&s, joint);
         let pose = s.camera().pose;
         let v = pose.translation;
         let q = pose.rotation;
         let pos = s.position;
-        let (a, b, weight) = traveller::blend(&s);
+        let (a, b, weight, phase) = traveller::motion(&s);
         writeln!(
             poses,
             "{frame} {} {} {} {} {} {} {} {} {} {} {} {} {} {a} {b} {weight} {}",
@@ -90,14 +125,20 @@ fn main() -> Result<(), String> {
             pos.y,
             s.heading,
             s.ticks % 240,
-            s.stride * 60.,
+            phase,
             s.portrait
         )
         .unwrap();
+        if survey {
+            continue;
+        }
         let Shown::Done(Some(pixels)) = world.draw(1., true, &mut |_| {})? else {
             return Err("fix: restore the offscreen Metal display".into());
         };
         pipe.write_all(&pixels).map_err(|e| e.to_string())?;
+    }
+    if survey {
+        return Ok(());
     }
     // Play the same inputs through Exact's held audio consumer.
     options.start = options.start.consumer(recording);

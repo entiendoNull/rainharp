@@ -333,3 +333,64 @@ def clips():
             check_stride(roots, q, legs, pace)
         assert np.abs((q[1:] * q[:-1]).sum(2)).min() > cos(tau / 24)
         yield name, roots, q
+    for name, length in (("upwell", 38), ("sweep", 34), ("sidestep", 24)):
+        roots, q = map(np.array, zip(*(gesture(name, i, length) for i in range(length + 1))))
+        if name == "sweep":
+            # Socket for the rod, at the base of the traveller's right palm.
+            rot = R.identity(len(q))
+            point = roots.copy()
+            for j in [0, 1, 6, 7, 8]:
+                if j:
+                    point += rot.apply(np.subtract(JOINTS[j][2], JOINTS[JOINTS[j][1]][2]))
+                rot = rot * R.from_quat(q[:, j])
+            (point + rot.apply([0, -0.047, 0.035])).astype("<f4").tofile("assets/hand.bin")
+        yield name, roots, q
+
+
+def gesture(name, frame, length):
+    root, rotations = pose(0, -1)
+    t = frame / length
+    strength = smooth(t * 4.8) * smooth((1 - t) * 3.1)
+    f = smooth((frame - 6) / 12)
+    if name == "sweep":
+        twist = -44 + 92 * f
+        pitch = 4 + 9 * f
+        a, b = -52 - 24 * f, -51 + 29 * f
+        roll = -36 + 53 * f
+        other = 33 - 27 * f
+    elif name == "upwell":
+        twist = -24 + 37 * f
+        pitch = 9 - 16 * f
+        a, b = -22 - 55 * f, -58 + 22 * f
+        roll = -19
+        other = -45 * f
+    else:
+        twist, pitch, a, b, roll, other = -22, 27, 38, -41, -32, -40
+    root += np.array([-0.031, -0.123 if name == "sidestep" else -0.048, 0.049]) * strength
+    rot = list(R.from_quat(rotations))
+    rot[1] = angles(twist * strength, pitch * strength, 4 * strength) * rot[1]
+    rot[2] = angles(-twist * strength * 0.72, -pitch * strength * 0.72) * rot[2]
+    rot[6] = angles(2, (a - 6) * strength, roll * strength) * rot[6]
+    rot[7] = angles(0, (b + 15) * strength, 0) * rot[7]
+    rot[12] = angles(0, other * strength, 26 * strength) * rot[12]
+    rot[13] = angles(0, -20 * strength) * rot[13]
+    for side, j in ((-1, 3), (1, 9)):
+        target = np.array([side * 0.066, 0.092, side * 0.045])
+        if name == "sidestep":
+            flight = sin(min(1.0, frame / 19) * tau * 0.5)
+            target += np.array([side * 0.077, 0.146 + side * 0.078, -side * 0.414]) * flight
+        delta = target - root - rot[0].apply([side * 0.117, -0.027, 0])
+        thigh, shin, _ = solve(THIGH, SHIN, delta, [side * 0.008, 0, 1])
+        rot[j : j + 3] = [
+            rot[0].inv() * thigh,
+            thigh.inv() * shin,
+            shin.inv() * angles(side * 6, 0),
+        ]
+    for j in (15, 19, 23):
+        rot[j] = (
+            angles(
+                -twist * 0.39 * strength, (15 if name == "sidestep" else 7) * strength, 5 * strength
+            )
+            * rot[j]
+        )
+    return root, R.concatenate(rot).as_quat()

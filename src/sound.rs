@@ -4,9 +4,27 @@ use exact_game_core::{GlobalOut, World};
 
 pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     let d = (s.position - exact_game_core::math::Vec3::new(-2.55, 0., -3.35)).length();
+    let q = s.quest;
+    let home = if q.stage == crate::quest::Stage::Home {
+        (q.age as f32 / 160.).min(1.)
+    } else {
+        0.
+    };
+    let current = if q.flow > 0 {
+        (1. + (s.position.x - q.water()).min(0.) * 0.6).max(0.)
+            / (1. + 0.67 * (s.position.z + 1.).abs())
+    } else {
+        0.
+    };
     for (name, gain) in [
+        ("counterpoint", 0.19 * home),
+        ("pulse", 0.147 * q.focus),
+        ("channel", 0.152 * current),
         ("harmony", 0.225 * (s.ticks as f32 / 96.).min(1.)),
-        ("spill", 0.105 - s.position.z * 0.004),
+        (
+            "spill",
+            (0.105 - s.position.z * 0.004) / (1. + 0.0018 * s.position.x * s.position.x),
+        ),
         ("coals", 0.165 / (1. + d * d * 0.44)),
     ] {
         out.instance(name)
@@ -31,7 +49,23 @@ pub fn bank() -> exact_game_audio::Audio {
     use exact_game_audio::{Audio, Samples, Source};
     use std::f32::consts::TAU;
     let mut bank = Audio::new();
-    for (name, len) in [("spill", 8), ("coals", 6), ("sole", 1), ("splash", 1)] {
+    for (name, len) in [
+        ("spill", 8),
+        ("coals", 6),
+        ("sole", 1),
+        ("splash", 1),
+        ("lift", 2),
+        ("break", 2),
+        ("stone", 2),
+        ("scrape", 2),
+        ("breath", 2),
+        ("pulse", 8),
+        ("channel", 6),
+        ("slip", 1),
+        ("pour", 3),
+        ("thud", 1),
+        ("resolve", 5),
+    ] {
         let mut seed = 62u32;
         let mut noise = || {
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -66,13 +100,77 @@ pub fn bank() -> exact_game_audio::Audio {
                                 * (phase * (900. + 840. * t)).sin()
                                 * (-23. * (t - 0.042).abs()).exp()
                     }
+                    "channel" => 0.67 * low + 0.56 * mid + 0.19 * pop * v,
+                    "pulse" => {
+                        let u = t % 0.625;
+                        let pulse =
+                            (phase * 73.5).sin() * 0.39 * (-6. * u).exp() * (u * 46.).min(1.);
+                        let dark = 0.51 * (phase * 36.75 + 0.39 * (phase * 0.5).sin()).sin();
+                        pulse + dark + 0.075 * (phase * 110.25).sin()
+                    }
+                    "lift" => {
+                        let a = (-5.8 * (t - 0.266).abs()).exp();
+                        a * (low * 1.35 + 0.27 * mid + 0.178 * (phase * (172. + 221. * t)).sin())
+                            + 0.175
+                                * (phase * 440. + 0.76 * (phase * 3.1).sin()).sin()
+                                * (t * 3.1).min(1.)
+                                * (-2.7 * t).exp()
+                    }
+                    "resolve" => {
+                        let a = (t * 4.).min(1.) * (-0.944 * t).exp();
+                        a * (0.31 * (phase * 293.665).sin()
+                            + 0.189 * (phase * 294.16 + 0.2).sin()
+                            + 0.15 * (phase * 440. + 0.09 * (phase * 1.74).sin()).sin()
+                            + 0.24 * (phase * 587.33).sin() * (t * 0.97).min(1.))
+                    }
+                    "pour" => {
+                        (0.24 * mid + 1.6 * low + 0.064 * v) * (-2.51 * (t - 0.422).abs()).exp()
+                            + 0.126
+                                * (phase * 220. + 0.76 * (phase * 1.23).sin()).sin()
+                                * (t * 6.).min(1.)
+                                * (-1.75 * t).exp()
+                    }
+                    "slip" => (low * 1.87 + mid * 0.56) * (-18. * (t - 0.118).abs()).exp(),
+                    "scrape" => {
+                        let u = (t - 0.06).max(0.) % 0.286;
+                        (mid * 0.54 + low * 1.75 + 0.19 * v)
+                            * (-24. * (u - 0.141).abs()).exp()
+                            * (-1.32 * t).exp()
+                            + 0.24
+                                * (phase * (66. - 6.7 * t)).sin()
+                                * (-4.3 * (t - 0.52).abs()).exp()
+                    }
+                    "breath" => (0.273 * mid + 1.16 * low) * (-7. * (t - 0.214).abs()).exp(),
+                    "break" | "stone" | "thud" => {
+                        let pitch = if name == "stone" { 129. } else { 82. };
+                        let bass = 0.58
+                            * (phase * (pitch * 0.61) + 7. * (1. - (-84. * t).exp())).sin()
+                            * (-7. * t).exp();
+                        let crack = (0.7 * mid + 0.33 * v + 1.66 * low) * (-26. * t).exp();
+                        let chips = (0.17 * v * pop + 0.39 * mid + low * 1.43) * (-3.43 * t).exp();
+                        bass + crack
+                            + if name == "break" {
+                                chips + 0.168 * (phase * 146.832).sin() * (-2.67 * t).exp()
+                            } else {
+                                chips * 0.32
+                            }
+                    }
                     _ => unreachable!(),
                 };
-                (value.clamp(-1., 1.) * 29600.) as i16
+                let gate = if matches!(name, "pulse" | "channel" | "spill" | "coals") {
+                    1.
+                } else {
+                    ((len as f32 - t) * 16.).min(1.) * (t * 1000.).min(1.)
+                };
+                (value.clamp(-1., 1.) * 29600. * gate) as i16
             })
             .collect();
         bank = bank.sound(name, Source::Samples(Samples::mono(24000, samples)));
     }
+    bank = bank.sound(
+        "counterpoint",
+        Source::Samples(Samples::stereo(24000, score(true))),
+    );
     bank.sound(
         "harmony",
         Source::Samples(Samples::stereo(24000, harmony())),
@@ -83,6 +181,10 @@ pub fn bank() -> exact_game_audio::Audio {
 // end of the buffer so the final suspension flows back into the opening D.
 #[cfg(not(target_arch = "wasm32"))]
 fn harmony() -> Vec<i16> {
+    score(false)
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn score(answer: bool) -> Vec<i16> {
     use std::f32::consts::TAU;
     const BEAT: usize = 20000;
     let frames = 48 * BEAT;
@@ -113,50 +215,62 @@ fn harmony() -> Vec<i16> {
             }
         }
     };
-    for (bar, chord) in [
-        [38, 45, 54, 61, 64],
-        [35, 42, 50, 57, 62],
-        [31, 43, 54, 59, 62],
-        [33, 45, 52, 57, 62],
-        [35, 42, 50, 57, 61],
-        [30, 42, 49, 57, 61],
-        [31, 43, 50, 57, 59],
-        [33, 45, 52, 59, 62],
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        for (i, key) in chord.into_iter().enumerate() {
-            note(
-                (bar * 6) as f32 + i as f32 * 0.105,
-                5.38,
-                key,
-                [0., -0.18, 0.29, -0.41, 0.36][i],
-                false,
-            );
+    if answer {
+        for (i, key) in [
+            69, 74, 73, 71, 66, 69, 67, 66, 64, 61, 64, 69, 71, 69, 66, 64,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            note(i as f32 * 3. + 0.24, 2.38, key, -0.26, true);
+            note(i as f32 * 3. + 0.61, 2.71, key - 12, 0.39, false);
         }
-    }
-    for (start, duration, key) in [
-        (1., 1.35, 64),
-        (2.5, 2.25, 66),
-        (6., 1.25, 69),
-        (7.5, 0.8, 66),
-        (8.5, 2., 62),
-        (13., 1., 59),
-        (14., 1.5, 62),
-        (15.5, 1.8, 69),
-        (18., 2.8, 64),
-        (23.5, 1.4, 64),
-        (25., 2., 66),
-        (27.5, 1.25, 69),
-        (29., 1.6, 73),
-        (31., 2.4, 69),
-        (36., 1.5, 71),
-        (37.5, 1.15, 69),
-        (39., 1.55, 66),
-        (41., 2.5, 64),
-    ] {
-        note(start, duration, key, 0.045, true);
+    } else {
+        for (bar, chord) in [
+            [38, 45, 54, 61, 64],
+            [35, 42, 50, 57, 62],
+            [31, 43, 54, 59, 62],
+            [33, 45, 52, 57, 62],
+            [35, 42, 50, 57, 61],
+            [30, 42, 49, 57, 61],
+            [31, 43, 50, 57, 59],
+            [33, 45, 52, 59, 62],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (i, key) in chord.into_iter().enumerate() {
+                note(
+                    (bar * 6) as f32 + i as f32 * 0.105,
+                    5.38,
+                    key,
+                    [0., -0.18, 0.29, -0.41, 0.36][i],
+                    false,
+                );
+            }
+        }
+        for (start, duration, key) in [
+            (1., 1.35, 64),
+            (2.5, 2.25, 66),
+            (6., 1.25, 69),
+            (7.5, 0.8, 66),
+            (8.5, 2., 62),
+            (13., 1., 59),
+            (14., 1.5, 62),
+            (15.5, 1.8, 69),
+            (18., 2.8, 64),
+            (23.5, 1.4, 64),
+            (25., 2., 66),
+            (27.5, 1.25, 69),
+            (29., 1.6, 73),
+            (31., 2.4, 69),
+            (36., 1.5, 71),
+            (37.5, 1.15, 69),
+            (39., 1.55, 66),
+            (41., 2.5, 64),
+        ] {
+            note(start, duration, key, 0.045, true);
+        }
     }
     let mut wet = mix.clone();
     for (ms, amount) in [

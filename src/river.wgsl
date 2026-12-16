@@ -200,7 +200,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             let detail=rh_variation(q*3.1);
             let scale=rh_variation(world.xz*.85+world.y*.31);
             c*=.62+.49*detail+.21*scale+.12*rh_noise(q*42.);
-            if(world.y>-.98 && world.y<9. && dist>12. && world.z> -28.){
+            if(abs(world.y)>.15 && world.y>-.98 && world.y<9. && dist>12. && world.z> -28.){
                 let uv=vec2f(world.x+world.z*.8,world.y*.31);
                 let cliff=rh_variation(uv*1.57+detail*.89);
                 let rockmask=smoothstep(.0,.06,c.b-c.r);
@@ -208,7 +208,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                 c=mix(c,c*mix(vec3f(.34,.59,.56),vec3f(.84,.99,.43),rills),rockmask);
                 c*=1.+(cliff-.5)*rockmask;
             }
-            if(abs(world.y)<.035 && length(world.xz-vec2f(-2.,-1.))<8.23){
+            if(abs(world.y)<.035){
                 let uv=world.xz;
                 let seams=rh_variation(uv*6.+4.*detail);
                 let cracks=1.-smoothstep(.0,.032,abs(seams-.47));
@@ -277,6 +277,99 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let note=1.-smoothstep(.0,.13,abs(drift-.35));
         c+=vec3f(.49,.86,.92)*note*smoothstep(.04,.33,c.b-c.r);
     }
+    // Follow the pulse along the inlaid bed. Caustics slide faster at the
+    // middle of the run and break up at the bronze lips.
+    let tide=p[6];
+    if(tide.y>0. && abs(world.y)<.085 && world.x>3.9 && world.x<47.1 && world.z> -3.4){
+        var bank=world.z+1.;
+        var path_length=world.x;
+        if(world.x<5.52){
+            let v=world.xz-vec2f(5.52,-2.15);
+            bank=length(v)-1.15;
+            path_length=5.52-1.15*atan2(-v.x,v.y);
+            if(v.y<0.){bank=4.37-world.x;path_length=3.714+v.y;}
+        }
+        let edge=bank;
+        bank=abs(bank);
+        let front=path_length-tide.x;
+        if(bank<.4 && front>-.14){
+            let path=path_length+t*(2.37-bank*2.1);
+            let u=vec2f(path*1.63,edge*13.);
+            let foam=rh_variation(u);
+            let line=rh_noise(vec2f(.79*path,edge*23.+foam*2.4));
+            let sky=vec3f(.33,.67,.67)*(1.-abs(ray.y));
+            let glint=smoothstep(.48,.91,line)*smoothstep(.26,.64,foam);
+            let boot=length(world.xz-p[1].xy)-p[1].z*.97;
+            let ripple=cos(boot*86.)*exp(-abs(boot)*9.)*(1.-smoothstep(.42,.93,p[1].z));
+            let surge=exp(-abs(front)*1.52)+smoothstep(.23,.36,bank)*foam;
+            let shimmer=.5+.5*cos(edge*34.+foam*9.+line*5.);
+            let flow=vec3f(.002,.104,.141)+sky*(.12+.32*foam)+vec3f(.46,.86,.92)*(glint*1.27+surge*.56+.14*ripple+.157*shimmer);
+            c=mix(c,flow,smoothstep(-.13,.14,front+.18*line)*(1.-smoothstep(.293,.362,bank)));
+        }
+    }
+    let h=p[2].xy;
+    let facing=p[2].zw;
+    let warn=p[3].x;
+    let opening=p[3].z;
+    let hit=p[3].w;
+    if(abs(world.y)<.11 && (warn!=0. || opening>0. || hit>0.)){
+        let r=world.xz-h;
+        let along=dot(r,facing);
+        let side=abs(dot(r,vec2f(facing.y,-facing.x)));
+        let radius=length(r);
+        if(warn!=0.){
+            let rush=warn>0.;
+            let extent=select(3.65,p[3].y+1.87,rush);
+            let d=select(radius,side,rush);
+            let gap=select(d-extent,max(side-1.22,along-extent),rush);
+            let bounds=smoothstep(-.8,-.4,along)*(1.-smoothstep(.01,.12,gap));
+            let pulse=fract(select(radius*.31,along*.39,rush)-t*1.83);
+            let marks=exp(-abs(gap)*48.)+.53*exp(-abs(gap+.12)*76.);
+            let heat=.056+.112*pulse+.23*pow(pulse,8.)+marks;
+            let strength=smoothstep(.0,.21,abs(warn))*(.56+.64*abs(warn));
+            c=c*(1.-bounds*.29)+bounds*strength*heat*vec3f(1.95,.365,.059);
+        }
+        let edge=radius-1.66;
+        let wake=radius-4.3*(1.-hit);
+        c+=vec3f(.098,.77,.99)*(opening*(exp(-abs(edge)*42.)+.3*exp(-abs(edge+.12)*55.))+hit*exp(-abs(wake)*18.));
+    }
+    // A filament is real geometry. The wider halo ends at scene depth.
+    let power=p[4].w;
+    if(power>.001){
+        let a=p[4].xyz-eye;
+        let ab=p[5].xyz-p[4].xyz;
+        let side=ab-ray*dot(ray,ab);
+        let u=clamp(-dot(side,a)/max(.0001,dot(side,side)),0.,1.);
+        let v=a+u*ab;
+        let delta=length(v-ray*clamp(dot(v,ray),0.,dist));
+        let core=exp(-delta*6.)*(.25+.18*sin(16.*u-t*21.));
+        let tear=length(a-ray*clamp(dot(a,ray),0.,dist));
+        c+=vec3f(.12,.83,1.17)*power*(core+.89*exp(-tear*10.));
+    }
+    if(hit+opening>.001){
+        let a=vec3f(h.x,1.41,h.y)-eye;
+        let rel=ray*clamp(dot(ray,a),0.,dist)-a;
+        let d=length(rel);
+        let shimmer=.36+.35*sin(t*4.5+rel.y*8.);
+        let arc=exp(-abs(d-.94)*7.)*(.14+.27*shimmer);
+        let star=exp(-d*2.74)*(.68+2.5*exp(-abs(rel.y)*57.));
+        c+=vec3f(.12,.75,1.07)*opening*arc+vec3f(1.71,1.45,.75)*hit*hit*star;
+        if(opening>.75 && length(world.xz-h)<1.36 && world.y>.68 && world.y<2.2){
+            let vein=rh_variation(world.xy*3.7+world.z*4.2);
+            c+=vec3f(.19,1.14,1.48)*exp(-abs(vein-.46)*52.)*(.65+shimmer);
+        }
+    }
+    if(tide.z>.01){
+        let a=vec3f(4.37,1.33,-3.3)-eye;
+        let v=ray*clamp(dot(ray,a),0.,dist)-a;
+        let f=fract(t*.84);
+        c+=vec3f(.23,.89,1.)*(.72*exp(-length(v)*2.8)+.39*exp(-abs(length(v)-f*1.4)*53.)*(1.-f));
+    }
+    if(p[7].w<23. && abs(world.y)<.07){
+        let r=length(world.xz-p[7].xy);
+        c+=vec3f(.29,.64,.76)*exp(-abs(r-p[7].w*.049)*35.)*(1.-p[7].w/23.);
+    }
+    c+=vec3f(.42,.046,.017)*smoothstep(41.,65.,tide.w)*smoothstep(.23,.64,length(point-.5));
     let shadow=1.-smoothstep(.07,.55,dot(c,vec3f(.22,.68,.10)));
     let adjusted=c*mix(vec3f(1.18,1.062,.98),vec3f(.78,.93,1.),shadow);
     return vec4f(max(adjusted-vec3f(.008,.01,.009),vec3f(.0)),colour.a);

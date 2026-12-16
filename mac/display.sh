@@ -1,0 +1,21 @@
+#!/bin/bash
+# Link the observer into a separate copy. Keep it out of Rainharp.app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. ./mac/toolchain.sh
+pin=$(git -C engine rev-parse HEAD)
+dir="$(mktemp -d "$PWD/target/display.XXXXXX")"
+echo "$dir"
+xcrun clang -O2 -fobjc-arc -c mac/display.m -o "$dir/display.o"
+cargo rustc --release --locked --target-dir "target/$pin" --bin rainharp -- -C "link-arg=$dir/display.o"
+cp "target/$pin/release/rainharp" "$dir/observed"
+for route in "${@:-walk}"; do
+    case "$route" in
+        walk) mode=RAINHARP_WALK ;;
+        fight) mode=RAINHARP_FIGHT ;;
+        *) echo "fix: use ./mac/display.sh walk fight"; exit 1 ;;
+    esac
+    caffeinate -di env "$mode=1" RAINHARP_DISPLAY="$dir/$route.tsv" "$dir/observed" \
+        --seconds "${SECONDS_TO_RECORD:-70}" --size 960x540 >"$dir/$route.log" 2>&1
+    python3 mac/display.py "$dir/$route.tsv"
+done

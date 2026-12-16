@@ -1,4 +1,5 @@
 import sys
+import reach
 from math import cos, pi, sin, tau
 from random import choice, seed
 from random import uniform as rand
@@ -54,6 +55,8 @@ def high_city():
         x, y, _ = radial((0, 0, 0), rand(44, 59), a)
         if y > 25 and -21 < x < 22:
             continue
+        if x > 28 and abs(y) < 28:
+            x += 25
         rock((x, y, -8), rand(10, 17), rand(13, 33), 1, slate)
         if i % 2 == 0:
             tree(x, y, 0, rand(1, 3), rand(19, 41), leaf, 0.22)
@@ -62,6 +65,8 @@ def high_city():
         x, y, z = radial((0, 0, 0), rand(31, 52), a)
         if y > 0 and -14 < x < 20:
             continue
+        if x > 22 and abs(y - 1) < 23:
+            x += 33
         r = rand(1.3, 3.8)
         h = rand(3, 14)
         rock((x, y, -8), r * 2.7, h + 8, 1, slate)
@@ -80,7 +85,7 @@ def high_city():
         (-5, 36, 5, 1.8, 5.1),
         (21, 35, 6, 3.0, 6),
         (27, 37, 6, 2.4, 8),
-        (33, -4, 4, 3.6, 9),
+        (33, -19, 4, 3.6, 9),
         (-7, -17, 4, 4, 11),
     ]:
         rock((x, y, -9), r * 1.65, z + 9, 1, slate)
@@ -118,7 +123,7 @@ def high_city():
     for j in [-1, 1]:
         for i in range(9):
             x = j * rand(13, 23)
-            y = rand(-20, 28)
+            y = reach.bank(x, rand(-20, 28))
             rock((x, y, -7), rand(2, 5), rand(7.5, 8.5))
             crown((x, y, 1), rand(1, 3), moss, 0.75)
     group("Hanging Gardens")
@@ -160,6 +165,7 @@ def high_city():
         x, y, _ = radial((0, 0, 0), rand(16, 26), a)
         if y > 0 and -10 < x < 16:
             continue
+        y = reach.bank(x, y)
         r = rand(1.0, 4)
         h = rand(0.3, 4.7)
         rock((x, y, -4), r, h + 4, 1.25, slate, 10)
@@ -250,7 +256,7 @@ def patio():
         if j in [5, 11]:
             pillar(p, 0.142, 0.7)
             pin(add(p, (0, 0, 0.7)), 0.093)
-        if j < 5 or j >= 11:
+        if 2 <= j < 5 or 11 <= j < 34:
             pillar(p, 0.115, 0.61)
             pin(add(p, (0, 0, 0.62)), 0.065)
             tube(
@@ -274,7 +280,7 @@ def patio():
                     6,
                 )
         if j % 3 == 0:
-            garden(p, 13, 0.44)
+            garden(p if j else (5.66, -1.65, 0), 13, 0.44)
     # A shallow channel cut in the blue band of the paving.
     for s in (3.45, 3.86):
         ring("gold", center, s, 0.012, bronze, 160)
@@ -452,4 +458,5 @@ if __name__ == "__main__":
     seed(62)
     high_city()
     patio()
+    reach.build()
     save(sys.argv[1])
