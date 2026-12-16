@@ -250,9 +250,18 @@ impl Quest {
             return 4;
         }
         let left = self.contact_frame() as i32 - self.frame as i32;
+        if self.action == Action::Spin && left >= 7 {
+            // Cross the plant at full speed. The hips pass 180° at key 23.
+            // From key 27 the last eight ticks also drive the air sound.
+            return match left {
+                16 if !self.steady => 2,
+                10..=15 if !self.steady => 1,
+                8..=9 => 2,
+                _ => 4 - self.quarter,
+            };
+        }
         match left {
-            24 if self.action == Action::Finish && !self.steady => 2,
-            22..=23 | 14..=15 if !self.steady => 2,
+            22..=24 | 14..=15 if !self.steady => 2,
             16..=21 if !self.steady => 1,
             7..=9 | -2..=0 => 6,
             1..=6 => 8,
@@ -266,6 +275,9 @@ impl Quest {
         }
         let left = self.contact_frame() as f32 - self.pose_frame();
         let ease = crate::ward::ease;
+        if self.action == Action::Spin {
+            return ease((29. - left) / 16.) * ease((left + 10.) / 23.);
+        }
         ease((32. - left) / 17.) * ease((left + 18.) / 34.)
     }
     pub fn finishing(&self) -> bool {
@@ -648,11 +660,11 @@ impl Walk {
         // Start the air sound before acceleration. Its peak is eight ticks
         // away on the pitched spin sample and six on the overhead.
         let lead = match q.action {
-            Action::Spin => 12,
+            Action::Spin => 9,
             Action::Finish => 10,
             _ => 6,
         };
-        if q.cutting() && q.frame + lead == q.contact_frame() {
+        if q.cutting() && q.frame + lead == q.contact_frame() && q.quarter == 0 {
             cues.push(match q.action {
                 Action::Spin => "whirl",
                 Action::Finish => "cleave",

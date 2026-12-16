@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_133a,
+    logic: 0x62da_7702_891b_133b,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -329,7 +329,7 @@ impl Walk {
         let height = 1.95 + 0.35 * seat - 0.574 * close - 0.08 * a - 0.15 * finish;
         let pivot =
             self.position + Vec3::Y * (height + 0.39 * push + 0.21 * overhead + 0.28 * hands);
-        let shoulder = 0.80 + 0.17 * close - 0.95 * a - 0.78 * turn - 0.10 * overhead;
+        let shoulder = 0.80 + 0.17 * close - 0.95 * a - turn - 0.10 * overhead;
         let arm = side * shoulder + relative * (0.49 * a)
             - line
                 * (4.5 + 2.7 * seat - 0.94 * close

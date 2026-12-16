@@ -159,15 +159,25 @@ fn check_finisher(s: &Walk, until_hit: i64) {
         check(q.hart + Vec3::Y * 2.35);
     }
     match until_hit {
+        34..=54 if q.action == rainharp::quest::Action::Spin => {
+            // Plant, draw back and start turning at normal speed.
+            assert_eq!(q.pose_frame(), (54 - until_hit) as f32);
+        }
+        8..=32 if q.action == rainharp::quest::Action::Spin => {
+            // The hips cross 180 degrees between keys 22 and 24.
+            assert_eq!(q.pose_frame(), 21. + (32 - until_hit) as f32 * 0.25);
+        }
         27 | 26 => {
             assert!(q.finishing() && !q.landed);
             assert_eq!(remaining, if until_hit == 27 { 18.5 } else { 18.25 });
         }
-        12 => assert!(s.field_of_view() < 0.70, "lens {}", s.field_of_view()),
         1..=3 => assert_eq!(remaining, 2. * until_hit as f32),
         0 => assert!(q.landed && remaining == 0. && q.freeze == 0),
         -1 => assert!(remaining <= -1. && s.pack.hunters[1].clock > 0),
         _ => {}
+    }
+    if until_hit == 12 {
+        assert!(s.field_of_view() < 0.70, "lens {}", s.field_of_view());
     }
 }
 
