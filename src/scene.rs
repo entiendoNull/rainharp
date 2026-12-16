@@ -285,6 +285,7 @@ fn material(kind: &str) -> Material {
 }
 pub fn register(r: &mut Renderer) -> AnimationState {
     let mut solids = Solids::new();
+    solids.cull();
     solids.lamps();
     if !LOW && enabled("kiln-shadow") {
         solids.local_shadows(LocalShadows::new().max_tiles(6));
