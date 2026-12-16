@@ -1,657 +1,272 @@
-//! A sunlit 3D courtyard starter: move the explorer across the stone plaza with
-//! WASD or arrow keys, press Space to cycle lighting moods, and watch shadows,
-//! procedural PBR stone/shingles/planks/stucco/water, sky clouds, swaying backlit
-//! grass tufts, local lamp light, ambient occlusion, and bloom respond.
 #![forbid(unsafe_code)]
-
-use exact_game_3d::{
-    effects_list, lamp_list, Lamp, Lighting, Material, MaterialId, ShadowQuality, Shadows, Shape,
-    ShapeId, Solid, Solids, SurfacePattern,
-};
-use exact_game_core::math::{powf, sin_cos, Pose, Quat, Vec3};
+use exact_game_core::math::{atan2, cos, sin, Pose, Quat, Vec3};
 use exact_game_core::*;
-use exact_game_post::{
-    ao_list, bloom_list, contact_shadows_list, AmbientOcclusion, Bloom, ContactShadows, LookPreset,
-};
-use exact_game_render_core::Place;
 use exact_game_web::{Capabilities, Renderer, WebGame};
-
-/// The game's identity, which a save carries and a load checks: change `logic` when
-/// a change to the rules makes an older save mean something else.
+mod scene;
+pub mod sound;
+pub mod traveller;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x71f7_d40a_ab90_181a,
+    logic: 0x71f7_d40a_ab90_181d,
     content: 0,
 };
-
-/// The seed the page, the window and the tests start a world from.
-pub const SEED: u64 = 1;
-
-/// What a host starts the game with.
-#[derive(Clone, Copy, Debug, PartialEq, Data)]
+pub const SEED: u64 = 62;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub struct Args {
-    /// No tick runs while this is set.
     pub paused: bool,
-    /// How far one tick of an action sends the explorer, in sixty-fourths of a metre.
-    /// The default is one glide, so the explorer arrives in the tick that sends it.
-    pub stride: u8,
+    pub walk_test: bool,
 }
-
-impl Default for Args {
-    fn default() -> Self {
-        Self {
-            paused: false,
-            stride: 8,
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
+pub struct Walk {
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub heading: f32,
+    pub stride: f32,
+    pub ticks: u32,
+    pub ripple: Vec3,
+    pub ripple_age: u32,
+    pub arm_length: f32,
+}
+pub struct TheGame;
+components! {resources:[Walk]}
+fn forward(yaw: f32) -> Vec3 {
+    Vec3::new(sin(yaw), 0., -cos(yaw))
+}
+fn right(yaw: f32) -> Vec3 {
+    Vec3::new(cos(yaw), 0., sin(yaw))
+}
+impl Walk {
+    fn advance(&mut self, input: &Input, walk_test: bool) {
+        self.ticks = self.ticks.wrapping_add(1);
+        self.ripple_age = self.ripple_age.saturating_add(1);
+        let p = input.player(Player(0));
+        let held = |name| p.held(name) as u8 as f32;
+        let [x, y] = p.axis("look");
+        self.yaw += x + 0.035 * (held("east") - held("west"));
+        self.pitch = (self.pitch - y + 0.022 * (held("up") - held("down"))).clamp(-0.88, 0.68);
+        let mut wish = forward(self.yaw) * (held("forward") - held("back"))
+            + right(self.yaw) * (held("right") - held("left"));
+        let mut speed = if p.held("walk") {
+            1.6
+        } else if p.held("sprint") {
+            7.
+        } else {
+            4.6
+        };
+        if walk_test {
+            // Repeat the same walk and return with the live simulation and camera.
+            let half = self.ticks % 900;
+            let tick = half % 450;
+            let pan = ((tick as f32 - 260.) / 172.).clamp(0., 1.);
+            self.yaw = std::f32::consts::PI * ((half / 450) as f32 + pan * pan * (3. - 2. * pan));
+            self.pitch = -0.15 * (1. - cos(std::f32::consts::TAU * self.ticks as f32 / 450.)) * 0.5;
+            wish = if (12..252).contains(&tick) {
+                forward(self.yaw)
+            } else {
+                Vec3::ZERO
+            };
+            speed = 1.6;
         }
-    }
-}
-
-/// The active lighting preset, cycled with the `mood` action (`Space`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Data)]
-pub enum Mood {
-    #[default]
-    GoldenHour,
-    Day,
-    Twilight,
-    Night,
-}
-
-impl Mood {
-    pub fn next(self) -> Self {
-        match self {
-            Self::GoldenHour => Self::Day,
-            Self::Day => Self::Twilight,
-            Self::Twilight => Self::Night,
-            Self::Night => Self::GoldenHour,
+        self.velocity += (wish.normalize_or_zero() * speed - self.velocity) * 0.26;
+        let prev = self.position;
+        let mut next = prev + self.velocity * (1. / 60.);
+        let centre = Vec3::new(-2., 0., -1.);
+        let delta = next - centre;
+        if delta.length() > 7.6 {
+            let normal = delta.normalize_or_zero();
+            let tangent = self.velocity - normal * self.velocity.dot(normal);
+            if tangent.length() < 0.34 * self.velocity.length() {
+                next = prev;
+            } else {
+                next = centre + normal * 7.6;
+            }
         }
-    }
-
-    pub fn lighting(self) -> Lighting {
-        match self {
-            Self::GoldenHour => Lighting::golden_hour(),
-            Self::Day => Lighting::day(),
-            Self::Twilight => Lighting::twilight(),
-            Self::Night => Lighting::night(),
+        for (x, z, r) in [
+            (-2.55, -3.35, 1.02),
+            (4.37, -3.38, 1.08),
+            (-7.2, -1., 3.2),
+            (8., 5., 2.8),
+            (-4., -1., 1.02),
+            (-4.3, -4., 1.1),
+            (3.75, -4., 1.05),
+            (4., 2., 1.12),
+            (-2.9, 4., 1.16),
+        ] {
+            let base = Vec3::new(x, 0., z);
+            if (next - base).length() < r {
+                next = base + (next - base).normalize_or_zero() * r;
+            }
         }
-    }
-
-    pub fn look(self, exposure: f32) -> LookPreset {
-        match self {
-            Self::GoldenHour => LookPreset::golden_hour(exposure),
-            Self::Day => LookPreset::daylight(exposure),
-            Self::Twilight => LookPreset::twilight(exposure),
-            Self::Night => LookPreset::night(exposure),
+        self.velocity = (next - prev) * 60.;
+        self.position = next;
+        let moved = (next - prev).length();
+        if moved > 0.0001 {
+            let diff = atan2(self.velocity.x, -self.velocity.z) - self.heading;
+            self.heading += atan2(sin(diff), cos(diff)).clamp(-0.27, 0.27);
+            let step = traveller::stride(moved * 60.);
+            self.stride = (self.stride + moved / step) % 1.;
         }
+        self.arm_length = self.camera_arm().4.min(self.arm_length + 0.036);
+    }
+    fn camera_arm(&self) -> (Vec3, Vec3, Vec3, Vec3, f32) {
+        let pitch = self.pitch - 0.05236;
+        let line = forward(self.yaw) * cos(pitch) + Vec3::Y * sin(pitch);
+        let side = right(self.yaw);
+        let pivot = self.position + Vec3::Y * 1.95;
+        let arm = side * 0.8 - line * 4.5;
+        let mut len = 1f32;
+        let h = Vec3::new(arm.x, 0., arm.z);
+        let distance = h.length();
+        for (x, z, radius, height) in [
+            (-7.2, -1., 3.3, 18.),
+            (8., 5., 2.8, 18.),
+            (-2.55, -3.35, 0.96, 1.5),
+            (4.37, -3.38, 1.05, 3.9),
+        ] {
+            let origin = self.position - Vec3::new(x, 0., z);
+            let along = -origin.dot(h) / distance;
+            let nearest = along.clamp(0., distance);
+            let gap = (origin + h * (nearest / distance)).length() - radius;
+            // Keep the near plane clear. Soften the approach to a tangent before
+            // the line intersects, and let the camera pass above the kiln.
+            let lowest = pivot.y + arm.y.min(0.) * ((along + radius) / distance).clamp(0., 1.);
+            let clearance = gap.max(4. * (lowest - height));
+            if clearance >= 1.2 || along <= 0. {
+                continue;
+            }
+            let inset = (radius * radius - (gap + radius) * (gap + radius))
+                .max(0.)
+                .sqrt();
+            let contact = ((nearest - inset.max(0.35)) / distance).clamp(0.13, 1.);
+            let u = (clearance / 1.2).clamp(0., 1.);
+            len = len.min(contact + (1. - contact) * u * u * (3. - 2. * u));
+        }
+        (pivot, arm, side, line, len)
+    }
+    pub fn camera(&self) -> Camera {
+        let (pivot, arm, side, line, limit) = self.camera_arm();
+        let len = self.arm_length.min(limit);
+        let mut eye = pivot + arm * len;
+        eye.y = eye.y.max(0.45) + 0.4 * (1. - len);
+        Camera::new(
+            Pose {
+                translation: eye,
+                rotation: Quat::from_columns(side, side.cross(line), -line),
+                ..Pose::IDENTITY
+            },
+            Lens::perspective(0.96, 0.07),
+        )
     }
 }
-
-/// The saved courtyard mood resource.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Data)]
-pub struct SkyMood {
-    pub mood: Mood,
-}
-
-/// The explorer: where it is and where it is going on the courtyard plaza, in
-/// sixty-fourths of a metre from the centre.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Data)]
-pub struct Rover {
-    pub x: i32,
-    pub z: i32,
-    pub target_x: i32,
-    pub target_z: i32,
-}
-
-/// What the explorer tells the host when it comes to rest, on the topic `arrived`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Data)]
-pub struct Arrived {
-    pub x: i32,
-    pub z: i32,
-}
-
-/// What the courtyard tells the host when lighting mood changes, on `mood`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Data)]
-pub struct MoodChanged {
-    pub mood: Mood,
-}
-
-components! {
-    saved: [Rover],
-    resources: [SkyMood],
-}
-
-/// The farthest the explorer travels from the centre, in sixty-fourths of a metre (3.0 m).
-pub const REACH: i32 = 192;
-
-/// How far the explorer glides toward its target in one tick.
-pub const GLIDE: i32 = 8;
-
-const TERRAIN: ShapeId = ShapeId(0);
-const PLINTH: ShapeId = ShapeId(1);
-const COURT: ShapeId = ShapeId(2);
-const CURB_X: ShapeId = ShapeId(3);
-const CURB_Z: ShapeId = ShapeId(4);
-const ARCHWAY: ShapeId = ShapeId(5);
-const TOWER: ShapeId = ShapeId(6);
-const GABLE: ShapeId = ShapeId(7);
-const CHIMNEY: ShapeId = ShapeId(8);
-const BASIN_RIM: ShapeId = ShapeId(9);
-const BASIN_WATER: ShapeId = ShapeId(10);
-const TRUNK: ShapeId = ShapeId(11);
-const FOLIAGE: ShapeId = ShapeId(12);
-const BRAZIER: ShapeId = ShapeId(13);
-const RING: ShapeId = ShapeId(14);
-const ORB: ShapeId = ShapeId(15);
-const ROVER_BODY: ShapeId = ShapeId(16);
-const TUFT: ShapeId = ShapeId(17);
-const RAMP: ShapeId = ShapeId(18);
-
-const GRASS: MaterialId = MaterialId(0);
-const LIMESTONE: MaterialId = MaterialId(1);
-const FLAGSTONE: MaterialId = MaterialId(2);
-const STUCCO: MaterialId = MaterialId(3);
-const TERRACOTTA: MaterialId = MaterialId(4);
-const BRICK: MaterialId = MaterialId(5);
-const CEDAR: MaterialId = MaterialId(6);
-const WATER: MaterialId = MaterialId(7);
-const PINE_DARK: MaterialId = MaterialId(8);
-const PINE_BRIGHT: MaterialId = MaterialId(9);
-const TUFT_GREEN: MaterialId = MaterialId(10);
-const BRASS: MaterialId = MaterialId(11);
-const GLAZE: MaterialId = MaterialId(12);
-const LANTERN: MaterialId = MaterialId(13);
-
-fn at(x: f32, y: f32, z: f32) -> Place {
-    Place(Pose {
-        translation: Vec3::new(x, y, z),
-        ..Pose::IDENTITY
-    })
-}
-
-fn scaled(x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32) -> Place {
-    Place(Pose {
-        translation: Vec3::new(x, y, z),
-        rotation: Quat::IDENTITY,
-        scale: Vec3::new(sx, sy, sz),
-    })
-}
-
-fn yaw(radians: f32) -> Quat {
-    let (s, c) = sin_cos(radians * 0.5);
-    Quat {
-        x: 0.0,
-        y: s,
-        z: 0.0,
-        w: c,
-    }
-}
-
-fn courtyard_camera(read: &Read) -> Camera {
-    let focus = read
-        .query::<&Rover>()
-        .iter()
-        .next()
-        .map(|(_, r)| Vec3::new(r.x as f32 / 64.0, 0.0, r.z as f32 / 64.0))
-        .unwrap_or(Vec3::ZERO);
-    let eye = Vec3::new(focus.x * 0.25 + 9.4, 4.45, focus.z * 0.25 + 10.6);
-    let target = Vec3::new(focus.x * 0.35 - 0.35, 1.95, focus.z * 0.35 - 1.25);
-    let back = (eye - target).normalize_or_zero();
-    let right = Vec3::Y.cross(back).normalize_or_zero();
-    let up = back.cross(right);
-    let pose = Pose {
-        translation: eye,
-        rotation: Quat::from_columns(right, up, back),
-        scale: Vec3::splat(1.0),
-    };
-    Camera::new(pose, Lens::perspective(0.64, 0.1))
-}
-
-// A build selects one set of producers and shaders for both the window and the page.
-const LOW_POWER_BUILD: bool = match option_env!("EXACT_3D_QUALITY") {
-    None => false,
-    Some(value) => match value.as_bytes() {
-        b"high" => false,
-        b"low" => true,
-        _ => panic!("unknown EXACT_3D_QUALITY, fix: use high or low"),
-    },
-};
-
-pub type TheGame = Courtyard<LOW_POWER_BUILD>;
-pub struct Courtyard<const LOW_POWER: bool>;
-
-impl<const LOW_POWER: bool> Game for Courtyard<LOW_POWER> {
+impl Game for TheGame {
     type Args = Args;
-
     fn registration() -> Registration {
-        let mut game = Registration::new()
+        Registration::new()
             .hz(60)
             .pause("paused")
             .list(list())
+            .list(exact_game_render_core::list())
             .list(exact_game_3d::list())
-            .list(effects_list())
-            .list(lamp_list())
+            .list(exact_game_3d::effects_list())
+            .list(exact_game_3d::lamp_list())
+            .list(exact_game_3d::local_shadow_list())
             .list(exact_game_post::list())
             .list(exact_game_post::grade_list())
-            .list(exact_game_post::tone_map_list());
-        if !LOW_POWER {
-            game = game
-                .list(ao_list())
-                .list(contact_shadows_list())
-                .list(bloom_list());
-        }
-        game.list(exact_game_render_core::list())
+            .list(exact_game_post::tone_map_list())
+            .list(exact_game_post::ao_list())
+            .list(exact_game_post::contact_shadows_list())
+            .list(exact_game_post::bloom_list())
+            .list(scene::list())
+            .list(exact_game_audio::list())
     }
-
-    fn setup(world: &mut World, _: &Args) {
-        world.insert_resource(SkyMood::default());
-        world.spawn((
-            Rover {
-                x: -24,
-                z: 72,
-                target_x: -24,
-                target_z: 72,
-            },
-            Transform(Pose {
-                translation: Vec3::new(-0.375, 0.62, 1.125),
-                ..Pose::IDENTITY
-            }),
-        ));
+    fn setup(w: &mut World, _: &Args) {
+        w.insert_resource(Walk {
+            arm_length: 1.,
+            ripple_age: 120,
+            ..Walk::default()
+        });
     }
-
-    fn tick(world: &mut World, input: &Input, args: &Args) {
-        let player = input.player(Player(0));
-        if player.pressed("mood") {
-            let next = world.resource::<SkyMood>().mood.next();
-            world.resource_mut::<SkyMood>().mood = next;
-            world.emit("mood", MoodChanged { mood: next });
-        }
-        let moving = |action| i32::from(player.held(action) || player.pressed(action));
-        let dx = moving("right") - moving("left");
-        let dz = moving("back") - moving("forward");
-        let mut rovers = world.query::<&Rover>();
-        let found = rovers.iter().next().map(|(entity, rover)| (entity, *rover));
-        drop(rovers);
-        let Some((entity, was)) = found else { return };
-        let stride = i32::from(args.stride);
-        let target_x = (was.target_x + dx * stride).clamp(-REACH, REACH);
-        let target_z = (was.target_z + dz * stride).clamp(-REACH, REACH);
-        let step_x = (target_x - was.x).clamp(-GLIDE, GLIDE);
-        let step_z = (target_z - was.z).clamp(-GLIDE, GLIDE);
-        let rover = Rover {
-            x: was.x + step_x,
-            z: was.z + step_z,
-            target_x,
-            target_z,
-        };
-        if rover == was {
-            return;
-        }
-        *world.require_mut::<Rover>(entity) = rover;
-        if step_x != 0 || step_z != 0 {
-            let t = &mut world.require_mut::<Transform>(entity).0.translation;
-            t.x = rover.x as f32 / 64.0;
-            t.z = rover.z as f32 / 64.0;
-            if rover.x == rover.target_x && rover.z == rover.target_z {
-                world.emit(
-                    "arrived",
-                    Arrived {
-                        x: rover.x,
-                        z: rover.z,
-                    },
-                );
-            }
-        }
-    }
-
-    fn present(read: &Read, present: &mut Present, _: &Settings) {
-        present.global(|out| {
-            let mood = out.resource::<SkyMood>(read).mood;
-            let lighting = mood.lighting();
-            lighting.present_with_atmosphere(out);
-            let glow_unit = powf(2.0, -lighting.exposure);
-            let lantern_glow = [glow_unit * 2.2, glow_unit * 1.15, glow_unit * 0.34];
-            let window_glow = [glow_unit * 1.85, glow_unit * 1.0, glow_unit * 0.34];
-            let lamp_gain = match mood {
-                Mood::Day => 6.0,
-                Mood::GoldenHour => 10.0,
-                Mood::Twilight => 22.0,
-                Mood::Night => 28.0,
-            };
-
-            // Fixed scenery in presentation order, with positions in metres and local scale factors.
-            const UNIT: [f32; 3] = [1.0; 3];
-            for &(name, shape, material, [x, y, z], [sx, sy, sz]) in &[
-                ("terrain", TERRAIN, GRASS, [0.0, -1.08, 0.0], UNIT),
-                ("plinth", PLINTH, LIMESTONE, [0.0, -0.58, 0.0], UNIT),
-                ("court", COURT, FLAGSTONE, [0.0, 0.0, 0.0], UNIT),
-                ("curb-n", CURB_X, LIMESTONE, [0.0, 0.24, -5.56], UNIT),
-                ("curb-s", CURB_X, LIMESTONE, [0.0, 0.24, 5.56], UNIT),
-                ("curb-w", CURB_Z, LIMESTONE, [-5.56, 0.24, 0.0], UNIT),
-                ("curb-e", CURB_Z, LIMESTONE, [5.56, 0.24, 0.0], UNIT),
-                ("entry-ramp", RAMP, LIMESTONE, [-1.2, -0.45, 6.9], UNIT),
-                ("basin-rim", BASIN_RIM, LIMESTONE, [3.25, 0.14, 1.45], UNIT),
-                ("basin-water", BASIN_WATER, WATER, [3.25, 0.295, 1.45], UNIT),
-                ("stone-arch", ARCHWAY, LIMESTONE, [1.15, 0.06, -3.55], UNIT),
-                (
-                    "tower-base",
-                    TOWER,
-                    LIMESTONE,
-                    [-3.35, 0.24, -3.25],
-                    [1.12, 0.16, 1.12],
-                ),
-                ("tower-body", TOWER, STUCCO, [-3.35, 1.75, -3.25], UNIT),
-                (
-                    "tower-door",
-                    TOWER,
-                    CEDAR,
-                    [-3.35, 0.88, -2.07],
-                    [0.30, 0.44, 0.09],
-                ),
-                (
-                    "tower-window",
-                    TOWER,
-                    LANTERN,
-                    [-3.35, 2.38, -2.07],
-                    [0.22, 0.28, 0.08],
-                ),
-                ("tower-roof", GABLE, TERRACOTTA, [-3.35, 3.24, -3.25], UNIT),
-                ("tower-chimney", CHIMNEY, BRICK, [-2.55, 3.95, -3.70], UNIT),
-                (
-                    "brazier-base",
-                    BRAZIER,
-                    LIMESTONE,
-                    [0.45, 0.06, -1.05],
-                    UNIT,
-                ),
-                ("brazier-ring", RING, BRASS, [0.45, 0.90, -1.05], UNIT),
-                ("brazier-orb", ORB, LANTERN, [0.45, 1.16, -1.05], UNIT),
-            ] {
-                let solid = Solid::new(shape, material);
-                let lit = match (shape, material) {
-                    (TOWER, LANTERN) => solid.emissive(window_glow),
-                    (ORB, LANTERN) => solid.emissive(lantern_glow),
-                    _ => solid,
-                };
-                out.instance(name)
-                    .look(scaled(x, y, z, sx, sy, sz))
-                    .look(lit);
-            }
-            out.instance("brazier-lamp")
-                .look(at(0.45, 1.60, -1.05))
-                .look(Lamp::new([1.0, 0.64, 0.26], glow_unit * lamp_gain, 11.0));
-
-            // Layered wind-swaying, backlit cypress and pine trees framing the terrace.
-            for (idx, &(tx, tz, scale)) in [
-                (-4.25f32, 2.15f32, 1.02f32),
-                (-4.45, -0.45, 0.86),
-                (4.05, -3.45, 1.12),
-                (4.35, -1.35, 0.82),
-                (-0.75, -4.55, 0.80),
-                (-7.6, -6.4, 1.35),
-                (6.8, -7.2, 1.28),
-            ]
-            .iter()
-            .enumerate()
-            {
-                let base_y = if tx.abs() > 5.8 || tz.abs() > 5.8 {
-                    -1.05
-                } else {
-                    0.06
-                };
-                for &(part, shape, material, height, width, stretch) in &[
-                    ("trunk", TRUNK, CEDAR, 0.65, 1.0, 1.0),
-                    ("pine-a", FOLIAGE, PINE_DARK, 1.85, 1.1, 1.0),
-                    ("pine-b", FOLIAGE, PINE_BRIGHT, 2.72, 0.82, 0.88),
-                    ("pine-c", FOLIAGE, PINE_BRIGHT, 3.45, 0.52, 0.72),
-                ] {
-                    let radius = width * scale;
-                    out.instance(&format!("{part}-{idx}"))
-                        .look(scaled(
-                            tx,
-                            base_y + height * scale,
-                            tz,
-                            radius,
-                            stretch * scale,
-                            radius,
-                        ))
-                        .look(Solid::new(shape, material));
+    fn tick(w: &mut World, input: &Input, args: &Args) {
+        let mut step = None;
+        let ticks;
+        {
+            let mut s = w.resource_mut::<Walk>();
+            let before = s.stride;
+            s.advance(input, args.walk_test);
+            ticks = s.ticks;
+            if (before < 0.5 && s.stride >= 0.5) || before > s.stride {
+                let bone = if s.stride < 0.5 { "bootR" } else { "bootL" };
+                let mut boot = traveller::pose(&s, bone).translation;
+                boot.y = 0.;
+                let radius = (boot - Vec3::new(-2., 0., -1.)).length();
+                let wet = (3.38..3.93).contains(&radius);
+                if wet {
+                    s.ripple = boot;
+                    s.ripple_age = 0;
                 }
+                step = Some(if wet { "splash" } else { "sole" });
             }
-
-            // Swaying, backlit grass tufts with baked root-to-tip AO along walls & pool.
-            for (idx, &(gx, gz, s, rot)) in [
-                (-4.95f32, 3.3f32, 1.0f32, 0.2f32),
-                (-4.85, 0.9, 0.85, 1.4),
-                (-1.95, -4.85, 0.92, 0.8),
-                (4.85, 0.4, 0.95, 2.1),
-                (4.75, 2.7, 1.05, 0.5),
-                (1.55, 2.45, 0.78, 1.9),
-                (3.65, 3.05, 0.88, 2.8),
-                (-3.95, 4.75, 1.0, 1.1),
-            ]
-            .iter()
-            .enumerate()
-            {
-                out.instance(&format!("tuft-{idx}"))
-                    .look(Place(Pose {
-                        translation: Vec3::new(gx, 0.08, gz),
-                        rotation: yaw(rot),
-                        scale: Vec3::splat(s),
-                    }))
-                    .look(Solid::new(TUFT, TUFT_GREEN));
-            }
-        });
-
-        present.each::<Rover>(read, |_, _, out| {
-            out.look(Solid::new(ROVER_BODY, GLAZE));
+        }
+        if let Some(name) = step {
+            sound::cue(w, name, 0.22, 0.9 + (ticks % 7) as f32 * 0.031);
+        }
+        match ticks % 660 {
+            39 => sound::cue(w, "bronze", 0.16, 1.),
+            100 => sound::cue(w, "bronze", 0.14, 1.498),
+            _ => {}
+        }
+    }
+    fn present(read: &Read, p: &mut Present, _: &Settings) {
+        p.global(scene::place);
+        p.global(|out| {
+            let s = read.resource::<Walk>();
+            scene::moving(out, &s);
+            sound::ambience(&s, out);
         });
     }
-
     fn view(read: &Read, view: &mut ViewTick) {
-        view.camera(courtyard_camera(read));
-        let mood = read.resource::<SkyMood>().mood;
-        let lighting = mood.lighting();
-        let look = mood.look(lighting.exposure);
-        if LOW_POWER {
-            look.apply_builtins(view);
-            return;
-        }
-        let sun_dir = lighting.sun.direction;
-        let contact_strength = if mood == Mood::Night { 0.30 } else { 0.45 };
-        look.contact_shadows(
-            ContactShadows::sun([sun_dir.x, sun_dir.y, sun_dir.z])
-                .max_distance(0.38)
-                .strength(contact_strength),
-        )
-        .apply(view);
+        let s = read.resource::<Walk>();
+        view.camera(s.camera());
+        scene::grade(view, &s);
     }
 }
-
-/// Builds the 3D solids producer with shadows, local lamps, GPU surface patterns,
-/// clouds, and backlit foliage translucency enabled.
-pub fn solids() -> Solids {
-    courtyard::<LOW_POWER_BUILD>()
-}
-
-fn courtyard<const LOW_POWER: bool>() -> Solids {
-    let mut solids = Solids::new();
-    let shadows = Shadows::new().distance(38.0);
-    solids.shadows(if LOW_POWER {
-        shadows.cascades(2).size(512)
-    } else {
-        shadows
-            .size(1024)
-            .quality(ShadowQuality::High)
-            .filter_radius(1.6)
-    });
-    solids.effects();
-    solids.translucency();
-    solids.dither_discard(false);
-    solids.lamps();
-
-    let terrain = Shape::heightfield(36, 36, 120.0, 120.0, |x, z| {
-        let r2 = x * x + z * z;
-        // Flat meadow floor under the terrace, rising gently into rolling hills beyond 12 m.
-        let flat = ((r2 - 110.0) / 220.0).clamp(0.0, 1.0);
-        let (sx, cx) = sin_cos(x * 0.09 + 0.6);
-        let (sz, cz) = sin_cos(z * 0.08 - 0.4);
-        let (sx2, _) = sin_cos(x * 0.17 - z * 0.12);
-        flat * (2.6 + 2.4 * sx * cz + 1.6 * cx * sz + 0.9 * sx2)
-    });
-
-    let brazier_profile = [
-        [0.44, 0.0],
-        [0.44, 0.14],
-        [0.34, 0.24],
-        [0.24, 0.52],
-        [0.32, 0.72],
-        [0.40, 0.84],
-    ];
-
-    let mut shape = |id, value| {
-        assert_eq!(solids.shape(value), id, "shapes registered in order");
-    };
-    let beveled = |x, y, z, bevel| Shape::beveled_cuboid(Vec3::new(x, y, z), bevel);
-    shape(TERRAIN, terrain);
-    shape(PLINTH, beveled(6.4, 0.56, 6.4, 0.14));
-    shape(COURT, beveled(5.8, 0.09, 5.8, 0.04));
-    shape(CURB_X, beveled(5.8, 0.24, 0.24, 0.06));
-    shape(CURB_Z, beveled(0.24, 0.24, 5.32, 0.06));
-    shape(ARCHWAY, Shape::arch(2.1, 3.1, 0.42, 0.58, 16));
-    shape(TOWER, beveled(1.12, 1.54, 1.12, 0.08));
-    shape(GABLE, Shape::gable_roof(1.16, 1.38, 1.18, 0.26));
-    shape(CHIMNEY, beveled(0.26, 0.85, 0.26, 0.05));
-    shape(BASIN_RIM, beveled(1.62, 0.14, 1.22, 0.05));
-    shape(BASIN_WATER, Shape::plane(1.44, 1.04));
-    shape(TRUNK, Shape::cylinder(0.14, 0.65, 12));
-    shape(FOLIAGE, Shape::cone(0.72, 1.15, 12));
-    shape(BRAZIER, Shape::lathe(&brazier_profile, 20));
-    shape(RING, Shape::torus(0.36, 0.06, 20, 10));
-    shape(ORB, Shape::sphere(0.26, 20));
-    shape(ROVER_BODY, Shape::capsule(0.28, 0.26, 20));
-    shape(TUFT, Shape::grass_tuft(9, 0.34, 0.52));
-    shape(RAMP, Shape::wedge(Vec3::new(1.1, 0.52, 0.95)));
-
-    let mut material = |id, value| {
-        assert_eq!(solids.material(value), id, "materials registered in order");
-    };
-    use SurfacePattern::{Brick, Cobble, Grass, Planks, Shingles, Stone, Stucco, Water};
-    for &(id, color, roughness, pattern, scale, strength, coat) in &[
-        (GRASS, [0.16, 0.30, 0.11], 0.90, Grass, 3.5, 0.85, 0.0),
-        (LIMESTONE, [0.66, 0.60, 0.51], 0.84, Stone, 1.25, 0.72, 0.0),
-        (
-            FLAGSTONE,
-            [0.74, 0.66, 0.55],
-            0.80,
-            Cobble,
-            1.125,
-            0.55,
-            0.0,
-        ),
-        (STUCCO, [0.86, 0.80, 0.70], 0.84, Stucco, 1.5, 0.75, 0.0),
-        (
-            TERRACOTTA,
-            [0.62, 0.23, 0.13],
-            0.62,
-            Shingles,
-            0.875,
-            0.85,
-            0.16,
-        ),
-        (BRICK, [0.52, 0.22, 0.16], 0.82, Brick, 0.75, 0.85, 0.0),
-        (CEDAR, [0.34, 0.21, 0.12], 0.80, Planks, 0.75, 0.80, 0.0),
-        (WATER, [0.07, 0.32, 0.42], 0.08, Water, 1.0, 0.90, 0.92),
-    ] {
-        material(
-            id,
-            Material::new(color)
-                .roughness(roughness)
-                .clearcoat(coat)
-                .pattern(pattern, scale, strength),
-        );
+impl WebGame for TheGame {
+    fn renderer(c: Capabilities, g: u32, l: u64) -> Renderer {
+        Renderer::for_post(c, g, l)
     }
-    material(
-        PINE_DARK,
-        Material::new([0.14, 0.32, 0.15])
-            .roughness(0.76)
-            .sway(0.05)
-            .translucency(0.45),
-    );
-    material(
-        PINE_BRIGHT,
-        Material::new([0.24, 0.46, 0.17])
-            .roughness(0.72)
-            .sway(0.08)
-            .translucency(0.62),
-    );
-    material(
-        TUFT_GREEN,
-        Material::new([0.22, 0.44, 0.14])
-            .roughness(0.74)
-            .sway(0.11)
-            .translucency(0.70),
-    );
-    material(
-        BRASS,
-        Material::new([0.88, 0.68, 0.26])
-            .metallic(0.90)
-            .roughness(0.24),
-    );
-    material(
-        GLAZE,
-        Material::new([0.10, 0.48, 0.56])
-            .roughness(0.26)
-            .clearcoat(0.55),
-    );
-    material(
-        LANTERN,
-        Material::new([1.0, 0.90, 0.72])
-            .roughness(0.20)
-            .casts(false),
-    );
-    solids
-}
-
-impl<const LOW_POWER: bool> WebGame for Courtyard<LOW_POWER> {
-    fn renderer(capabilities: Capabilities, generation: u32, lifetime: u64) -> Renderer {
-        Renderer::for_post(capabilities, generation, lifetime)
+    fn producers(r: &mut Renderer) {
+        scene::register(r);
     }
-
-    fn producers(renderer: &mut Renderer) {
-        renderer.add(courtyard::<LOW_POWER>());
-        if LOW_POWER {
-            renderer.add(exact_game_post::post!(lit; builtins));
-        } else {
-            renderer.add(
-                exact_game_post::post!(lit; builtins, AmbientOcclusion, ContactShadows, Bloom),
-            );
-        }
-        renderer.light(ViewId(0));
-    }
-
     fn identity() -> Identity {
         IDENTITY
     }
 }
-
 #[cfg(target_arch = "wasm32")]
 exact_game_web::export!(TheGame);
-
-/// The window's keys, as the page binds them in `page.mjs`.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn bindings() -> exact_game_native::Bindings {
-    let mut bindings = exact_game_native::Bindings::new();
-    for (action, key) in [
-        ("left", "ArrowLeft"),
-        ("left", "KeyA"),
-        ("right", "ArrowRight"),
-        ("right", "KeyD"),
-        ("forward", "ArrowUp"),
+    let mut b = exact_game_native::Bindings::new();
+    for (a, k) in [
         ("forward", "KeyW"),
-        ("back", "ArrowDown"),
         ("back", "KeyS"),
-        ("mood", "Space"),
+        ("left", "KeyA"),
+        ("right", "KeyD"),
+        ("walk", "KeyX"),
+        ("sprint", "ShiftLeft"),
+        ("east", "ArrowRight"),
+        ("west", "ArrowLeft"),
+        ("up", "ArrowUp"),
+        ("down", "ArrowDown"),
     ] {
-        let bound = bindings.bind_action(Player(0), action, key);
-        bound.expect("the keys are distinct");
+        b.bind_action(Player(0), a, k).unwrap();
     }
-    bindings
+    b.bind_axis(
+        Player(0),
+        "look",
+        "PointerMotion",
+        exact_game_input::AxisConfig::new(0., 0.0035).unwrap(),
+    )
+    .unwrap();
+    b
 }

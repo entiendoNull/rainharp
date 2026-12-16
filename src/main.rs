@@ -6,12 +6,19 @@
 #[cfg(not(target_arch = "wasm32"))]
 fn main() -> std::process::ExitCode {
     use exact_game_native::{run, Options, Start};
-    use rainharp::{bindings, Args, TheGame, IDENTITY, SEED};
     use exact_game_web::WebGame;
+    use rainharp::{bindings, Args, TheGame, IDENTITY, SEED};
 
-    let start = Start::new(IDENTITY, Args::default())
-        .seed(SEED)
-        .producers(<TheGame as WebGame>::producers);
+    let start = Start::new(
+        IDENTITY,
+        Args {
+            walk_test: std::env::var_os("RAINHARP_WALK").is_some(),
+            ..Args::default()
+        },
+    )
+    .seed(SEED)
+    .consumer(rainharp::sound::output)
+    .producers(<TheGame as WebGame>::producers);
     run::<TheGame>(Options {
         title: "Rainharp",
         start,

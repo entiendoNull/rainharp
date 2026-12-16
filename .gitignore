@@ -1,3 +1,6 @@
 /engine
 /target
 /web/dist
+
+__pycache__/
+*.blend1
