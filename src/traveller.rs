@@ -1,4 +1,7 @@
-use crate::{quest::Action, Walk};
+use crate::{
+    quest::{Action, Beat},
+    Walk,
+};
 use exact_game_3d::{Animate, ModelAssets, ModelLook, Solids};
 use exact_game_asset::{Model, Shelf};
 use exact_game_clips::{Clip, ClipId, Fading, FrameClips, Library, Mode, Playback, Playing};
@@ -15,7 +18,7 @@ pub fn register(renderer: &mut Renderer, solids: Solids) -> exact_game_3d::Anima
     const RECORDS: &[(u64, &[u8])] = include!(concat!(env!("OUT_DIR"), "/records.rs"));
     let assets = ModelAssets::new(Shelf::default(), CATALOGUE).expect("baked Rainharp catalogue");
     let (solids, animation) = solids
-        .animated_models(assets, 1, ROWS)
+        .animated_models(assets, 2, ROWS)
         .expect("skin palette");
     renderer.add(solids);
     let mut arrival = animation
@@ -80,7 +83,7 @@ pub fn blend(s: &Walk) -> (&'static str, &'static str, f32) {
     }
 }
 
-pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
+fn unarmed(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     let name = match s.quest.action {
         Action::Draw => "upwell",
         Action::Swing => "sweep",
@@ -92,6 +95,26 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     };
     (name, name, 1., s.quest.frame as f32)
 }
+pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
+    let (a, b, w, phase) = unarmed(s);
+    let armed = |clip: &'static str| {
+        if s.quest.fighting() || s.quest.released() && s.quest.age < 55 {
+            match clip {
+                "rest" => "dawn-rest",
+                "hero-gait" => "dawn-hero-gait",
+                "hero-jog" => "dawn-hero-jog",
+                "hero-run" => "dawn-hero-run",
+                "upwell" => "dawn-upwell",
+                "sidestep" => "dawn-sidestep",
+                _ => clip,
+            }
+        } else {
+            clip
+        }
+    };
+    (armed(a), armed(b), w, phase)
+}
+
 pub fn placement(s: &Walk) -> Pose {
     Pose {
         translation: s.position,
@@ -120,7 +143,7 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
     let speed = s.velocity.length() / stride(s.gait);
     let (a, b, weight, tick) = motion(s);
     let clip = |name| {
-        if name == "rest" {
+        if matches!(name, "rest" | "dawn-rest") {
             cycle(name, (s.ticks % 240) as f32, 1.)
         } else {
             cycle(
@@ -140,6 +163,96 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
         .look(Place(placement(s)))
         .look(ModelLook::of(Model::named("traveller.glb")))
         .look(Animate(animation));
+    if let Some((pose, action)) = ashbound(s) {
+        let run = |(name, frame, speed)| cycle(name, frame, speed);
+        let animation =
+            LIB.with(|lib| blend_runs(lib, run(action.first), run(action.second), action.weight));
+        out.instance("Ashbound")
+            .look(Place(pose))
+            .look(ModelLook::of(Model::named("ashbound.glb")))
+            .look(Animate(animation));
+    }
+}
+
+type Sample = (&'static str, f32, f32);
+
+pub struct Performance {
+    pub first: Sample,
+    pub second: Sample,
+    pub weight: f32,
+}
+
+// The second pose eases in as the Ashbound pulls back its arm. At the
+// eighth tick of Sweep, clip frame 26 coincides with the danger arc.
+pub fn ashbound(s: &Walk) -> Option<(Pose, Performance)> {
+    let q = s.quest;
+    if !(q.fighting() || q.released() && q.clock < 55) {
+        return None;
+    }
+    let f = q.clock as f32;
+    let mut p = q.hart;
+    let mut scale = 1.53;
+    let idle = ("idle", (s.ticks % 120) as f32, 1.);
+    let fade = |first, second, weight| Performance {
+        first,
+        second,
+        weight,
+    };
+    let one = |sample| fade(sample, sample, 0.);
+    let spent = ("stagger", 21., 0.);
+    let action = match q.beat {
+        Beat::Rise => {
+            p.y -= 2.85 * (1. - ease(0., 60., f));
+            one(idle)
+        }
+        Beat::Paw => fade(idle, ("ash-rush", 0., 0.), ease(5., 72., f)),
+        Beat::Rush => {
+            let speed = 0.246 * 60. / (scale * 4.38);
+            fade(
+                ("ash-rush", (f * speed) % 60., speed),
+                spent,
+                1. - ease(0., 2.15, q.run),
+            )
+        }
+        Beat::Coil => fade(
+            idle,
+            ("ash-low", 18. * ease(0., 65., f), 0.),
+            ease(0., 25., f),
+        ),
+        Beat::Sweep => fade(("ash-low", 18. + f, 1.), spent, ease(13., 25., f)),
+        Beat::Tired => one((
+            "stagger",
+            21. + 1.8 * exact_game_core::math::sin(f * 0.069),
+            0.,
+        )),
+        Beat::Open => one((
+            "stagger",
+            21. - 11. * ease(0., 30., f) + 1.3 * exact_game_core::math::sin(f * 0.092),
+            0.,
+        )),
+        Beat::Break => fade(
+            ("stagger", (10. + f * 0.55).min(33.), 0.55),
+            idle,
+            ease(24., 48., f),
+        ),
+        Beat::Leap => {
+            // The first key of fall matches key 16 of stagger.
+            scale *= 1. - 0.999 * ease(32., 55., f);
+            if f < 13. {
+                one(("stagger", 10. + 6. * ease(0., 13., f), 0.))
+            } else {
+                one(("fall", ((f - 13.) * 0.71).min(33.), 0.))
+            }
+        }
+    };
+    Some((
+        Pose {
+            translation: p,
+            rotation: Quat::from_axis_angle(Vec3::Y, PI - q.facing),
+            scale: Vec3::ONE * scale,
+        },
+        action,
+    ))
 }
 
 fn blend_runs(lib: &Library, a: Playing, b: Playing, weight: f32) -> FrameClips {
@@ -164,17 +277,91 @@ mod tests {
     use crate::{Args, TheGame, IDENTITY, SEED};
     use exact_game_core::{InputEvent, InputKind, Player, Settings, Sim, Size, Tick, View, ViewId};
 
+    fn joint(name: &str) -> u32 {
+        const RECORDS: &[(u64, &[u8])] = include!(concat!(env!("OUT_DIR"), "/records.rs"));
+        RECORDS
+            .iter()
+            .find_map(|(_, bytes)| {
+                let model = exact_game_asset::animation::AnimatedModel::read(bytes).unwrap();
+                (0..model.node_count()).find(|&n| model.node(n).unwrap().name == name)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn upwell_follows_the_palm_and_leaves_dawn_on_both_contact_ticks() {
+        let mut sim = Sim::new::<TheGame>(
+            Args {
+                fight_test: true,
+                ..Args::default()
+            },
+            SEED,
+            IDENTITY,
+        )
+        .unwrap();
+        let mut renderer = Renderer::for_post(Default::default(), 1, 1);
+        let mut view = View::new(
+            ViewId(0),
+            Size {
+                width: 960.,
+                height: 540.,
+            },
+            1.,
+        )
+        .lit();
+        let animation = crate::scene::register(&mut renderer);
+        let blade = joint("Dawn");
+        let wrist = joint("Wrist.R");
+        let mut hits = 0;
+        let mut cast_ticks = 0;
+        for _ in 0..745 {
+            renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
+            let s = *sim.world().resource::<Walk>();
+            if s.quest.action != Action::Draw
+                && (s.quest.action != Action::Swing || s.quest.frame != crate::quest::CONTACT)
+            {
+                continue;
+            }
+            let (owner, _) = sim
+                .looks()
+                .instances::<ModelLook>()
+                .find(|(_, look)| look.model == Model::named("traveller.glb"))
+                .unwrap();
+            let at = |i, p| {
+                animation
+                    .node(None, owner, (sim.tick(), 1.), i)
+                    .unwrap()
+                    .point(p)
+            };
+            let palm = at(wrist, Vec3::new(0., -0.047, 0.035));
+            assert!((palm - at(blade, Vec3::ZERO)).length() < 0.001);
+            let water = crate::ward::stream(&s).unwrap().0;
+            if s.quest.action == Action::Draw {
+                assert!(
+                    (placement(&s).transform(palm) - water).length() < 0.002,
+                    "palm {:?} water {:?} at {}",
+                    placement(&s).transform(palm),
+                    water,
+                    s.quest.frame
+                );
+                cast_ticks += 1;
+                continue;
+            }
+            let tip = placement(&s).transform(at(blade, Vec3::new(0., 0., 1.14)));
+            assert!(
+                (tip - water).length() < 0.002,
+                "tip {tip:?} stream {water:?}"
+            );
+            hits += 1;
+        }
+        assert_eq!(hits, 2);
+        assert_eq!(cast_ticks, 76);
+    }
+
     #[test]
     fn exact_interpolates_the_boot_across_contact_and_keeps_height_between_paces() {
-        const RECORDS: &[(u64, &[u8])] = include!(concat!(env!("OUT_DIR"), "/records.rs"));
-        let model = exact_game_asset::animation::AnimatedModel::read(RECORDS[0].1).unwrap();
-        let node = |name| {
-            (0..model.node_count())
-                .find(|&n| model.node(n).unwrap().name == name)
-                .unwrap()
-        };
-        let head = node("Head");
-        let boot = node("Boot.R");
+        let head = joint("Head");
+        let boot = joint("Boot.R");
         let mut sim = Sim::new::<TheGame>(Args::default(), SEED, IDENTITY).unwrap();
         let mut renderer = Renderer::for_post(Default::default(), 1, 1);
         let mut view = View::new(

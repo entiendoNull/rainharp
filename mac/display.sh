@@ -1,21 +1,29 @@
 #!/bin/bash
-# Link the observer into a separate copy. Keep it out of Rainharp.app.
+# Keep the observer in a separate bundle and give it the normal Mac launch path.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . ./mac/toolchain.sh
 pin=$(git -C engine rev-parse HEAD)
 dir="$(mktemp -d "$PWD/target/display.XXXXXX")"
 echo "$dir"
+app="$dir/Rainharp Timing.app"
+mkdir -p "$app/Contents/MacOS"
+cp mac/Info.plist "$app/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string local.rainharp.timing "$app/Contents/Info.plist"
 xcrun clang -O2 -fobjc-arc -c mac/display.m -o "$dir/display.o"
 cargo rustc --release --locked --target-dir "target/$pin" --bin rainharp -- -C "link-arg=$dir/display.o"
-cp "target/$pin/release/rainharp" "$dir/observed"
+cp "target/$pin/release/rainharp" "$app/Contents/MacOS/Rainharp"
+cargo build --release --locked --target-dir "target/$pin" --bin rainharp
+status=0
 for route in "${@:-walk}"; do
     case "$route" in
         walk) mode=RAINHARP_WALK ;;
         fight) mode=RAINHARP_FIGHT ;;
         *) echo "fix: use ./mac/display.sh walk fight"; exit 1 ;;
     esac
-    caffeinate -di env "$mode=1" RAINHARP_DISPLAY="$dir/$route.tsv" "$dir/observed" \
-        --seconds "${SECONDS_TO_RECORD:-70}" --size 960x540 >"$dir/$route.log" 2>&1
-    python3 mac/display.py "$dir/$route.tsv"
+    touch "$dir/$route.log"
+    caffeinate -di open -W -n --stderr "$dir/$route.log" --env "$mode=1" \
+        --env "RAINHARP_DISPLAY=$dir/$route.tsv" "$app" --args --seconds "${SECONDS_TO_RECORD:-70}" --size 960x540
+    python3 mac/display.py "$dir/$route.tsv" || status=1
 done
+exit "$status"

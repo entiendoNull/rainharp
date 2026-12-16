@@ -5,7 +5,8 @@ import struct
 from pathlib import Path
 
 import numpy as np
-from motion import JOINTS, clips
+from dawn import GRIP, takes
+from motion import JOINTS
 
 
 def write(parts, path):
@@ -17,6 +18,9 @@ def write(parts, path):
         nodes.append({"name": name, "translation": offset, "rotation": [0.0, 0.0, 0.0, 1.0]})
         if parent is not None:
             nodes[parent].setdefault("children", []).append(i)
+    sword = len(nodes)
+    nodes[8]["children"] = [sword]
+    nodes.append({"name": "Dawn", "translation": GRIP, "rotation": [0, 0, 0, 1]})
     mesh_index = len(nodes)
     nodes.append({"name": "The traveller", "mesh": 0, "skin": 0})
     doc = {
@@ -48,8 +52,9 @@ def write(parts, path):
         doc["accessors"].append(attr)
         return len(doc["accessors"]) - 1
 
-    inv = np.tile(np.eye(4), (len(positions), 1, 1))
-    inv[:, 3, :3] = -positions
+    inv = np.tile(np.eye(4), (mesh_index, 1, 1))
+    inv[:sword, 3, :3] = -positions
+    inv[sword, 3, :3] = -positions[8] - GRIP
     doc["skins"] = [
         {
             "name": "Messenger",
@@ -73,14 +78,20 @@ def write(parts, path):
             "WEIGHTS_0": data(weight, "VEC4"),
         }
         material = len(doc["materials"])
-        metallic, rough = {"Gold": (0.57, 0.38), "Hair": (0.12, 0.48), "Wool": (0.02, 0.85)}.get(
-            mat, (0, 0.73)
-        )
+        metallic, rough = {
+            "Dawn": (0.52, 0.27),
+            "Gold": (0.57, 0.38),
+            "Hair": (0.12, 0.48),
+            "Wool": (0.02, 0.85),
+        }.get(mat, (0, 0.73))
         doc["materials"].append(
             {
                 "name": mat,
                 "doubleSided": True,
-                "pbrMetallicRoughness": {"metallicFactor": metallic, "roughnessFactor": rough},
+                "pbrMetallicRoughness": {
+                    "metallicFactor": metallic,
+                    "roughnessFactor": rough,
+                },
             }
         )
         doc["meshes"][0]["primitives"].append(
@@ -90,29 +101,40 @@ def write(parts, path):
                 "attributes": attrs,
             }
         )
-    for name, roots, rotations in clips():
+    for name, roots, rotations, blade in takes():
         time = data(np.arange(len(roots)) / 60, "SCALAR")
         clip = {"name": name, "channels": [], "samplers": []}
         doc["animations"].append(clip)
 
         def keys(node, prop, values, kind, clip=clip, time=time):
             clip["channels"].append(
-                {"sampler": len(clip["samplers"]), "target": {"node": node, "path": prop}}
+                {
+                    "sampler": len(clip["samplers"]),
+                    "target": {"node": node, "path": prop},
+                }
             )
             clip["samplers"].append(
                 {"input": time, "output": data(values, kind), "interpolation": "LINEAR"}
             )
 
         keys(0, "translation", roots, "VEC3")
-        if name == "rest":
+        if name in ("rest", "dawn-rest"):
             # A quick closure, brief pause and slower release as he turns.
             blink = np.interp(np.arange(len(roots)), [0, 69, 72, 73, 80, 240], [0, 0, 1, 1, 0, 0])
             for i, vertical in [(-2, -0.007), (-1, 0.003)]:
-                node = mesh_index + i
+                node = sword + i
                 rest = positions[node] - positions[2]
-                keys(node, "translation", rest + blink[:, None] * [0, vertical, 0.0007], "VEC3")
+                keys(
+                    node,
+                    "translation",
+                    rest + blink[:, None] * [0, vertical, 0.0007],
+                    "VEC3",
+                )
         for node, values in enumerate(rotations.transpose(1, 0, 2)):
             keys(node, "rotation", values, "VEC4")
+        if blade is not None:
+            keys(sword, "rotation", blade, "VEC4")
+        keys(sword, "scale", np.full((len(roots), 3), 0.001 if blade is None else 1.), "VEC3")
     doc["buffers"] = [{"byteLength": len(blob)}]
     j = json.dumps(doc, separators=(",", ":")).encode()
     j += b" " * (-len(j) % 4)

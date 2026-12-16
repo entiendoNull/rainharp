@@ -319,7 +319,7 @@ def check_drape(rotations, standing):
             assert depth.min() > 0.17, depth.min()
 
 
-def clips():
+def body_clips():
     for pace, (name, distance, support, *_) in enumerate([("rest", 0, 0), *GAITS], -1):
         frames = 240 if pace < 0 else 60
         roots, q = map(np.array, zip(*(pose(i / frames, pace) for i in range(frames + 1))))
@@ -335,15 +335,6 @@ def clips():
         yield name, roots, q
     for name, length in (("upwell", 38), ("sweep", 34), ("sidestep", 24)):
         roots, q = map(np.array, zip(*(gesture(name, i, length) for i in range(length + 1))))
-        if name == "sweep":
-            # Socket for the rod, at the base of the traveller's right palm.
-            rot = R.identity(len(q))
-            point = roots.copy()
-            for j in [0, 1, 6, 7, 8]:
-                if j:
-                    point += rot.apply(np.subtract(JOINTS[j][2], JOINTS[JOINTS[j][1]][2]))
-                rot = rot * R.from_quat(q[:, j])
-            (point + rot.apply([0, -0.047, 0.035])).astype("<f4").tofile("assets/hand.bin")
         yield name, roots, q
 
 

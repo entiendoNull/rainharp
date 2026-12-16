@@ -426,11 +426,17 @@ def build():
     keeper()
     group("@rain")
     orb("spray", (0, 0, 0), 1, shine, 6, 1, 1.6)
-    group("@rod")
-    tube("gold", [(0, -0.55, 0), (0, 0.81, 0), (0, 1.26, 0)], [0.021, 0.036, 0.014], gold, 9)
-    for k in (-1, 1):
-        curve("spray", [(0, 0.77, 0), (k * 0.123, 1.056, 0), (0, 1.38, 0)], 0.015, shine, 6)
-    orb("window", (0, 1.064, 0), 0.044, light, 8, 1.42)
+    group("@arc")
+    # Two hot threads across the front of the sweep, tapering at the ends.
+    for layer in (0, 1):
+        path, radii = [], []
+        for j in range(81):
+            u = j/80
+            a = (u - .5) * 3.54
+            r = 1 - .075*layer + .012*sin(a*7)
+            path.append((r*sin(a), r*cos(a), .1*layer - .16*sin(a) + .022*sin(5*a)))
+            radii.append(.001+(.009-.004*layer)*sin(pi*u)**.64)
+        tube("vein",path,radii,(1,.85,.39),6)
     group("@note")
     tube("spray", [(0, 0, 0), (0, -0.066, -0.45), (0, -0.021, -1.16)], [0.01, 0.026, 0.018], shine)
     orb("window", (0, 0, 0), 0.068, light, 9)

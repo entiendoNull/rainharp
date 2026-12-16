@@ -59,10 +59,12 @@ fn main() -> Result<(), String> {
     let mut poses = std::io::BufWriter::new(std::fs::File::create("target/walk.tsv").unwrap());
     let mut pipe = std::io::stdout().lock();
     let survey = std::env::var_os("RAINHARP_SURVEY").is_some();
+    // A Blender key covers two ticks. The quest film shows both of them.
+    let every_tick = std::env::var("RAINHARP_RATE").as_deref() == Ok("60");
     let mut previous = None;
     let mut joints = std::io::BufWriter::new(std::fs::File::create("target/ward.tsv").unwrap());
     for frame in 1..=frames {
-        for _ in 0..2 {
+        for subframe in 0..2 {
             while let Some((_, line)) = lines.next_if(|(at, _)| *at == world.sim().tick().0) {
                 let held::Line::Event(event) = line else {
                     return Err("fix: supply only input events".into());
@@ -71,6 +73,12 @@ fn main() -> Result<(), String> {
                 world.follow()?;
             }
             world.session.advance(1)?;
+            if !survey && (every_tick || subframe == 1) {
+                let Shown::Done(Some(pixels)) = world.draw(1., true, &mut |_| {})? else {
+                    return Err("fix: restore the offscreen Metal display".into());
+                };
+                pipe.write_all(&pixels).map_err(|e| e.to_string())?;
+            }
         }
         let s = *world.sim().world().resource::<Walk>();
         let event = (s.quest.stage, s.quest.beat, s.quest.life, s.quest.action);
@@ -104,7 +112,13 @@ fn main() -> Result<(), String> {
             .unwrap();
         };
         rainharp::ward::parts(&s, &mut joint);
-        rainharp::ward::water(&s, joint);
+        rainharp::ward::water(&s, &mut joint);
+        if let Some((pose, action)) = traveller::ashbound(&s) {
+            joint("@ashbound", 0, pose);
+            let (a, t, _) = action.first;
+            let (b, u, _) = action.second;
+            writeln!(joints, "{frame} clips 0 {a} {t} {b} {u} {}", action.weight).unwrap();
+        }
         let pose = s.camera().pose;
         let v = pose.translation;
         let q = pose.rotation;
@@ -129,13 +143,6 @@ fn main() -> Result<(), String> {
             s.portrait
         )
         .unwrap();
-        if survey {
-            continue;
-        }
-        let Shown::Done(Some(pixels)) = world.draw(1., true, &mut |_| {})? else {
-            return Err("fix: restore the offscreen Metal display".into());
-        };
-        pipe.write_all(&pixels).map_err(|e| e.to_string())?;
     }
     if survey {
         return Ok(());

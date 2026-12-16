@@ -34,19 +34,12 @@ pub fn keeper(s: &Walk) -> Pose {
 fn atan_diff(d: f32) -> f32 {
     exact_game_core::math::atan2(sin(d), cos(d))
 }
-pub fn staff(s: &Walk) -> Pose {
-    let f = s.quest.frame;
-    let bytes = include_bytes!("../assets/hand.bin");
+fn socket(s: &Walk, bytes: &[u8]) -> Vec3 {
     let v = |index: usize| {
-        let i = 12 * f as usize + 4 * index;
+        let i = 12 * s.quest.frame as usize + 4 * index;
         f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap())
     };
-    let t = f as f32;
-    let a = ease((t - 5.) / 15.);
-    let direction = yaw(1.38 - 3.1 * a) * pitch(0.61 - 0.95 * a);
-    let mut pose = traveller::placement(s).compose(at(Vec3::new(v(0), v(1), v(2)), direction));
-    pose.scale = pose.scale * (0.001 + ease(t / 6.) * ease((34. - t) / 9.));
-    pose
+    traveller::placement(s).transform(Vec3::new(v(0), v(1), v(2)))
 }
 pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     let q = s.quest;
@@ -58,9 +51,6 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     );
     lock.scale = Vec3::ONE * (1. - 0.997 * ease(q.flow as f32 / 63.));
     add("@lock", 0, lock);
-    if q.action == Action::Swing {
-        add("@rod", 0, staff(s))
-    }
     if q.playing() || (q.stage == Stage::Trail && q.age < 95) {
         let v = if q.playing() {
             1.
@@ -74,89 +64,40 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
         a.scale = Vec3::ONE * v;
         add("@note", 0, a);
     }
-    if !q.fighting() && !q.released() {
+    if q.fighting() && q.beat == Beat::Sweep && (3..=15).contains(&q.clock) {
+        let v = ease((q.clock as f32 - 2.) / 10.);
+        let size = 1.15 + 2.48 * v;
+        let fade = ease((16. - q.clock as f32) / 4.);
+        add(
+            "@arc",
+            0,
+            Pose {
+                translation: q.hart + Vec3::Y * (1.32 - 1.17 * v),
+                rotation: yaw(q.facing),
+                scale: Vec3::new(size, fade, size),
+            },
+        );
+    }
+    if !q.released() || q.clock < 34 {
         return;
     }
+    // A living spring emerges from the broken shell, turns and bounds
+    // out through the spray. The flash and water spiral bridge the change.
     let f = q.clock as f32;
-    let mut p = q.hart;
-    let mut face = q.facing;
-    let mut tilt = 0.;
-    let mut head = 0.038 * cos(t * 2.7);
-    let mut swing = 0.044 * sin(t * 2.);
-    let mut paw = 0.;
-    let mut stride = 0.;
-    let mut scale = 1.;
-    let mut lean = 0.;
-    match q.beat {
-        Beat::Rise => {
-            let u = ease(f / 65.);
-            p.y -= 2.2 * (1. - u);
-            head -= 0.66 * (1. - u);
-            tilt = 0.22 * sin(PI * u);
-            swing -= 0.52 * (1. - u);
-        }
-        Beat::Paw => {
-            let u = ease(f / 36.);
-            head -= 0.82 * u;
-            tilt -= 0.1 * u;
-            paw = (sin(f * 0.178).max(0.) * ease((76. - f) / 15.)) * 0.73;
-            swing += 0.115 * sin(f * 0.33) * paw;
-        }
-        Beat::Rush => {
-            head -= 0.87;
-            tilt -= 0.071;
-            stride = 1.;
-            lean = sin(f * 0.305);
-            p.y += 0.21 * lean.abs();
-            swing += 0.069 * lean;
-        }
-        Beat::Coil => {
-            let u = ease(f / 48.);
-            swing -= 1.09 * u;
-            head -= 0.36 * u;
-            tilt -= 0.12 * u;
-            paw = u * 0.61;
-        }
-        Beat::Sweep => {
-            swing += -1.09 + 2.55 * ease(f / 14.);
-            head -= 0.43;
-            tilt -= 0.13;
-            paw = 0.61 * (1. - ease(f / 13.));
-        }
-        Beat::Tired => {
-            head -= 0.88 + 0.066 * sin(t * 5.);
-            tilt -= 0.12;
-        }
-        Beat::Open => {
-            head += -0.88 + 1.14 * ease(f / 28.);
-            tilt += 0.1 * sin(f * 0.09);
-            swing += 0.21 * sin(f * 0.12);
-        }
-        Beat::Break | Beat::Leap => {
-            let release = q.beat == Beat::Leap;
-            let tick = if release {
-                (f - 3.).max(0.) * 0.36 + (f - 35.).max(0.) * 0.64
-            } else {
-                f
-            };
-            let bounce = sin(PI * (tick / 42.).min(1.));
-            tilt += 0.295 * bounce;
-            head += bounce * 0.27 + 0.15 * cos(tick * 0.26);
-            swing += 0.33 * sin(tick * 0.37) * bounce;
-            paw = 0.8 * bounce;
-            if release {
-                let u = ease((tick - 26.) / 36.);
-                let a = atan_diff(-0.49 - face);
-                face += a * u;
-                let run = (tick - 42.).max(0.);
-                stride = ease(run / 12.);
-                lean = sin(run * 0.18);
-                p += crate::forward(face) * (run * stride * 0.209);
-                p.y += (0.61 + 0.62 * lean) * stride;
-                scale = 1. - 0.999 * ease((run - 44.) / 30.);
-            }
-        }
-    }
+    let turn = ease((f - 54.) / 32.);
+    let face = q.facing + atan_diff(-0.49 - q.facing) * turn;
+    let run = (f - 71.).max(0.);
+    let stride = ease(run / 12.);
+    let lean = sin(run * 0.18);
+    let scale = ease((f - 33.) / 20.) * (1. - 0.999 * ease((run - 39.) / 29.));
+    let p = q.hart
+        + crate::forward(face) * (run * stride * 0.209)
+        + Vec3::Y * (0.61 + 0.62 * lean) * stride;
+    let bounce = sin(PI * ease((f - 34.) / 42.));
+    let tilt = 0.295 * bounce;
+    let head = 0.038 * cos(t * 2.7) + bounce * 0.27 + 0.15 * cos(f * 0.26);
+    let swing = 0.044 * sin(t * 2.) + 0.33 * sin(f * 0.37) * bounce;
+    let paw = 0.8 * bounce;
     let body = Pose {
         scale: Vec3::ONE * scale,
         ..at(
@@ -212,11 +153,10 @@ pub fn contact(s: &Walk) -> f32 {
 pub fn stream(s: &Walk) -> Option<(Vec3, Vec3, f32)> {
     let q = s.quest;
     let f = q.frame as f32;
-    let hand = s.position
-        + crate::right(s.heading) * 0.24
-        + crate::forward(s.heading) * 0.43
-        + Vec3::Y * 1.39;
     if q.action == Action::Draw {
+        let hands = include_bytes!("../assets/hand.bin");
+        let offset = if q.fighting() { hands.len() / 2 } else { 0 };
+        let hand = socket(s, &hands[offset..]);
         let target = q.target + Vec3::Y * if q.connected { 1.43 } else { 0.03 };
         let u = ease((f + 1.) / 17.);
         return Some((
@@ -226,7 +166,7 @@ pub fn stream(s: &Walk) -> Option<(Vec3, Vec3, f32)> {
         ));
     }
     if q.action == Action::Swing && (7..=24).contains(&q.frame) {
-        let tip = staff(s).transform(Vec3::new(0., 0., -1.24));
+        let tip = socket(s, include_bytes!("../assets/tip.bin"));
         let target = q.hart + Vec3::Y * 1.44;
         if (target - tip).length() <= 5.4 {
             return Some((

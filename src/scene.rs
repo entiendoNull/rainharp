@@ -357,7 +357,7 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
             Beat::Paw => (clock + 1.) / (WINDUP + 1) as f32,
             Beat::Rush => 1.,
             Beat::Coil => -(clock + 1.) / (SWEEP + 1) as f32,
-            Beat::Sweep => -1.,
+            Beat::Sweep => -ward::ease((17. - clock) / 5.),
             _ => 0.,
         }
     } else {

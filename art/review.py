@@ -110,10 +110,14 @@ def make(name, kind, folder, vertices, faces, colours, normals=None):
 
 
 channels = {}
+ash_clips = {}
 if quest:
-    camera("03  The shell", (35.8, -4.5, 2.45), (33.4, 1.3, 1.8))
+    camera("03  The Ashbound", (35.8, -4.5, 2.45), (33.4, 1.3, 1.8))
     for line in track.with_suffix(".ward.tsv").read_text().splitlines():
         tick, name, k, *values = line.split()
+        if name == "clips":
+            ash_clips[int(tick)] = values
+            continue
         channels.setdefault((name, k), {})[int(tick)] = list(map(float, values))
 parts = {}
 for name, k in channels:
@@ -211,90 +215,6 @@ import json
 
 import numpy as np
 
-glb = (base / "assets/traveller.glb").read_bytes()
-end = 20 + struct.unpack_from("<I", glb, 12)[0]
-doc = json.loads(glb[20:end])
-
-
-def data(index):
-    a = doc["accessors"][index]
-    v = doc["bufferViews"][a["bufferView"]]
-    return np.frombuffer(
-        glb,
-        dtype={5126: "<f4", 5123: "<u2", 5125: "<u4"}[a["componentType"]],
-        offset=end + 8 + v["byteOffset"],
-        count=a["count"] * {"VEC3": 3, "VEC4": 4, "SCALAR": 1}[a["type"]],
-    ).reshape(a["count"], -1)
-
-
-def z_up(p):
-    return Vector((p[0], -p[2], p[1]))
-
-
-rig = attach("Messenger", bpy.data.armatures.new("Traveller"), "The traveller")
-bpy.context.view_layer.objects.active = rig
-bpy.ops.object.mode_set(mode="EDIT")
-joints = doc["skins"][0]["joints"]
-bones = []
-parents = {}
-for i in joints:
-    n = doc["nodes"][i]
-    b = rig.data.edit_bones.new(n["name"])
-    bones.append(b)
-    if i in parents:
-        b.parent = bones[parents[i]]
-    b.head = z_up(n["translation"]) + (b.parent.head if b.parent else Vector((0, 0, 0)))
-    b.tail = b.head + Vector((0, 0.055, 0))
-    for j in n.get("children", []):
-        parents[j] = i
-bpy.ops.object.mode_set(mode="OBJECT")
-rig.scale = (1.09,) * 3
-names = [doc["nodes"][i]["name"] for i in joints]
-for part in doc["meshes"][0]["primitives"]:
-    kind = doc["materials"][part["material"]]["name"]
-    attrs = {k: data(v) for k, v in part["attributes"].items()}
-    p = attrs["POSITION"]
-    rgba = np.column_stack([attrs["COLOR_0"], np.ones(len(p))]).astype("f").ravel()
-    obj = make(
-        "Messenger",
-        kind,
-        "The traveller",
-        [z_up(v) for v in p],
-        data(part["indices"]).reshape(-1, 3).tolist(),
-        rgba,
-        [z_up(n) for n in attrs["NORMAL"]],
-    )
-    obj.parent = rig
-    groups_for_joint = [obj.vertex_groups.new(name=n) for n in names]
-    for i, (js, ws) in enumerate(zip(attrs["JOINTS_0"], attrs["WEIGHTS_0"])):
-        for idx, weight in zip(js, ws):
-            if weight > 0:
-                groups_for_joint[idx].add([i], float(weight), "REPLACE")
-    obj.modifiers.new(name="Skin", type="ARMATURE").object = rig
-
-tracks = {}
-for anim in doc["animations"]:
-    keys = {}
-    for c in anim["channels"]:
-        target = c["target"]
-        keys[target["node"], target["path"]] = data(anim["samplers"][c["sampler"]]["output"])
-    tracks[anim["name"]] = keys
-
-
-def sample(clip, node, path, tick):
-    values = tracks[clip].get((node, path))
-
-    def cast(v):
-        if path == "rotation":
-            return Quaternion((v[3], v[0], -v[2], v[1]))
-        return z_up(v)
-
-    if values is None:
-        return cast(doc["nodes"][node][path])
-    t = tick % (len(values) - 1)
-    k = int(t)
-    return blend(cast(values[k]), cast(values[k + 1]), t - k)
-
 
 def blend(a, b, t):
     return a.slerp(b, t) if isinstance(a, Quaternion) else a.lerp(b, t)
@@ -306,6 +226,120 @@ def animate(target, key, value):
     setattr(target, key, value)
     target.keyframe_insert(key, frame=frame)
 
+
+def actor(file, label, folder):
+    glb = (base / "assets" / file).read_bytes()
+    end = 20 + struct.unpack_from("<I", glb, 12)[0]
+    doc = json.loads(glb[20:end])
+
+    def data(index):
+        a = doc["accessors"][index]
+        v = doc["bufferViews"][a["bufferView"]]
+        return np.frombuffer(
+            glb,
+            dtype={5126: "<f4", 5123: "<u2", 5125: "<u4"}[a["componentType"]],
+            offset=end + 8 + v["byteOffset"],
+            count=a["count"] * {"VEC2": 2, "VEC3": 3, "VEC4": 4, "SCALAR": 1}[a["type"]],
+        ).reshape(a["count"], -1)
+
+    def z_up(p):
+        return Vector((p[0], -p[2], p[1]))
+
+    rig = attach(label, bpy.data.armatures.new(folder), folder)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="EDIT")
+    joints = doc["skins"][0]["joints"]
+    bones = {}
+    parents = {}
+    for i in joints:
+        n = doc["nodes"][i]
+        b = rig.data.edit_bones.new(n["name"])
+        bones[i] = b
+        if i in parents:
+            b.parent = bones[parents[i]]
+        b.head = z_up(n["translation"]) + (b.parent.head if b.parent else Vector((0, 0, 0)))
+        b.tail = b.head + Vector((0, 0.055, 0))
+        for j in n.get("children", []):
+            parents[j] = i
+    bpy.ops.object.mode_set(mode="OBJECT")
+    names = [doc["nodes"][i]["name"] for i in joints]
+    for part in doc["meshes"][0]["primitives"]:
+        kind = doc["materials"][part["material"]]["name"]
+        attrs = {k: data(v) for k, v in part["attributes"].items()}
+        p = attrs["POSITION"]
+        colours = attrs.get("COLOR_0")
+        if colours is None:
+            pigment = doc["materials"][part["material"]]["pbrMetallicRoughness"]["baseColorFactor"]
+            colours = np.tile(pigment[:3], (len(p), 1))
+        rgba = np.column_stack([colours, np.ones(len(p))]).astype("f").ravel()
+        obj = make(
+            label,
+            kind,
+            folder,
+            [z_up(v) for v in p],
+            data(part["indices"]).reshape(-1, 3).tolist(),
+            rgba,
+            [z_up(n) for n in attrs["NORMAL"]],
+        )
+        obj.parent = rig
+        groups_for_joint = [obj.vertex_groups.new(name=n) for n in names]
+        for i, (js, ws) in enumerate(zip(attrs["JOINTS_0"], attrs["WEIGHTS_0"])):
+            for idx, weight in zip(js, ws):
+                if weight > 0:
+                    groups_for_joint[idx].add([i], float(weight), "REPLACE")
+        obj.modifiers.new(name="Skin", type="ARMATURE").object = rig
+
+    tracks = {}
+    for anim in doc["animations"]:
+        keys = {}
+        for c in anim["channels"]:
+            target = c["target"]
+            keys[target["node"], target["path"]] = data(anim["samplers"][c["sampler"]]["output"])
+        tracks[anim["name"]] = keys
+
+    def sample(clip, node, path, tick):
+        values = tracks[clip].get((node, path))
+
+        def cast(v):
+            if path == "rotation":
+                return Quaternion((v[3], v[0], -v[2], v[1]))
+            if path == "scale":
+                return Vector((v[0], v[2], v[1]))
+            return z_up(v)
+
+        if values is None:
+            default = [0, 0, 0, 1] if path == "rotation" else [1, 1, 1]
+            return cast(doc["nodes"][node].get(path, default))
+        t = tick % (len(values) - 1)
+        k = int(t)
+        return blend(cast(values[k]), cast(values[k + 1]), t - k)
+
+    properties = set().union(*(keys.keys() for keys in tracks.values()))
+
+    def pose(first, t, second, u, mix):
+        for i, name in zip(joints, names):
+            b = rig.pose.bones[name]
+            for prop in ["rotation", "translation", "scale"]:
+                if (i, prop) not in properties:
+                    continue
+                value = blend(sample(first, i, prop, t), sample(second, i, prop, u), mix)
+                if prop == "translation":
+                    animate(b, "location", value - z_up(doc["nodes"][i]["translation"]))
+                elif prop == "scale":
+                    animate(b, "scale", value)
+                else:
+                    animate(b, "rotation_quaternion", value)
+
+    return rig, pose
+
+
+rig, traveller_pose = actor("traveller.glb", "Messenger", "The traveller")
+rig.scale = (1.09,) * 3
+if ash_clips:
+    enemy, enemy_pose = actor("ashbound.glb", "Ashbound rig", "Ashbound")
+    enemy.parent = parts["@ashbound", "0"]
+    for frame, (first, t, second, u, mix) in ash_clips.items():
+        enemy_pose(first, float(t), second, float(u), float(mix))
 
 rows = track.read_text().splitlines()
 for key, part in parts.items():
@@ -332,18 +366,7 @@ for row in rows:
     animate(player.data, "lens", 12.0 / math.tan(0.5 * angle))
     animate(rig, "location", (ax, ay, az))
     animate(rig, "rotation_euler", (0, 0, math.pi - heading))
-    for i, name in enumerate(names):
-        b = rig.pose.bones[name]
-        for prop in ["rotation", "translation"]:
-            if all((i, prop) not in tracks[key] for key in tracks):
-                continue
-            start = sample(first, i, prop, idle if first == "rest" else phase)
-            finish = sample(second, i, prop, phase)
-            value = blend(start, finish, mix)
-            if prop == "translation":
-                animate(b, "location", value - z_up(doc["nodes"][i]["translation"]))
-            else:
-                animate(b, "rotation_quaternion", value)
+    traveller_pose(first, idle if first in ("rest", "dawn-rest") else phase, second, phase, mix)
 scene.frame_end = len(rows)
 scene.frame_set(527 if quest else 86)
 bpy.context.view_layer.update()
@@ -367,11 +390,13 @@ quest_marks = [
     (416, "The cistern"),
     (458, "Rush"),
     (473, "Sidestep"),
+    (511, "Dawn and Upwell"),
     (527, "The open shell"),
     (550, "First seam"),
     (623, "Sweep"),
     (703, "Release"),
-    (738, "Bound"),
+    (733, "The hart"),
+    (748, "Bound"),
     (881, "First water"),
     (1115, "The stream"),
     (1254, "Home"),
@@ -405,7 +430,7 @@ scene["Review"] = (
 )
 if quest:
     scene["Review"] = (
-        "Space plays the Exact take. Frame 527 shows the exposed seams and frame 703 the break. Water, flying fragments, the light and sound finish in the Mac game."
+        "Space plays the Exact take. Frame 511 shows Dawn, 527 the exposed Ashbound, 703 the final strike and 733 the freed hart. Water, flying fragments, the light and sound finish in the Mac game."
     )
 bpy.context.view_layer.objects.active = player
 bpy.context.preferences.filepaths.save_version = 0

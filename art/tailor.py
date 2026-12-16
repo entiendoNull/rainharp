@@ -271,4 +271,7 @@ if __name__ == "__main__":
     elf = dict(np.load(sys.argv[2]))
     parts = {"Traveller": fit(elf, Path(sys.argv[1]))}
     parts.update(finery())
+    from dawn import blade
+
+    parts["Dawn"] = blade(Path(sys.argv[3]), Path(sys.argv[4]), len(JOINTS))
     write(parts, "assets/traveller.glb")

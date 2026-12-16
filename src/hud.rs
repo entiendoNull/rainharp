@@ -139,7 +139,7 @@ fn prompt(s: &Walk) -> (&'static str, &'static str) {
         return if !s.cast_range() {
             ("UPWELL", "Move a little closer")
         } else if q.fighting() && q.beat != Beat::Tired {
-            ("UPWELL", "Wait for the hart to tire")
+            ("UPWELL", "Wait for the Ashbound to tire")
         } else {
             ("UPWELL", "Left click to lift the water")
         };
@@ -167,13 +167,13 @@ fn prompt(s: &Walk) -> (&'static str, &'static str) {
         Stage::Trail if s.position.x > 25. => ("THE OLD CISTERN", "Step beyond the last arch"),
         Stage::Trail => ("", ""),
         Stage::Fight => match q.beat {
-            Beat::Rise => ("THE STONE HART", "Free the water trapped in its shell"),
-            Beat::Paw | Beat::Rush => ("THE STONE HART", "Q    Sidestep the charge"),
-            Beat::Coil | Beat::Sweep => ("THE STONE HART", "Q    Evade the antlers"),
-            Beat::Tired if !s.cast_range() => ("THE HART TIRES", "Move closer to cast Upwell"),
-            Beat::Tired => ("THE HART TIRES", "F    Draw the water from its shell"),
+            Beat::Rise => ("THE ASHBOUND", "A river spirit is trapped inside"),
+            Beat::Paw | Beat::Rush => ("THE ASHBOUND", "Q    Sidestep the charge"),
+            Beat::Coil | Beat::Sweep => ("THE ASHBOUND", "Q    Dodge the sweep"),
+            Beat::Tired if !s.cast_range() => ("THE ASHBOUND TIRES", "Move closer to cast Upwell"),
+            Beat::Tired => ("THE ASHBOUND TIRES", "F    Draw water from its shell"),
             Beat::Open if d > REACH => ("THE SEAM IS OPEN", "Close the distance"),
-            Beat::Open => ("THE SEAM IS OPEN", "Left click    Strike the seam"),
+            Beat::Open => ("THE SEAM IS OPEN", "Left click    Strike with Dawn"),
             Beat::Break => ("ONE SEAM REMAINS", "Wait for the next opening"),
             Beat::Leap => ("", ""),
         },

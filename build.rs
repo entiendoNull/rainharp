@@ -17,19 +17,22 @@ fn main() {
         "fix: check the mesh generator output above"
     );
     let output = path.parent().unwrap();
-    let path = "assets/traveller.glb";
-    let name = "traveller.glb";
-    println!("cargo:rerun-if-changed={path}");
-    let files = vec![(
-        name.into(),
-        fs::read(path).expect("fix: restore assets/traveller.glb"),
-    )];
-    let named = vec![Named {
-        path: name.into(),
-        kind: Kind::Model,
-        file: path.into(),
-        line: 0,
-    }];
+    let mut files = vec![];
+    let mut named = vec![];
+    for name in ["traveller.glb", "ashbound.glb"] {
+        let path = format!("assets/{name}");
+        println!("cargo:rerun-if-changed={path}");
+        files.push((
+            name.into(),
+            fs::read(&path).unwrap_or_else(|_| panic!("fix: restore {path}")),
+        ));
+        named.push(Named {
+            path: name.into(),
+            kind: Kind::Model,
+            file: path.into(),
+            line: 0,
+        });
+    }
     let inputs = Inputs {
         root: "assets".into(),
         files,
@@ -57,14 +60,15 @@ fn main() {
         .expect("write the baked clip lengths");
     fs::write(output.join("catalogue"), art.catalogue).expect("write the model catalogue");
     let mut records = String::new();
+    let mut rows = 0;
     for (digest, bytes) in art.records {
         let model = exact_game_asset::animation::AnimatedModel::read(&bytes)
-            .expect("fix: bake one skinned actor with vertex colours");
-        let rows = model.node_count() + model.joint_count();
-        fs::write(output.join("rows.rs"), rows.to_string()).unwrap();
+            .expect("fix: bake skinned actors with vertex colours");
+        rows = rows.max(model.node_count() + model.joint_count());
         let file = format!("{digest:016x}.model");
         fs::write(output.join(&file), &*bytes).expect("write a baked model");
         records.push_str(&format!("({digest}, include_bytes!(\"{file}\")),\n"));
     }
+    fs::write(output.join("rows.rs"), rows.to_string()).unwrap();
     fs::write(output.join("records.rs"), format!("&[\n{records}]")).expect("write model names");
 }
