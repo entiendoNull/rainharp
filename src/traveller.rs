@@ -229,14 +229,18 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
             .look(ModelLook::of(Model::named("rowan.glb")))
             .look(Animate(anim));
     }
-    crate::market::residents(s, |id, kind, pose, step, speed, w| {
+    crate::market::residents(s, |id, kind, pose, motion| {
         let idle = cycle(
             &format!("{kind}-rest"),
             ((s.ticks.wrapping_add(id as u32 * 37)) % 240) as f32,
             1.,
         );
-        let gait = cycle(&format!("{kind}-hero-gait"), step * 60., speed);
-        let anim = LIB.with(|lib| blend_runs(lib, idle, gait, w));
+        let action = cycle(
+            &format!("{kind}-{}", motion.clip),
+            motion.frame,
+            motion.rate,
+        );
+        let anim = LIB.with(|lib| blend_runs(lib, idle, action, motion.weight));
         out.instance(&format!("Citizen {id}"))
             .look(Place(pose))
             .look(ModelLook::of(Model::named(&format!("folk{kind}.glb"))))

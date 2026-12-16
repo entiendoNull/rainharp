@@ -26,6 +26,8 @@ def snapshots(size):
         assert any(row["on_screen"] and row["owner"].endswith(":Traveller") for row in report["seen"]),shot["name"]
         if shot["ticks"] in (814,940,1280,1440,3492):
             assert any(row["on_screen"] and row["owner"].endswith(":Rowan") for row in report["seen"]),shot["name"]
+        if shot["ticks"]==53:
+            assert not any(row["on_screen"] and ":Citizen " in row["owner"] for row in report["seen"])
         if shot["ticks"] in (724,814,940):
             assert sum(row["on_screen"] and ":Citizen " in row["owner"] for row in report["seen"])>=3,shot["name"]
         enemies = [row for row in report["seen"] if row["owner"].endswith(":Ashbound")]

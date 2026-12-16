@@ -364,8 +364,8 @@ for k, keys in residents.items():
     kind = next(iter(keys.values()))[0]
     citizen, stride = actor(f"folk{kind}.glb", "Resident " + k, "Silk market")
     citizen.parent = parts["@resident", k]
-    for frame, (_, idle, t, mix) in keys.items():
-        stride(kind + "-rest", float(idle), kind + "-hero-gait", float(t), float(mix))
+    for frame, (_, idle, clip, t, mix) in keys.items():
+        stride(kind + "-rest", float(idle), kind + "-" + clip, float(t), float(mix))
 if ash_clips:
     enemy, enemy_pose = actor("ashbound.glb", "Ashbound rig", "Ashbound")
     enemy.parent = parts["@ashbound", "0"]
@@ -422,6 +422,8 @@ if quest:
     grip.rotation_quaternion = (-offset).to_track_quat("-Z", "Y")
     stance = camera("05  Dawn | at ease", (173.66, -1.19, 1.26), (172.43, 1.98, 0.971))
     stance.data.lens = 36
+    neighbours = camera("06  Market conversation", (36.99, 1.14, 1.43), (34.68, 3.92, 1.12))
+    neighbours.data.lens = 46
 scene.frame_set(470 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
@@ -509,6 +511,22 @@ if quest:
         "Space plays the Exact take. Frame 470 shows the rider in the silk market. Scrub 424–445 to mount, 952–985 for the draw and 1205 for deflection. Frame 1291 shows the last strike. Water, flying fragments, the light and sound finish in the Mac game."
     )
 bpy.context.view_layer.objects.active = player
+if quest:
+    # Share the animated objects while keeping the quest's camera cuts out of the close-up.
+    market = bpy.data.scenes.new("Rainharp | Silk Market")
+    for child in scene.collection.children:
+        market.collection.children.link(child)
+    market.world = scene.world
+    market.view_settings.exposure = scene.view_settings.exposure
+    market.render.fps = scene.render.fps
+    market.camera = neighbours
+    market.frame_start, market.frame_end = 330, 594
+    market.frame_set(381)
+    market["Review"] = (
+        "Play the conversation with Space. Switch scenes to The missing note for the whole quest."
+    )
+    bpy.context.window.scene = market
+    bpy.context.view_layer.objects.active = neighbours
 bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(
     filepath=str(output / ("Rainharp-Quest.blend" if quest else "Rainharp-Hero.blend"))

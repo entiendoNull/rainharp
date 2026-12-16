@@ -52,7 +52,11 @@ def mounted():
 def reduce_part(part, cell):
     p, n, c, w, tri = part
     # Weld within one material and one joint only. Keep the two sides of the mantle.
-    group = np.column_stack((np.round(p / cell), w.argmax(1)))
+    joint = w.argmax(1)
+    # Keep the outline of ears and open fingers legible across the street.
+    fine = np.isin(joint, [2, 8, 14]) if cell < 0.03 else np.zeros(len(joint), dtype=bool)
+    step = np.where(fine, 0.011, cell)
+    group = np.column_stack((np.round(p / step[:, None]), joint))
     _, ix = np.unique(group, axis=0, return_inverse=True)
     ix = ix.ravel()
     tri = ix[tri.reshape(-1, 3)]
@@ -71,11 +75,62 @@ def reduce_part(part, cell):
     return average(p), n, average(c), average(w), tri
 
 
+def exchange(rest, kind):
+    # The clavicle leads the elbow. Fingers turn out as the palm opens, then
+    # settle last. Both ends are exactly the idle pose, including the boots.
+    from motion import smooth
+
+    roots, rotations = rest
+    for name in ("speak", "reply", "listen"):
+        q = rotations.copy()
+        for tick, frame in enumerate(q):
+
+            def pulse(start, peak, hold, end, tick=tick):
+                return smooth((tick - start) / (peak - start)) * smooth((end - tick) / (end - hold))
+
+            def move(joint, yaw=0, pitch=0, roll=0, frame=frame):
+                frame[joint] = (R.from_quat(frame[joint]) * angles(yaw, pitch, roll)).as_quat()
+
+            if name == "listen":
+                nod = pulse(88, 103, 105, 124) + 0.46 * pulse(122, 133, 135, 152)
+                turn = pulse(38, 76, 121, 184)
+                move(2, (-1) ** kind * turn * 5.8, 7.1 * nod, turn * 2.7)
+                move(1, pitch=1.6 * turn)
+                move(7, pitch=-4.5 * turn)
+                continue
+            hand = 1 if (kind % 2 == 0) == (name == "speak") else -1
+            near, far = (12, 6) if hand > 0 else (6, 12)
+            if name == "speak":
+                phrase = pulse(13, 54, 104, 161)
+                accent = pulse(38, 66, 72, 93) + 0.71 * pulse(90, 112, 119, 150)
+                other = pulse(62, 95, 115, 149) * 0.32
+            else:
+                phrase = pulse(29, 73, 109, 144) + 0.31 * pulse(157, 181, 187, 214)
+                accent = pulse(64, 88, 96, 123)
+                other = pulse(49, 83, 98, 132) * 0.72
+            move(1, hand * 4.6 * phrase, 1.3 * accent, -hand * 1.35 * phrase)
+            move(2, -hand * 6.2 * phrase, 4.2 * accent - 2.7 * phrase, hand * 3.1 * accent)
+            move(
+                near,
+                -hand * 9 * phrase,
+                -11 * phrase - 4.9 * accent,
+                hand * (5 * phrase + 4 * accent),
+            )
+            move(near + 1, -hand * 11 * phrase, -44 * phrase - 11 * accent, hand * 2.6 * accent)
+            move(near + 2, hand * 22 * phrase, -9 * phrase + 14 * accent, hand * 18 * accent)
+            move(far, hand * 11 * other, -11 * other, -hand * 5 * other)
+            move(far + 1, hand * 7 * other, -48 * other, 0)
+            move(far + 2, -hand * 25 * other, -11 * other, hand * 8 * other)
+        assert np.allclose(q[[0, -1]], rotations[[0, -1]])
+        assert np.allclose(q[:, [0, 3, 4, 5, 9, 10, 11]], rotations[:, [0, 3, 4, 5, 9, 10, 11]])
+        yield name, roots, q
+
+
 def citizens(parts):
     small = {
-        k: reduce_part(v, 0.029 if k == "Traveller" else 0.042)
+        k: reduce_part(v, 0.025 if k == "Traveller" else 0.033)
         for k, v in parts.items()
-        if k not in ("Dawn", "Gold")
+        if k not in ("Dawn", "Gold", "Leather")
     }
     clips = [(n, r, q) for n, r, q in body_clips() if n in ("hero-gait", "rest")]
     for i, (fabric, hair, sash) in enumerate(
@@ -96,7 +151,7 @@ def citizens(parts):
                 if i % 2:
                     skirt = (y > 0.56) & (y < 0.93) & (abs(p[:, 0]) < 0.24)
                     p[skirt, 1] -= 0.16 * np.clip((0.93 - y[skirt]) / 0.36, 0, 1)
-                c[y > 1.39] *= [1, 0.77, 1.06, 0.65][i]
+                c[(y > 1.39) | (w[:, 8] + w[:, 14] > 0.3)] *= [1, 0.77, 1.06, 0.65][i]
             elif mat == "Hair":
                 c = np.array(hair) * (0.3 + 1.4 * c.mean(1, keepdims=True))
                 if i % 2:
@@ -111,7 +166,7 @@ def citizens(parts):
         write(
             outfit,
             f"assets/folk{i}.glb",
-            [(f"{i}-{n}", r, q, None) for n, r, q in clips],
+            [(f"{i}-{n}", r, q, None) for n, r, q in [*clips, *exchange(clips[0][1:], i)]],
         )
 
 
@@ -129,7 +184,9 @@ if __name__ == "__main__":
         "Traveller": fit(dict(np.load(elf)), source / "elf-rigged.glb"),
         **finery(),
     }
-    citizens(parts)
+    citizens(
+        {**parts, "Traveller": fit(dict(np.load(elf)), source / "elf-rigged.glb", gloves=False)}
+    )
     parts["Dawn"] = blade(source / "fantasy-sword.glb", source / "fantasy-sword.npz", len(JOINTS))
     write(parts, "assets/traveller.glb", chain(takes(), mounted()))
     copyfile(rime / "assets/rowan.glb", "assets/rowan.glb")

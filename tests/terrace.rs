@@ -150,7 +150,7 @@ fn the_keeper_has_the_opening_terrace_to_herself() {
         s.ticks = tick;
         s.position.x = 35.;
         let mut count = 0;
-        rainharp::market::residents(&s, |_, _, pose, _, _, _| {
+        rainharp::market::residents(&s, |_, _, pose, _| {
             assert!(
                 pose.translation.x > 23.,
                 "resident at {:?}",
@@ -160,4 +160,21 @@ fn the_keeper_has_the_opening_terrace_to_herself() {
         });
         assert!(count >= 20);
     }
+}
+
+#[test]
+fn the_market_has_walking_routes_and_seven_neighbours_who_stop_to_talk() {
+    let mut walk = rainharp::Walk::default();
+    walk.position.x = 29.;
+    let mut first = [None; 24];
+    let mut moves = [false; 24];
+    for tick in (0..1350).step_by(30) {
+        walk.ticks = tick;
+        rainharp::market::residents(&walk, |i, _, p, _| {
+            let at = first[i].get_or_insert(p.translation);
+            moves[i] |= (*at - p.translation).length() > 0.03;
+        });
+    }
+    assert!(first.iter().all(Option::is_some));
+    assert_eq!(moves.into_iter().filter(|v| *v).count(), 17);
 }

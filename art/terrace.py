@@ -1,9 +1,9 @@
 import sys
-import reach
 from math import cos, pi, sin, tau
 from random import choice, seed
 from random import uniform as rand
 
+import reach
 from grove import (
     bark,
     copper,

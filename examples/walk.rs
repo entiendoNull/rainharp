@@ -116,10 +116,10 @@ fn main() -> Result<(), String> {
         rainharp::ward::water(&s, &mut joint);
         joint("@messenger", 0, traveller::placement(&s));
         let mut people = Vec::new();
-        rainharp::market::residents(&s, |id, kind, pose, step, _, weight| {
+        rainharp::market::residents(&s, |id, kind, pose, motion| {
             joint("@resident", id, pose);
             if frame % 4 == 1 {
-                people.push((id, kind, step, weight));
+                people.push((id, kind, motion));
             }
         });
         if let Some((pose, action)) = traveller::ashbound(&s) {
@@ -128,12 +128,12 @@ fn main() -> Result<(), String> {
             let (b, u, _) = action.second;
             writeln!(joints, "{frame} clips 0 {a} {t} {b} {u} {}", action.weight).unwrap();
         }
-        for (id, kind, step, weight) in people {
+        for (id, kind, motion) in people {
             let idle = s.ticks.wrapping_add(id as u32 * 37) % 240;
             writeln!(
                 joints,
-                "{frame} resident {id} {kind} {idle} {} {weight}",
-                step * 60.
+                "{frame} resident {id} {kind} {idle} {} {} {}",
+                motion.clip, motion.frame, motion.weight
             )
             .unwrap();
         }

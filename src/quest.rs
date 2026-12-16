@@ -640,6 +640,15 @@ pub fn walkable(prev: Vec3, next: Vec3) -> Vec3 {
     let mid = road(x);
     try_point(Vec3::new(x, 0., next.z.clamp(mid - 4.65, mid + 4.65)));
     let mut next = best;
+    if (32. ..48.).contains(&next.x) {
+        for &(x, z) in crate::market::NEIGHBOURS {
+            let p = Vec3::new(x, 0., z);
+            let d = next - p;
+            if d.length() < 0.66 {
+                next = p + d.normalize_or_zero() * 0.66;
+            }
+        }
+    }
     for (x, z, r) in [
         (-2.55, -3.35, 1.02),
         (34., -7.37, 1.53),
