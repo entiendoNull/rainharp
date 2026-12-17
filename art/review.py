@@ -403,7 +403,7 @@ if quest or hall:
 else:
     rig.scale = (1.09,) * 3
 if rowan_clips:
-    horse, horse_pose = actor("rowan.glb", "Rowan", "The bay")
+    horse, horse_pose = actor("rowan.glb", "Horse", "The horse")
     horse.parent = parts["@tack", "0"]
     for frame, (first, t, second, u, mix) in rowan_clips.items():
         horse_pose(first, float(t), second, float(u), float(mix))
@@ -478,11 +478,11 @@ if quest:
 if pasture:
     side = camera("07  The saddle", (-3.15, 1.66, 1.82), (0, 0.12, 1.91))
     side.data.lens = 48
-    whole = camera("08  Rowan", (-4.2, 0.64, 1.45), (0, -0.17, 1.28))
+    whole = camera("08  The horse", (-4.2, 0.64, 1.45), (0, -0.17, 1.28))
     whole.data.lens = 33
     for shot in (side, whole):
         shot.parent = parts["@tack", "0"]
-scene.frame_set(1236 if steel else 1304 if pasture else 944 if hall else 1112 if quest else 86)
+scene.frame_set(1236 if steel else 1304 if pasture else 944 if hall else 1106 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -511,15 +511,16 @@ quest_marks = [
     (1040, "Weight returns to the ground"),
     (1054, "The patrol"),
     (1061, "Aim Upwell"),
-    (1070, "The loaded shoulder"),
-    (1073, "Talons at contact"),
+    (1063, "The loaded shoulder"),
+    (1067, "Talons at contact"),
     (1074, "Cancel"),
-    (1102, "Sunburst"),
-    (1113, "Load the lead foot"),
-    (1118, "Veil at full extension"),
-    (1122, "Bring the rear boot through"),
-    (1138, "Veil catches the return"),
-    (1162, "Upwell"),
+    (1096, "Sunburst"),
+    (1108, "Load the lead foot"),
+    (1112, "Veil stops the charge"),
+    (1113, "Veil at full extension"),
+    (1117, "Bring the rear boot through"),
+    (1123, "Veil catches the claw"),
+    (1156, "Upwell"),
     (1185, "Cut across the opening"),
     (1201, "Take the second grip"),
     (1216, "High hold"),
@@ -531,9 +532,14 @@ quest_marks = [
 ]
 if steel:
     quest_marks = quest_marks[:13] + [
+        (1063, "The loaded shoulder"),
+        (1067, "Talons at contact"),
         (1089, "Forehand"),
         (1106, "Return cut"),
         (1141, "First foe falls"),
+        (1181, "Sidestep"),
+        (1185, "Claw passes by"),
+        (1193, "Step back into reach"),
         (1204, "Plant"),
         (1210, "Wind up"),
         (1217, "Pivot"),
@@ -613,11 +619,11 @@ if hall:
     )
 if quest:
     scene["Review"] = (
-        "Play the shield step from 1112. Scrub to 1070 for the sweep and 1138 for the block. The finishing blow lands at 1230. The game renders the wind, spell light, shield and score."
+        "Play the shield step from 1106. Scrub to 1067 for the sweep and 1112 for the block. The finishing blow lands at 1230. The game renders the wind, spell light, shield and score."
     )
 if steel:
     scene["Review"] = (
-        "Play from 1203 for the turn. Watch the grip at 1231, the high free hand and bent knee at 1236 and the cape settling at 1251. The game adds the air, dust and smoke."
+        "Play from 1181 for the sidestep or 1203 for the turn. Watch the grip at 1231, the high free hand and bent knee at 1236 and the cape settling at 1251. The game adds the air, dust and smoke."
     )
 bpy.context.view_layer.objects.active = player
 if quest:
@@ -632,7 +638,7 @@ if quest:
     market.frame_start, market.frame_end = 330, 594
     market.frame_set(381)
     market["Review"] = (
-        "Play the conversation with Space. Switch scenes to The east road for Rowan and the mountain road."
+        "Play the conversation with Space. Switch scenes to The east road for the horse and the mountain road."
     )
     bpy.context.view_layer.objects.active = side if pasture else player
     if pasture:
