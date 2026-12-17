@@ -23,8 +23,13 @@ def strokes():
             centre, chest = chest_pose(root, frame)
             look = angles(side * (21 - 13 * slide), 5 + 13 * slide, -side * 4)
             frame[2] = mix(R.from_quat(frame[2]), chest.inv() * look, lean).as_quat()
-            for k in (15, 19, 23):
-                frame[k] = (angles(side * 9 * lean, -tilt * lean) * R.from_quat(frame[k])).as_quat()
+            # Keep the yoke with the shoulders. Let the hem settle behind
+            # the belt as the chest comes forward to meet the horse.
+            for k in (15, 19):
+                turn = angles(side * 4 * lean, (15 - tilt) * lean)
+                frame[k] = (turn * R.from_quat(frame[k])).as_quat()
+                frame[k + 2] = (angles(0, -6 * lean) * R.from_quat(frame[k + 2])).as_quat()
+            frame[23] = (angles(-side * 8 * lean, -9 * lean) * R.from_quat(frame[23])).as_quat()
             if reach == 0:
                 continue
             # The heel of the palm crosses from the mane to the widening
