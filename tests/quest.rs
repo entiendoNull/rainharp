@@ -111,6 +111,36 @@ fn hiding_prompts_keeps_the_split_hud_through_the_ride() {
 }
 
 #[test]
+fn resting_beside_rowan_gives_one_stroke_and_movement_interrupts_it() {
+    let mut sim = begin();
+    hold(&mut sim, "right", 522);
+    hold(&mut sim, "back", 11);
+    sim.step(36);
+    let at = state(&sim).position;
+    let touching = |s: &Sim| rainharp::traveller::motion(&state(s)).1 == "stroke-left";
+    sim.step(420);
+    assert!((state(&sim).position - at).length() < 0.005);
+    for _ in 0..360 {
+        if touching(&sim) {
+            break;
+        }
+        sim.step(1);
+    }
+    assert!(
+        touching(&sim),
+        "no greeting from {at:?} at {:?}",
+        state(&sim).position
+    );
+    sim.step(71);
+    assert!(touching(&sim) && state(&sim).horse_motion().weight > 0.1);
+    let foot = state(&sim).position;
+    hold(&mut sim, "forward", 8);
+    assert!(!touching(&sim) && (state(&sim).position - foot).length() > 0.2);
+    sim.step(900);
+    assert!(!touching(&sim));
+}
+
+#[test]
 fn the_market_is_peaceful_and_has_room_to_explore_both_sides() {
     let mut s = begin();
     hold(&mut s, "right", 586);

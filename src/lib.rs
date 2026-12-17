@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x64ca_81b3_d6c0_bdb1,
+    logic: 0x64ca_81b3_d6c0_bdb2,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -169,7 +169,11 @@ impl Walk {
             p.held("walk"),
         );
         self.intents(input, wish, demo, cues);
-        if riding {
+        let greeting = self.greet(
+            riding || wish.length_squared() > 0. || p.pressed("use") || p.pressed("cancel"),
+            cues,
+        );
+        if riding || greeting {
             self.resolve(cues);
             self.arm_length = self.camera_arm().4.min(self.arm_length + 0.036);
             return;
@@ -606,6 +610,7 @@ impl Game for TheGame {
                 "ash" => 0.31,
                 "gather" | "ward" => 0.57,
                 "deflect" => 0.32,
+                "exhale" => 0.26,
                 "wings" => 0.32,
                 "stone" => 0.32,
                 "downbeat" => 0.41,

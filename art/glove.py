@@ -115,7 +115,14 @@ def finger_keys(clip, count):
         yield from fist(count)
         return
     for left in (True, False):
-        if clip.startswith("mount-"):
+        if clip.startswith("stroke-"):
+            if left != (clip == "stroke-left"):
+                continue
+            amount = [
+                0.88 * smooth((t - 13) / 26) * smooth((146 - t) / 28)
+                for t in range(count)
+            ]
+        elif clip.startswith("mount-"):
             near = left == (clip == "mount-left")
             end = 74 if near else 47
             amount = [

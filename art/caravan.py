@@ -442,6 +442,7 @@ if __name__ == "__main__":
     parts["Dawn"] = blade(
         source / "fantasy-sword.glb", source / "fantasy-sword.npz", len(JOINTS)
     )
+    from greeting import strokes
     from mount import pivots, transitions
 
     ride = list(mounted())
@@ -454,6 +455,6 @@ if __name__ == "__main__":
     write(
         parts,
         "assets/traveller.glb",
-        chain(takes(), ride, mounts, pivots(next(body_clips())[1:])),
+        chain(takes(), ride, mounts, pivots(next(body_clips())[1:]), strokes()),
     )
     alert(rime / "assets/rowan.glb", Path("assets/rowan.glb"))

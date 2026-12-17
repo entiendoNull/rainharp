@@ -30,6 +30,7 @@ pub struct Rowan {
     pub trot: f32,
     phase: f32,
     idle: Idle,
+    pub(crate) greeting: Greeting,
 }
 impl Rowan {
     fn inward(&self) -> f32 {
@@ -124,9 +125,29 @@ impl Default for Rowan {
             trot: 0.,
             phase: 0.,
             idle: Idle::default(),
+            greeting: Greeting::default(),
         }
     }
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
+pub(crate) struct Greeting {
+    wait: u32,
+    spent: bool,
+    cooldown: u32,
+    pub stepping: bool,
+    pub frame: u32,
+    release: u32,
+}
+impl Greeting {
+    pub fn weight(self) -> f32 {
+        if self.release == 0 {
+            1.
+        } else {
+            ease(self.release as f32 / 8.)
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 struct Idle {
     rest: f32,
@@ -150,6 +171,8 @@ impl Walk {
         a.rest = (a.rest + 1. + 0.19 * sin(self.ticks as f32 * 0.0107)) % 720.;
         if (a.elapsed == 0 && a.blend > 0.)
             || r.approach
+            || r.greeting.stepping
+            || r.greeting.frame > 0
             || r.trot > 0.
             || busy
             || riding
@@ -273,7 +296,16 @@ impl Walk {
         };
         let rest = ("courser-rest", a.rest, 1.);
         let trot = ("courser-trot", phase, speed);
-        let (first, second, weight) = if a.blend > 0. {
+        let (first, second, weight) = if r.greeting.frame > 0 {
+            let t = r.greeting.frame as f32;
+            let nod = ease((t - 45.) / 37.) * ease((149. - t) / 48.);
+            let sample = if r.left { 32. } else { 448. };
+            (
+                rest,
+                ("courser-graze", sample, 0.),
+                0.38 * nod * r.greeting.weight(),
+            )
+        } else if a.blend > 0. {
             (
                 if moving > 0.01 { trot } else { rest },
                 ("courser-graze", a.graze, 1.),
@@ -414,6 +446,142 @@ impl Walk {
         }
         self.rowan.braking = false;
     }
+    fn step_to_rowan(&mut self, goal: Vec3, facing: f32, speed_limit: f32) -> bool {
+        let r = self.rowan;
+        let delta = goal - self.position;
+        let dist = delta.length();
+        if dist < 0.004 && (self.position - r.foot).length() < 0.004 {
+            self.velocity = Vec3::ZERO;
+            self.gait = 0.;
+            let remaining = quest::turn(self.heading, facing, 70_f32.to_radians()) - self.heading;
+            if r.pivot == 0 && remaining.abs() < 0.03 {
+                self.stride = 0.;
+                return true;
+            } else {
+                if r.pivot == 0 {
+                    self.rowan.turn = remaining;
+                }
+                let duration = if self.rowan.turn.abs() < 0.5 { 12 } else { 16 };
+                let phase = |i: u32| ease(i as f32 / duration as f32);
+                self.heading += self.rowan.turn * (phase(r.pivot + 1) - phase(r.pivot));
+                self.rowan.pivot = (r.pivot + 1) % duration;
+            }
+            return false;
+        }
+        let turn = if dist > 0.35 {
+            quest::angle(delta)
+        } else {
+            facing
+        };
+        self.heading = quest::turn(self.heading, turn, 0.108);
+        let speed = (self.gait + 0.19).min(speed_limit).min((10. * dist).sqrt());
+        let step = delta.normalize_or_zero() * (speed / 60.).min(dist);
+        let next = self.beside_rowan(quest::walkable(self.position, self.position + step));
+        self.velocity = (next - self.position) * 60.;
+        self.gait = self.velocity.length();
+        self.stride = (self.stride + self.gait / 60. / crate::traveller::stride(self.gait)) % 1.;
+        self.position = next;
+        false
+    }
+
+    pub(crate) fn greet(&mut self, interrupted: bool, cues: &mut quest::Cues) -> bool {
+        let d = self.position - self.rowan.at;
+        let unavailable = !self.can_mount()
+            || self.quest.aimed
+            || self.quest.controls
+            || self.quest.shield > 0
+            || self.quest.pending > 0
+            || self.quest.heal > 0
+            || self.pack.focus != crate::hunt::NONE
+            || self.realm.tension > 0.;
+        let r = &mut self.rowan;
+        let g = &mut r.greeting;
+        g.cooldown = g.cooldown.saturating_sub(1);
+        if d.length_squared() > 16. {
+            g.spent = false;
+        }
+        if interrupted || unavailable || g.release > 0 {
+            g.wait = 0;
+            if g.stepping {
+                g.stepping = false;
+                if !r.approach {
+                    r.pivot = 0;
+                }
+            }
+            if g.frame > 0 {
+                if unavailable && !r.approach {
+                    g.frame = 0;
+                    g.release = 0;
+                } else if g.release == 0 {
+                    g.release = 7;
+                } else {
+                    g.release -= 1;
+                    if g.release == 0 {
+                        g.frame = 0;
+                    }
+                }
+            }
+            return false;
+        }
+        if g.frame > 0 {
+            g.frame = (g.frame + 1) % 156;
+            if g.frame == 53 {
+                cues.push("rustle");
+            }
+            if g.frame == 67 {
+                cues.push("exhale");
+            }
+            return true;
+        }
+        if !g.stepping {
+            let along = d.dot(forward(r.heading));
+            let side = d.dot(right(r.heading));
+            if g.spent
+                || g.cooldown > 0
+                || self.gait > 0.03
+                || r.idle.walk > 0.
+                || !(-0.26..1.26).contains(&along)
+                || !(0.64..1.21).contains(&side.abs())
+            {
+                g.wait = 0;
+                return false;
+            }
+            g.wait += 1;
+            if g.wait < 540 || r.idle.graze > 0. {
+                return false;
+            }
+            // Only step up on clear, nearly level ground on the current flank.
+            let goal =
+                r.at + forward(r.heading) * 0.704 + right(r.heading) * (0.672 * side.signum());
+            let foot = quest::walkable(self.position, goal);
+            g.spent = true;
+            if (foot - goal).length() > 0.075 {
+                return false;
+            }
+            r.left = side < 0.;
+            r.foot = foot;
+            r.pivot = 0;
+            g.stepping = true;
+            g.wait = 0;
+        }
+        g.wait += 1;
+        if g.wait > 110 {
+            g.stepping = false;
+            r.pivot = 0;
+            return false;
+        }
+        let facing = r.heading + if r.left { FRAC_PI_2 } else { -FRAC_PI_2 };
+        let goal = r.foot;
+        if self.step_to_rowan(goal, facing, 1.28) {
+            let g = &mut self.rowan.greeting;
+            g.stepping = false;
+            g.wait = 0;
+            g.frame = 1;
+            g.cooldown = 180 * 60;
+        }
+        true
+    }
+
     pub fn ride(&mut self, interact: bool, wish: Vec3, fast: bool, walk: bool) -> bool {
         if interact && self.can_mount() {
             let left = (self.position - self.rowan.at).dot(right(self.rowan.heading)) <= 0.;
@@ -441,44 +609,14 @@ impl Walk {
             } else {
                 r.foot
             };
-            let delta = goal - self.position;
-            let dist = delta.length();
-            if dist < 0.004 && (self.position - r.foot).length() < 0.004 {
-                self.velocity = Vec3::ZERO;
-                self.gait = 0.;
-                let remaining =
-                    quest::turn(self.heading, r.inward(), 70_f32.to_radians()) - self.heading;
-                if r.pivot == 0 && remaining.abs() < 0.03 {
-                    self.rowan.approach = false;
-                    self.rowan.mounted = true;
-                    self.stride = 0.;
-                    self.position = r.foot;
-                    self.heading = r.heading;
-                } else {
-                    if r.pivot == 0 {
-                        self.rowan.turn = remaining;
-                    }
-                    let duration = if self.rowan.turn.abs() < 0.5 { 12 } else { 16 };
-                    let phase = |i: u32| ease(i as f32 / duration as f32);
-                    self.heading += self.rowan.turn * (phase(r.pivot + 1) - phase(r.pivot));
-                    self.rowan.pivot = (r.pivot + 1) % duration;
-                }
+            let dist = (goal - self.position).length();
+            if self.step_to_rowan(goal, r.inward(), 2.35) {
+                self.rowan.approach = false;
+                self.rowan.mounted = true;
+                self.position = r.foot;
+                self.heading = r.heading;
                 return true;
             }
-            let turn = if dist > 0.35 {
-                quest::angle(delta)
-            } else {
-                r.inward()
-            };
-            self.heading = quest::turn(self.heading, turn, 0.108);
-            let speed = (self.gait + 0.19).min(2.35).min((10. * dist).sqrt());
-            let step = delta.normalize_or_zero() * (speed / 60.).min(dist);
-            let next = self.beside_rowan(quest::walkable(self.position, self.position + step));
-            self.velocity = (next - self.position) * 60.;
-            self.gait = self.velocity.length();
-            self.stride =
-                (self.stride + self.gait / 60. / crate::traveller::stride(self.gait)) % 1.;
-            self.position = next;
             if dist > 0.04 && self.gait < 0.015 {
                 self.rowan.approach = false;
                 return false;
@@ -714,6 +852,41 @@ impl Walk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn one_stroke_per_visit_from_either_flank() {
+        for side in [-1., 1.] {
+            let mut s = Walk::default();
+            let horse = s.rowan.at;
+            let foot =
+                horse + right(s.rowan.heading) * (0.72 * side) - forward(s.rowan.heading) * 0.1;
+            s.position = foot;
+            let mut cues = Vec::new();
+            s.quest.stage = quest::Stage::Fight;
+            for _ in 0..660 {
+                assert!(!s.greet(false, &mut cues));
+            }
+            s.quest.stage = quest::Stage::default();
+            for tick in 0..12000 {
+                let prior = s.position;
+                s.greet(false, &mut cues);
+                assert!((s.position - prior).length() < 0.023);
+                if s.rowan.greeting.frame == 65 {
+                    assert!(tick < 740);
+                    assert_eq!(s.rowan.left, side < 0.);
+                    assert!((forward(s.heading).dot(right(s.rowan.heading)) + side).abs() < 0.002);
+                }
+            }
+            assert_eq!(cues, ["rustle", "exhale"]);
+            s.position = horse + Vec3::X * 5.;
+            s.greet(false, &mut cues);
+            s.position = foot;
+            for _ in 0..800 {
+                s.greet(false, &mut cues);
+            }
+            assert_eq!(cues.len(), 4);
+        }
+    }
+
     #[test]
     fn saddle_cues_survive_held_frames_and_each_boot_lands_once() {
         for mounted in [true, false] {

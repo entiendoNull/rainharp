@@ -126,7 +126,22 @@ pub fn wind_phase(s: &Walk) -> f32 {
 }
 
 pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
-    if s.rowan.approach && s.rowan.pivot > 0 {
+    let greeting = s.rowan.greeting;
+    if greeting.frame > 0 {
+        let clip = if s.rowan.left {
+            "stroke-left"
+        } else {
+            "stroke-right"
+        };
+        let t = greeting.frame as f32;
+        return (
+            "rest",
+            clip,
+            greeting.weight() * ease(0., 14., t) * (1. - ease(142., 156., t)),
+            t,
+        );
+    }
+    if (s.rowan.approach || greeting.stepping) && s.rowan.pivot > 0 {
         let delta = s.rowan.turn;
         let name = if delta > 0. {
             "turn-right"
@@ -261,7 +276,7 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
                 -exact_game_clips::ONE
             });
             action
-        } else if name.starts_with("turn-") {
+        } else if name.starts_with("turn-") || name.starts_with("stroke-") {
             cycle(name, tick, 1.)
         } else if name == "hem-wind" {
             cycle(name, wind_phase(s), 1.)

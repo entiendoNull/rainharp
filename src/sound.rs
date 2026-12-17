@@ -179,6 +179,7 @@ pub fn bank() -> exact_game_audio::Audio {
         ("stone", 2),
         ("ash", 2),
         ("wings", 1),
+        ("exhale", 1),
         ("slip", 1),
         ("resolve", 5),
     ] {
@@ -214,6 +215,11 @@ pub fn bank() -> exact_game_audio::Audio {
                         breath * (low * 1.52 + mid * 0.31) * (0.85 + 0.15 * (phase * 1.8).cos())
                     }
                     "slip" => (low * 1.87 + mid * 0.56) * (-18. * (t - 0.118).abs()).exp(),
+                    "exhale" => {
+                        let air = (1. - (-26. * t).exp()) * (-4.2 * t).exp();
+                        let flutter = (phase * (19. - 5. * t)).sin() * (-6. * t).exp();
+                        (1.86 * low + 0.27 * mid) * air * (1. + 0.65 * flutter)
+                    }
                     "wings" => {
                         let beat = (-15. * (t - 0.09).abs()).exp();
                         let lift = (-21. * (t - 0.24).abs()).exp();
