@@ -755,7 +755,7 @@ impl Walk {
                 || pack.hunters[17..20].iter().any(|h| h.alive() && h.see(p)))
         {
             self.realm.alarm = 420;
-            cues.push("gong");
+            cues.push("downbeat");
             for h in &mut pack.hunters[17..20] {
                 if h.alive() && (h.at - p).length() < 42. {
                     h.seen = p;

@@ -536,10 +536,7 @@ impl Walk {
         for n in &mut q.reuse {
             *n = n.saturating_sub(1);
         }
-        q.mana = (q.mana
-            + if self.realm.bells == 7 { 0.09 } else { 0. }
-            + if q.fighting() { 0.118 } else { 0.25 })
-        .min(100.);
+        q.mana = (q.mana + if q.fighting() { 0.118 } else { 0.25 }).min(100.);
         if p.pressed("hide") {
             q.hidden = !q.hidden
         }

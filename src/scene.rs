@@ -745,29 +745,6 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
         }
     }
     if s.position.x > 750. {
-        for (i, (x, z)) in crate::realm::BELLS.into_iter().enumerate() {
-            let rung = s.realm.bells & (1 << i) != 0;
-            let pos = crate::realm::point(x, z) + Vec3::Y * 3.78;
-            let color = if rung {
-                [1., 0.45, 0.09]
-            } else {
-                [0.05, 1., 0.61]
-            };
-            lamp(
-                &format!("Jade {i}"),
-                pos,
-                color,
-                124000. + 26000. * sin(2.1 * t),
-            );
-            parts.push((
-                "@bell",
-                i,
-                Pose {
-                    translation: pos,
-                    ..Pose::IDENTITY
-                },
-            ));
-        }
         if s.realm.alarm > 300 {
             lamp(
                 "Beacon",
@@ -785,6 +762,12 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             (891., 4.),
             (792., 3.),
             (792., -3.),
+            (898., -41.),
+            (910., -47.),
+            (866., 34.64),
+            (866., 41.36),
+            (915., -3.22),
+            (915., 3.22),
         ]
         .into_iter()
         .enumerate()
@@ -1166,7 +1149,7 @@ fn replacing_a_ripple_does_not_drag_it_between_fighters() {
 }
 
 #[test]
-fn the_bell_houses_keep_the_canopy_outside() {
+fn the_hall_and_watchtower_keep_the_canopy_outside() {
     batches(|_, name, kind, v, _| {
         if !name.starts_with("Vhar")
             || !matches!(kind, "canopy" | "leaves" | "fronds" | "bark")
@@ -1182,7 +1165,7 @@ fn the_bell_houses_keep_the_canopy_outside() {
             ] {
                 assert!(
                     (at.x - x).abs() >= w || (at.z - z).abs() >= d || at.y < base || at.y > roof,
-                    "{name} {kind} enters the bell house at {at:?}"
+                    "{name} {kind} enters the room at {at:?}"
                 );
             }
         }

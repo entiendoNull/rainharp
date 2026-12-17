@@ -909,7 +909,7 @@ fn the_watch_and_the_steps_answer_the_courtyard_alarm() {
             .count()
             >= 2
     );
-    assert!(cues.contains(&"gong"));
+    assert_eq!(cues.iter().filter(|&&cue| cue == "downbeat").count(), 1);
     assert!(s.realm.rings.iter().any(|r| r[0] > 860.));
 }
 
@@ -965,21 +965,6 @@ fn guards_cut_at_close_and_full_reach_and_recoil_on_a_block() {
             }
         }
     }
-}
-
-#[test]
-fn the_three_bells_sound_once_and_survive_a_return() {
-    let mut r = Realm::default();
-    let mut sounds = Vec::new();
-    for (x, z) in rainharp::realm::BELLS {
-        let p = point(x, z);
-        assert!((rainharp::realm::land(p, 0.35) - p).length() < 0.1);
-        r.listen(p, &mut sounds);
-        r.listen(p, &mut sounds);
-    }
-    r.update(744., false);
-    assert_eq!(r.bells, 7);
-    assert_eq!(sounds, ["resolve"; 3]);
 }
 
 #[test]

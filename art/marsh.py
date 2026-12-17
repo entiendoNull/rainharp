@@ -100,33 +100,6 @@ def voice(kind, j):
     return a.print(0.06, 0.22)
 
 
-def bell(small):
-    a = Take(4.6 if small else 3.8, 461)
-    a.sample("parry", 0.4, 0.57, 210, 3100, tail=0.079)
-    a.sample("hit", 0.76, 0.69, 57, 750, tail=0.057)
-    t = a.t
-    hz = 293.66 if small else 109.99
-    for ratio, gain, decay in [
-        (0.5, 0.19, 1.4),
-        (1, 0.34, 1.1),
-        (1.003, 0.17, 1.2),
-        (1.19, 0.12, 2.4),
-        (1.49, 0.18, 2.15),
-        (2.01, 0.22, 1.65),
-        (2.69, 0.084, 3.8),
-        (3.97, 0.055, 4.7),
-        (5.32, 0.031, 7.3),
-    ]:
-        k = TAU * ratio * hz
-        a.mix += (
-            gain
-            * np.sin(k * (t - 0.0007 * np.exp(-17 * t)))
-            * np.exp(-decay * t)
-            * np.minimum(1, t * (187 if small else 27))
-        )
-    return a.print(0.081, 0.35)
-
-
 def grove(channel):
     a = Take(38, 849 + channel)
     a.sample("birds", 1, 0.77 + 0.042 * channel, 490, 6280, offset=1 + 11 * channel)
@@ -170,7 +143,5 @@ if __name__ == "__main__":
                 save(name + str(j), water(name, j))
             for name in ("glaive", "brace", "hiss", "fall"):
                 save(name + str(j), voice(name, j))
-        save("gong", bell(False))
-        save("chime", bell(True))
         l, r = grove(0), grove(1)
         save("marsh", np.column_stack([0.78 * l + 0.22 * r, 0.78 * r + 0.22 * l]))

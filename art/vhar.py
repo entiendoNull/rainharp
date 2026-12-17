@@ -338,7 +338,7 @@ def temple():
             if i % 10 == 0:
                 lamp(890.2 + i * 0.4, side * 3.38, h + 0.33, 0.74)
     mangrove(924, 0, 65.3, 4.27, True)
-    # The last bell hangs before a sun disk split by the trunk.
+    # The trunk splits the sun disk above the stair.
     for r, width, colour in [
         (2.5, 0.15, bronze),
         (2.1, 0.075, jade),
@@ -426,31 +426,11 @@ def build(blocks, altitude):
         blocks.append((x, -y, radius * 0.86, 32))
         cluster((x, y, rand(73, 85)), 12, False)
     settlement(blocks, altitude)
-    furnishings(blocks, altitude)
+    reed_banks()
     masonry()
     lodges()
     banks(blocks, altitude)
     reliefs()
-    group("@bell")
-    lathe(
-        "gold",
-        (0, 0, 0),
-        [
-            (-0.41, 0.4),
-            (-0.36, 0.41),
-            (-0.32, 0.34),
-            (0.14, 0.28),
-            (0.28, 0.19),
-            (0.31, 0.03),
-        ],
-        bronze,
-        16,
-        flute=0.14,
-    )
-    orb("bud", (0, 0, -0.43), 0.126, jade, 10)
-    for j in range(8):
-        orb("bud", radial((0, 0, -0.08), 0.324, j * tau / 8), 0.062, jade, 8, 1, 1.59)
-    ring("gold", (0, 0, -0.24), 0.354, 0.029, bronze)
 
 
 def serpent(x, y):
@@ -687,7 +667,7 @@ def settlement(blocks, altitude):
                 choice([basalt, (0.122, 0.141, 0.129)]),
             )
     group("Vhar galleries")
-    # Split a living root lengthwise into a raised walk to the vaulted bell house.
+    # Split a living root lengthwise into a raised walk to the vaulted hall.
     for side in (-1, 1):
         path = [(x, 44 + side * 1.35, deck(x) - 0.54) for x in range(836, 899, 2)]
         tube("bark", path, 0.57, wood, 12, 0.15)
@@ -766,7 +746,7 @@ def settlement(blocks, altitude):
             0.56,
             bronze if i == 3 else basalt,
         )
-    # A weapon rack, woven sleeping mats, curing frames and a bronze gong.
+    # Weapon racks, woven sleeping mats and storage baskets.
     for x, y, z in [(866, -38, 56.05), (904, 44, 52.12), (933, -56, 53.01)]:
         for b in (-1, 1):
             a = (x + 2.6, y + b * 1.36, z)
@@ -869,23 +849,8 @@ def settlement(blocks, altitude):
                 leaf_blade(q, i * 2.4, 0.17, 0.082, 0.14, (0.98, 0.46, 0.165))
 
 
-def furnishings(blocks, altitude):
+def reed_banks():
     seed(8049)
-    group("Vhar belfries")
-    for x, y, top in [(904, 44, 58), (866, -38, 61.93), (913, 0, 69.97)]:
-        base = altitude(x, y)
-        tube("gold", [(x, y, base + 4.04), (x, y, top + 0.08)], 0.043, bronze, 8)
-        for i in range(4):
-            ring("trim", (x, y, base + 4.1 + i * 0.141), 0.096, 0.026, bronze, 9)
-        block(x, y, top - 0.24, 0.6, 0.6, 0.26, bronze, "trim")
-        if x == 913:
-            for side in (-1, 1):
-                block(x, side * 3.1, base - 0.65, 0.51, 0.51, top - base + 0.68)
-                blocks.append((x, side * 3.1, 0.39, 5.5))
-                for u in (0.25, 0.48, 4.35, 4.8):
-                    block(x, side * 3.1, base + u, 0.62, 0.62, 0.12, bronze, "gold")
-            ceiling(x, y, top, 0.72, 7.37, 0.39)
-            block(x, y, top + 0.39, 0.93, 7.85, 0.12, bronze, "trim")
     for side in [-1, 1]:
         for i in range(10):
             group(f"Vhar bank {side} {i}")

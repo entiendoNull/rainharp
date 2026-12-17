@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x7668_6172_7a61_616c,
+    logic: 0x7668_6172_7a61_6102,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -607,7 +607,6 @@ impl Game for TheGame {
             s.realm.update(x, danger);
             let pos = s.position;
             let velocity = s.velocity;
-            s.realm.listen(pos, &mut cues);
             s.realm.flush_herons(pos, velocity, &mut cues);
             // Resolve this tick’s alerts before letting the hand leave the grip.
             if !s.keep_drawn() && s.quest.action == Action::Free && !s.quest.shoving() {
@@ -686,11 +685,6 @@ impl Game for TheGame {
                     sound::variant(w, name, level, ticks);
                     continue;
                 }
-                "resolve" if basin => {
-                    sound::cue(w, "chime", 0.39, 1.);
-                    continue;
-                }
-                "gong" => 0.36,
                 "storm" | "break" if basin => 0.37,
                 "gather" | "ward" if basin => 0.30,
                 "deflect" if basin => 0.21,
@@ -701,6 +695,7 @@ impl Game for TheGame {
                 "exhale" => 0.26,
                 "wings" => 0.32,
                 "stone" => 0.32,
+                "downbeat" if basin => 0.30,
                 "downbeat" => 0.41,
                 "saddle" | "stirrup" | "rustle" => {
                     let level = match name {

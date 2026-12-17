@@ -664,7 +664,7 @@ fn abandoning_an_early_click_never_spends_mana() {
 }
 
 #[test]
-fn the_ride_into_vhar_zaal_ends_at_the_summit_bell() {
+fn the_ride_into_vhar_zaal_reaches_the_summit() {
     replay_from(
         Args {
             vhar: true,
@@ -685,7 +685,7 @@ fn the_ride_into_vhar_zaal_ends_at_the_summit_bell() {
             ),
             1100 => assert_eq!(s.pack.xp, 105),
             1687 => {
-                assert_eq!(s.realm.bells, 4);
+                assert!(s.position.x > 912. && s.position.z.abs() < 3.);
                 assert!(s.position.y > 63. && s.quest.life > 0 && !s.riding());
             }
             _ => {}
@@ -694,10 +694,10 @@ fn the_ride_into_vhar_zaal_ends_at_the_summit_bell() {
 }
 
 #[test]
-fn the_side_routes_reach_the_other_two_bells_from_the_pass() {
-    for (script, ticks, bell) in [
-        (include_str!("vhar-hall.input"), 1150, 1),
-        (include_str!("vhar-watch.input"), 915, 2),
+fn the_side_routes_reach_the_hall_and_watchtower_from_the_pass() {
+    for (script, ticks, x, z) in [
+        (include_str!("vhar-hall.input"), 1150, 904., -44.),
+        (include_str!("vhar-watch.input"), 915, 866., 38.),
     ] {
         replay_from(
             Args {
@@ -708,7 +708,12 @@ fn the_side_routes_reach_the_other_two_bells_from_the_pass() {
             ticks,
             |t, s| {
                 if t == ticks - 1 {
-                    assert_eq!(s.realm.bells, bell, "bell {bell} at {:?}", s.position);
+                    assert!(
+                        (s.position.x - x).abs() < 4. && (s.position.z - z).abs() < 4.,
+                        "missed ({x}, {z}) at {:?}",
+                        s.position
+                    );
+                    assert!(rainharp::realm::waterline(s.position).is_none());
                 }
             },
         );

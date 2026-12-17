@@ -524,19 +524,6 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         "You return to the last safe crossing".into()
     } else if q.miss > 0 {
         "Not ready".into()
-    } else if !q.hidden && s.realm.chime > 0 {
-        if s.realm.bells == 7 {
-            "Three jade bells ring. Mana returns faster.".into()
-        } else {
-            format!("Jade bells    {} / 3", s.realm.bells.count_ones())
-        }
-    } else if !q.hidden
-        && (794. ..818.).contains(&s.position.x)
-        && s.realm.bells == 0
-        && !q.fighting()
-        && s.realm.banner == 0
-    {
-        "Ring the jade bells in the hall, watchtower and temple".into()
     } else {
         String::new()
     };

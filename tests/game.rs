@@ -114,7 +114,7 @@ pub fn drive() -> Scenario {
             .hp
             == 48
             && w.pack.hunters[5].hp == 84))
-        .expect(pin(0x1fb862418e53c928, 0x516b8c8452de3b82))
+        .expect(pin(0xbfa7592f30d5cfea, 0x516b8c8452de3b82))
         .step(key("right", 1810))
         .expect(check!("past the city", |w| w.realm.region == 1 && w.rowan.mounted))
         .expect(check!("the flock has cleared the ford", |w| w.realm.flight > 120))
@@ -125,12 +125,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0xda265880bd1eca51, 0x9e1767d79e29cc20))
+        .expect(pin(0x4f22b0cabb6adba8, 0x9e1767d79e29cc20))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0x5bb38648f4e3ccf0, 0x0b742bdff506946b))
+        .expect(pin(0xd6f42f54347916f8, 0x0b742bdff506946b))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -161,7 +161,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0x722a5595478bb718, 0x558ef06924b5ab0a))
+        .expect(pin(0xc897bb75c55acb6b, 0x558ef06924b5ab0a))
 }
 #[test]
 fn the_walk_matches_its_pins() {

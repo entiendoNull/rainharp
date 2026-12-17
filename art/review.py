@@ -593,7 +593,7 @@ if vhar:
     quest_marks = [
         (1, "The cleft"), (169, "The split crown"), (300, "The ford patrol"),
         (369, "The stair guard"), (448, "Coil"), (465, "Sunburst"),
-        (481, "Veil"), (513, "Upwell"), (528, "Last guard"), (730, "Summit bell"),
+        (481, "Veil"), (513, "Upwell"), (528, "Last guard"), (730, "Summit overlook"),
     ]
 for frame, label in hall_marks if hall else quest_marks if quest else traveller_marks:
     mark = scene.timeline_markers.new(label, frame=frame)

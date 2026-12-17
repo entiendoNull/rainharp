@@ -30,7 +30,6 @@ pub fn width(x: f32) -> f32 {
 pub const PASS: f32 = 193.;
 pub const FOOTHILLS: f32 = 434.;
 pub const MOUTH: f32 = 773.;
-pub const BELLS: [(f32, f32); 3] = [(904., -44.), (866., 38.), (913., 0.)];
 pub const END: f32 = 1004.;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub struct Realm {
@@ -42,25 +41,9 @@ pub struct Realm {
     pub rings: [[f32; 4]; 6],
     pub next: u32,
     pub flight: u32,
-    pub bells: u32,
-    pub chime: u32,
     pub alarm: u32,
 }
 impl Realm {
-    pub fn listen(&mut self, p: Vec3, cues: &mut crate::quest::Cues) {
-        self.chime = self.chime.saturating_sub(1);
-        self.alarm = self.alarm.saturating_sub(1);
-        if p.x < 800. {
-            return;
-        }
-        for (i, (x, z)) in BELLS.into_iter().enumerate() {
-            if self.bells & (1 << i) == 0 && (point(x, z) - p).length() < 2.4 {
-                self.bells |= 1 << i;
-                self.chime = 224;
-                cues.push("resolve");
-            }
-        }
-    }
     pub fn flush_herons(&mut self, p: Vec3, velocity: Vec3, cues: &mut crate::quest::Cues) {
         let to_ford = crate::quest::COURT - p;
         let d = to_ford.length();
@@ -81,6 +64,7 @@ impl Realm {
         self.next = (self.next + 1) % self.rings.len() as u32;
     }
     pub fn update(&mut self, x: f32, danger: bool) {
+        self.alarm = self.alarm.saturating_sub(1);
         for ring in &mut self.rings {
             ring[2] = (ring[2] + 1. / 60.).min(2.);
         }
