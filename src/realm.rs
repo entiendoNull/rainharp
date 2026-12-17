@@ -289,17 +289,21 @@ fn pressure(s: &Walk, at: Vec3) -> Vec3 {
 
 fn stalks(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     const STEP: f32 = 0.79;
+    const RADIUS: f32 = 11.6;
     let x = (s.position.x / STEP).round() as i32;
     let z = (s.position.z / STEP).round() as i32;
-    for i in x - 11..=x + 11 {
-        for j in z - 11..=z + 11 {
+    for i in x - 15..=x + 15 {
+        for j in z - 15..=z + 15 {
             let phase = i as f32 * 23.61 + j as f32 * 11.037;
             let at = point(
                 i as f32 * STEP + 0.29 * sin(phase),
                 j as f32 * STEP + 0.27 * cos(phase * 1.1),
             );
-            let amount = ease((8.5 - (at - s.position).length()) / 3.) * ease((36. - at.y) / 6.);
-            if amount < 0.005 || at.x < 197. || !pasture(at) {
+            // A galloping stride crosses nearly 20 cm per tick. Bound the
+            // growth over that distance even halfway through the fade.
+            let amount = ((RADIUS - (at - s.position).length()) / 9.9).clamp(0., 1.)
+                * ease((36. - at.y) / 6.);
+            if amount <= 0. || at.x < 197. || !pasture(at) {
                 continue;
             }
             let lean = pressure(s, at);
@@ -328,7 +332,7 @@ pub fn grass(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     if s.position.x < 84. {
         return;
     }
-    if s.position.x > 188. && s.position.y < 44. {
+    if s.position.x > 185. && s.position.y < 48. {
         stalks(s, &mut add);
     }
     let centre = (s.position.x / 1.49).round() as i32;
@@ -412,7 +416,7 @@ pub fn grass(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
                     ));
                 }
                 let pressure = if !coarse && d < 26. {
-                    pressure(s, at).length().min(1.)
+                    pressure(s, at).length().min(1.) * ease((26. - d) / 8.)
                 } else {
                     0.
                 };
