@@ -119,7 +119,7 @@ fn hiding_prompts_keeps_the_split_hud_through_the_ride() {
 }
 
 #[test]
-fn the_close_camera_frames_both_faces_while_stroking_rowan() {
+fn the_portrait_lens_widens_beside_rowan() {
     let mut sim = begin();
     hold(&mut sim, "right", 522);
     hold(&mut sim, "back", 11);
@@ -130,7 +130,7 @@ fn the_close_camera_frames_both_faces_while_stroking_rowan() {
     let eye = s.camera().pose.translation;
     let distance = (eye - s.position).length();
     assert!(
-        s.portrait > 0.9 && distance > 1.9 && distance < 3.8,
+        s.portrait > 0.9 && s.field_of_view() >= 0.78 && distance > 1.9,
         "{eye:?}"
     );
 }
@@ -312,7 +312,20 @@ fn the_showcase_reaches_the_finisher_and_returns_to_rowan() {
             2040 => assert!(s.rowan.seat > 0 && !s.rowan.mounted),
             2235 => assert!(s.quest.parry > 0),
             2461 => assert!(s.quest.action == Action::Spin && s.pack.xp == 50),
-            3840 => assert!(clip == "stroke-right" && s.quest.equip == 0 && s.portrait == 1.),
+            3840 => {
+                assert!(clip == "stroke-right" && s.quest.equip == 0 && s.portrait == 1.);
+                let camera = s.camera().pose;
+                let depth = -camera
+                    .rotation
+                    .inverse()
+                    .rotate(s.position - camera.translation)
+                    .z;
+                let height = 2. * depth * (s.field_of_view() * 0.5).tan();
+                assert!(
+                    height > 2.9,
+                    "include the meadow around the pair, height {height}"
+                );
+            }
             3990 => assert!(clip == "hero-gait" && s.gait < 0.03),
             _ => {}
         }

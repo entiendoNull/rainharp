@@ -426,6 +426,12 @@ impl Walk {
         }
         (pivot, arm, side, line, len)
     }
+    fn horse_portrait(&self) -> (Vec3, f32) {
+        let neck = self.rowan.at + forward(self.rowan.heading) * 0.92;
+        let gap = neck - self.position;
+        let pair = ward::ease((2.12 - gap.length()) / 1.17) * (1. - self.seated());
+        (gap, pair)
+    }
     pub fn field_of_view(&self) -> f32 {
         let q = self.quest;
         let zoom = if q.steady || q.steer > 0 {
@@ -444,7 +450,8 @@ impl Walk {
         let impulse = q.kick()
             * (0.068 - 0.108 * ward::ease((q.jolt as f32 - 10.) / 7.))
             * if q.finishing() { 0.45 } else { 1. };
-        0.96 - impulse - 0.31 * ward::ease(self.portrait) - zoom * (1. - self.portrait)
+        let close = 0.31 - 0.15 * self.horse_portrait().1;
+        0.96 - impulse - close * ward::ease(self.portrait) - zoom * (1. - self.portrait)
     }
     pub fn camera(&self) -> Camera {
         let (pivot, arm, mut side, mut line, limit) = self.camera_arm();
@@ -480,11 +487,9 @@ impl Walk {
         let close = self.portrait * self.portrait * (3. - 2. * self.portrait);
         let focus = self.position + Vec3::Y * (1.665 + 0.8 * self.seated());
         // Widen the portrait near the mane, keeping player-controlled orbit.
-        let neck = self.rowan.at + forward(self.rowan.heading) * 0.92;
-        let gap = neck - self.position;
-        let pair = ward::ease((1.82 - gap.length()) / 0.95) * (1. - self.seated());
-        let focus = focus + (gap * 0.49 - Vec3::Y * 0.115) * pair;
-        let portrait = focus - line * (4.5 * len).min(0.92 + 1.39 * pair);
+        let (gap, pair) = self.horse_portrait();
+        let focus = focus + (gap * 0.49 - Vec3::Y * 0.42) * pair;
+        let portrait = focus - line * (4.5 * len).min(0.92 + 3.02 * pair);
         eye += (portrait - eye) * close;
         if eye.x > 184. {
             eye.y = eye.y.max(realm::ground(eye.x, eye.z) + 0.68);
