@@ -91,11 +91,6 @@ def opening(clip, count):
             ]
         elif not left:
             continue
-        elif clip == "spin":
-            amount = [
-                0.79 * smooth((t - 3) / 19) * smooth((75 - t) / 21)
-                for t in range(count)
-            ]
         elif clip in ("brace", "shove", "dawn-shove"):
             amount = [
                 smooth(t / 11) if clip == "brace" else smooth((t - 2) / 8)
@@ -103,12 +98,26 @@ def opening(clip, count):
             ]
             if clip == "shove":
                 amount = [v * (1 - smooth((t - 13) / 13)) for t, v in enumerate(amount)]
-        else:
+        elif clip != "spin":
             continue
-        for i, (_, _, _, turn) in enumerate(HINGES):
-            if (i < len(HINGES) // 2) == left:
-                rotation = Rotation.from_euler("XYZ", turn, degrees=True).as_rotvec()
-                yield (
-                    FIRST + i,
-                    Rotation.from_rotvec(np.outer(amount, rotation)).as_quat(),
-                )
+        start = 0 if left else len(HINGES) // 2
+        for i in range(len(HINGES) // 2):
+            turn = HINGES[start + i][3]
+            if clip == "spin":
+                # Stagger the release across the knuckles. The outer
+                # fingers soften first as the arm drops back to guard.
+                finger = i // 3
+                delay = (0, 1, 2, 3, 0)[finger]
+                spread = (0.97, 0.96, 0.94, 0.93, 0.90)[finger]
+                amount = [
+                    spread
+                    * smooth((t - 6 - delay) / 23)
+                    * smooth((75 - t - delay) / 19)
+                    * (1 - 0.08 * smooth((t - 43) / 13))
+                    for t in range(count)
+                ]
+            rotation = Rotation.from_euler("XYZ", turn, degrees=True).as_rotvec()
+            yield (
+                FIRST + start + i,
+                Rotation.from_rotvec(np.outer(amount, rotation)).as_quat(),
+            )

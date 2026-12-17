@@ -212,6 +212,8 @@ fn main() -> Result<(), String> {
             s.field_of_view(),
             if b == "seat-rest" {
                 (s.ticks % 240) as f32 * 0.25
+            } else if b == "hem-wind" {
+                traveller::wind_phase(&s)
             } else if traveller::follows_stride(b) {
                 s.stride * 60.
             } else {

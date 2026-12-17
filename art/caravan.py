@@ -4,6 +4,7 @@ import sys
 from math import cos, sin, tau
 from pathlib import Path
 
+import hem
 import numpy as np
 from actor import write
 from dawn import GRIP, TIP, arm, palm, stowed, takes
@@ -14,15 +15,7 @@ from scipy.spatial.transform import Rotation as R
 def mounted():
     from seat import pose
 
-    for clip, pace in (
-        ("rest", 0),
-        ("trot", 1),
-        ("fast", 2),
-        ("breeze", 1),
-        ("gust", 2),
-    ):
-        name = ("rest", "trot", "fast")[pace]
-        gust = clip in ("breeze", "gust")
+    for pace, name in enumerate(("rest", "trot", "fast")):
         roots, frames = [], []
         for phase in np.linspace(0, 1, 61):
             t = phase * tau
@@ -67,9 +60,6 @@ def mounted():
                         flap = 0.42 * sin(wind - 0.8) + 0.18 * cos(2 * wind + 1.5)
                     ripple = loose * (1.3 + pace * 2.25) * flap
                     drift = loose * (1.1 + pace) * sin(wind + side)
-                    if gust and free:
-                        ripple += loose * (4 + 3 * sin(2 * wind - 0.6))
-                        drift -= loose * (4 + 2 * cos(3 * wind))
                     world = angles(
                         side * 3 + drift,
                         slope
@@ -89,15 +79,17 @@ def mounted():
             roots.append(hip)
             frames.append(q)
         roots, frames = np.array(roots), np.array(frames)
-        yield "seat-" + clip, roots, frames, stowed(roots, frames, "seat")
+        yield "seat-" + name, roots, frames, stowed(roots, frames, "seat")
 
 
 def check_drape(wool, ride):
     # Skin the actual two cloth panels at every authored key. These checks use
     # the cantle in district.tack and an ellipsoid over Rowan's back.
     points, _, _, weights, _ = wool
+    loose = hem.bind(points, weights)
+    waves = list(hem.wind())
     panel = weights[:, 15:23].sum(1) > 0.98
-    points, weights = points[panel], weights[panel]
+    points, weights, loose = points[panel], weights[panel], loose[panel]
     for name, roots, frames, (offset, rotation) in ride:
         grip, wrist = palm(roots, frames)
         sword = grip + wrist.apply(offset - GRIP)
@@ -114,47 +106,66 @@ def check_drape(wool, ride):
                 * weights[:, k, None]
                 for k in range(15, 23)
             )
-            v = direction[frame]
-            delta = cloth - sword[frame]
-            along = delta @ v
-            if name.startswith("mount-"):
-                # In a transfer the back can face either flank. Measure
-                # perpendicular distance to the blade in that moving frame.
-                blade = (along > 0) & (along < TIP)
-                clearance = np.linalg.norm(np.cross(delta[blade], v), axis=1)
-                side = 1 if name == "mount-left" else -1
-                step = 1 - smooth((frame - 29) / 43)
-                lift = smooth((frame - 31) / 23)
-                world = cloth * 1.09 + [side * 0.72 * step, 0.8075 * lift, -0.10 * step]
-            else:
-                across = np.cross(v, [0, 0, 1])
-                blade = (
-                    (along > 0)
-                    & (along < TIP)
-                    & (abs(delta @ across) < 0.018 * np.linalg.norm(across))
-                )
-                clearance = (delta[:, 2] - along * v[2])[blade]
-                world = cloth * 1.09 + [0, 0.8075, 0]
-                assert world[:, 1].min() < 1.67, (
-                    name,
-                    frame,
-                    "hem lifted above the saddle",
-                )
-            assert blade.any() and clearance.min() > 0.01, (
-                name,
-                frame,
-                "blade intersects cape",
-                clearance.min(),
-            )
-            for centre, radii in (
-                (
-                    np.array([0, 1.489, -0.294]) * 1.08,
-                    np.array([1, 0.26, 0.31]) * 0.221 * 1.08,
-                ),
-                ([0, 1.19, -0.65], [0.40, 0.344, 0.49]),
-            ):
-                distance = np.linalg.norm((world - centre) / radii, axis=1)
-                assert distance.min() > 1, (name, frame, "cloth inside seat")
+
+            check_clearance(name, frame, cloth, sword[frame], direction[frame])
+            if name in ("seat-fast", "seat-trot"):
+                # Sample the entire wind loop at full amplitude, cycling
+                # through the underlying stride on each pass.
+                for phase in range(frame, hem.PERIOD, 60):
+                    moving = cloth.copy()
+                    for i, (_, parent, pivot) in enumerate(hem.FOLDS):
+                        v = points - pivot
+                        wave = R.from_quat(waves[i][phase])
+                        shift = rotations[parent].apply(wave.apply(v) - v)
+                        moving += shift * loose[:, hem.START + i, None]
+                    check_clearance(name, frame, moving, sword[frame], direction[frame])
+
+
+def check_clearance(name, frame, cloth, sword, v):
+    delta = cloth - sword
+    along = delta @ v
+    if name.startswith("mount-"):
+        # In a transfer the back can face either flank. Measure
+        # perpendicular distance to the blade in that moving frame.
+        blade = (along > 0) & (along < TIP)
+        clearance = np.linalg.norm(np.cross(delta[blade], v), axis=1)
+        side = 1 if name == "mount-left" else -1
+        step = 1 - smooth((frame - 29) / 43)
+        lift = smooth((frame - 31) / 23)
+        world = cloth * 1.09 + [
+            side * 0.72 * step,
+            0.8075 * lift,
+            -0.10 * step,
+        ]
+    else:
+        across = np.cross(v, [0, 0, 1])
+        blade = (
+            (along > 0)
+            & (along < TIP)
+            & (abs(delta @ across) < 0.018 * np.linalg.norm(across))
+        )
+        clearance = (delta[:, 2] - along * v[2])[blade]
+        world = cloth * 1.09 + [0, 0.8075, 0]
+        assert world[:, 1].min() < 1.67, (
+            name,
+            frame,
+            "hem lifted above the saddle",
+        )
+    assert blade.any() and clearance.min() > 0.01, (
+        name,
+        frame,
+        "blade intersects cape",
+        clearance.min(),
+    )
+    for centre, radii in (
+        (
+            np.array([0, 1.489, -0.294]) * 1.08,
+            np.array([1, 0.26, 0.31]) * 0.221 * 1.08,
+        ),
+        ([0, 1.19, -0.65], [0.40, 0.344, 0.49]),
+    ):
+        distance = np.linalg.norm((world - centre) / radii, axis=1)
+        assert distance.min() > 1, (name, frame, "cloth inside seat")
 
 
 def reduce_part(part, cell):

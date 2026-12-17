@@ -4,6 +4,7 @@ import json
 import struct
 from pathlib import Path
 
+import hem
 import numpy as np
 from dawn import GRIP, takes
 from glove import HINGES, opening
@@ -28,6 +29,11 @@ def write(parts, path, clips=None):
         nodes[parent].setdefault("children", []).append(len(nodes))
         nodes.append({"name": name, "translation": (p - bind[parent]).tolist()})
         bind.append(p)
+    if fingers:
+        for name, parent, pivot in hem.FOLDS:
+            nodes[parent].setdefault("children", []).append(len(nodes))
+            nodes.append({"name": name, "translation": (pivot - bind[parent]).tolist()})
+            bind.append(pivot)
     mesh_index = len(nodes)
     nodes.append({"name": "The traveller", "mesh": 0, "skin": 0})
     doc = {
@@ -70,6 +76,8 @@ def write(parts, path, clips=None):
         }
     ]
     for mat, (pos, norm, col, w, tri) in parts.items():
+        if fingers and mat in ("Wool", "Gold"):
+            w = hem.bind(pos, w)
         joint = np.argsort(-w, axis=1)[:, :4]
         weight = np.take_along_axis(w, joint, axis=1)
         assert weight.min() >= 0 and weight.sum(1).min() > 0.01
@@ -107,12 +115,13 @@ def write(parts, path, clips=None):
                 "attributes": attrs,
             }
         )
-    for name, roots, rotations, blade in takes() if clips is None else clips:
-        time = data(np.arange(len(roots)) / 60, "SCALAR")
+
+    def animation(name, count):
+        time = data(np.arange(count) / 60, "SCALAR")
         clip = {"name": name, "channels": [], "samplers": []}
         doc["animations"].append(clip)
 
-        def keys(node, prop, values, kind, clip=clip, time=time):
+        def keys(node, prop, values, kind):
             clip["channels"].append(
                 {
                     "sampler": len(clip["samplers"]),
@@ -123,6 +132,10 @@ def write(parts, path, clips=None):
                 {"input": time, "output": data(values, kind), "interpolation": "LINEAR"}
             )
 
+        return keys
+
+    for name, roots, rotations, blade in takes() if clips is None else clips:
+        keys = animation(name, len(roots))
         upper = name.startswith(("unsling-", "cast-"))
         lower = name.startswith(("legs-", "stride-"))
         casting = name.startswith(("cast-", "stride-"))
@@ -152,6 +165,13 @@ def write(parts, path, clips=None):
         if fingers:
             for node, values in opening(name, len(roots)):
                 keys(node, "rotation", values, "VEC4")
+        if fingers and name in ("seat-fast", "seat-trot"):
+            for node in range(hem.START, mesh_index):
+                keys(node, "rotation", np.tile([0, 0, 0, 1], (len(roots), 1)), "VEC4")
+    if fingers:
+        keys = animation("hem-wind", hem.PERIOD + 1)
+        for node, values in enumerate(hem.wind(), hem.START):
+            keys(node, "rotation", values, "VEC4")
     doc["buffers"] = [{"byteLength": len(blob)}]
     j = json.dumps(doc, separators=(",", ":")).encode()
     j += b" " * (-len(j) % 4)

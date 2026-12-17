@@ -606,7 +606,7 @@ impl Walk {
         } else {
             self.rowan.trot
         };
-        (ease(speed / 3.), ease((speed - 6.) / 4.))
+        (ease(speed / 3.), ease((speed - 6.8) / 2.8))
     }
     pub fn horse_pose(&self) -> Pose {
         let t = self.horse_phase() * TAU;

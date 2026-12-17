@@ -121,6 +121,10 @@ pub fn cast_pace(s: &Walk) -> Option<usize> {
     (s.gait >= 0.4).then(|| pace(s.gait))
 }
 
+pub fn wind_phase(s: &Walk) -> f32 {
+    (s.ticks % 480) as f32
+}
+
 pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     if s.rowan.approach && s.rowan.pivot > 0 {
         let delta = s.rowan.turn;
@@ -150,23 +154,15 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
         if moving < 1. {
             return ("seat-rest", "seat-trot", moving, s.stride * 60.);
         }
-        // Wind has a longer period than a stride. The gust takes differ
-        // only below the yoke, so the hands stay fixed on the reins.
-        let wind = |period| {
-            exact_game_core::math::sin((s.ticks % period) as f32 * 2. * PI / period as f32)
-        };
-        let gust = 0.5 + 0.31 * wind(103) + 0.19 * wind(61);
+        // A second clock drives only the free hem. Keep the rider clip
+        // present throughout and ease the wind out at gait changes.
         if fast == 0. {
-            let w = ease(3., 4.5, s.gait) * (1. - ease(5.85, 6., s.gait));
-            return ("seat-trot", "seat-breeze", w * gust, s.stride * 60.);
+            let gust = ease(3., 5.6, s.gait) * (1. - ease(5.85, 6.8, s.gait));
+            return ("seat-trot", "hem-wind", 0.48 * gust, s.stride * 60.);
         }
         if fast == 1. {
-            return (
-                "seat-fast",
-                "seat-gust",
-                ease(10., 11.4, s.gait) * gust,
-                s.stride * 60.,
-            );
+            let gust = ease(9.6, 11.6, s.gait);
+            return ("seat-fast", "hem-wind", 0.92 * gust, s.stride * 60.);
         }
         return ("seat-trot", "seat-fast", fast, s.stride * 60.);
     }
@@ -262,6 +258,8 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
             action
         } else if name.starts_with("turn-") {
             cycle(name, tick, 1.)
+        } else if name == "hem-wind" {
+            cycle(name, wind_phase(s), 1.)
         } else if name == "seat-rest" {
             cycle(name, (s.ticks % 240) as f32 * 0.25, 0.25)
         } else if matches!(name, "rest" | "dawn-rest") {
@@ -481,7 +479,11 @@ mod tests {
     }
 
     #[test]
-    fn the_baked_hands_match_the_saddle_and_both_reins() {
+    fn the_rider_keeps_contact_while_the_free_hem_catches_the_wind() {
+        let fold = joint("Cape.R.3");
+        let corner = joint("Corner.R");
+        let mut previous = Vec3::ZERO;
+        let mut flutter = 0_f32;
         let wrists = [joint("Wrist.R"), joint("Wrist.L")];
         let head = joint("Head");
         let mut sim = Sim::new::<TheGame>(Args::default(), SEED, IDENTITY).unwrap();
@@ -538,6 +540,18 @@ mod tests {
                         .point(v),
                 )
             };
+            // Compare the embroidered corner with the same point carried
+            // by the parent alone. Subtract the horse and rider motion.
+            let shift = at(corner, Vec3::new(-0.051, -0.129, 0.011))
+                - at(fold, Vec3::new(-0.194, -0.129, -0.003));
+            assert!((shift - previous).length() < 0.04, "hem at {}", s.ticks);
+            if s.gait < 3. || !s.riding() {
+                assert!(shift.length() < 0.001);
+            }
+            if s.gait > 10. {
+                flutter = flutter.max(shift.length());
+            }
+            previous = shift;
             let now = at(head, Vec3::ZERO);
             if let Some(prev) = last {
                 let d: Vec3 = now - prev;
@@ -579,6 +593,7 @@ mod tests {
                 });
             }
         }
+        assert!(flutter > 0.045, "free corner only moved {flutter} m");
         assert!(held > 240 && planted > 78 && !sim.world().resource::<Walk>().riding());
     }
 

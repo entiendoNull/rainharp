@@ -144,16 +144,14 @@ def creature(name, j):
 
 def tack(name, j):
     a = Take(0.52, 740 + j)
-    t = a.t
     if name == "stirrup":
-        a.air(110, 475, 0.21, 0.012, 0.004, 0.031)
-        a.air(1200, 6700, 0.09, 0.007, 0.001, 0.017)
-        for hz, decay in [(852, 0.061), (1735, 0.043), (3492, 0.021)]:
-            a.mix += (
-                0.096
-                * np.sin(t * np.pi * 2 * hz * (1 + j * 0.027))
-                * np.exp(-t / decay)
-            )
+        # The sole damps the iron immediately. Let the strap scuff follow
+        # the heel by a few milliseconds.
+        a.sample(f"step{j}", 0.83, 0.94 + 0.04 * j, 78, 890, tail=0.034)
+        a.air(110, 340, 0.097, 0.012, 0.005, 0.023)
+        a.air(600, 2600, 0.034, 0.023 + 0.004 * j, 0.007, 0.021)
+        a.air(240, 1040, 0.058, 0.054 + 0.012 * j, 0.016, 0.037)
+        return a.print(0.064, room=0.015)
     elif name == "saddle":
         # Stick and slip in the loaded leather. The pitch falls as the
         # strap stretches and the individual pulses spread out.
