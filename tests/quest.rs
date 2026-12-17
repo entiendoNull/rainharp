@@ -425,6 +425,13 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
             assert!(q.fighting() && !h[0].alive() && h[1].alive());
             assert!(h[0].visible(s.position));
         }
+        if t == 2369 {
+            assert_eq!(h[1].beat, rainharp::quest::Beat::Sweep);
+            assert!(q.action == Action::Step && q.life == 2);
+        }
+        if t == 2384 {
+            assert_eq!(q.life, 2, "the sidestep should clear the claw");
+        }
         if t == 2459 {
             assert_eq!(q.action, Action::Spin);
             assert!(h[1].alive() && h[1].hp == 12 && s.pack.xp == 25);

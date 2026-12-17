@@ -394,15 +394,18 @@ fn a_charge_commits_to_its_line_and_costs_half_a_life_bar() {
         h.facing = -std::f32::consts::FRAC_PI_2;
         let mut cues = vec![];
         for t in 0..68 {
-            if sidestep && t == 30 {
+            if sidestep && t == 23 {
                 s.position = point(251., 2.);
             }
             s.resolve(&mut cues);
-            if t == 42 {
+            if t == 32 {
                 assert_eq!(s.quest.beat, Beat::Rush);
             }
-            if t < 53 {
+            if t < 43 {
                 assert_eq!(s.quest.life, MAX_LIFE);
+            }
+            if t == 52 && !sidestep {
+                assert_eq!(s.quest.life, MAX_LIFE - 3);
             }
         }
         assert_eq!(MAX_LIFE - s.quest.life, if sidestep { 0 } else { 3 });
@@ -427,7 +430,7 @@ fn a_close_hunter_gives_warning_then_chains_another_attack() {
         }
     }
     assert!(
-        (31..=40).contains(&strikes[0]) && strikes[1] - strikes[0] <= 80,
+        (24..=31).contains(&strikes[0]) && (52..=67).contains(&(strikes[1] - strikes[0])),
         "{strikes:?}"
     );
 }

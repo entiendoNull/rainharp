@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x64ca_81b3_d6c0_bdb7,
+    logic: 0x64ca_81b3_d6c0_bdb8,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -143,7 +143,7 @@ impl Walk {
             demo = match self.ticks % 540 {
                 131 | 337 => "shield",
                 248 => "renewal",
-                85 | 298 => "cast",
+                75 | 298 => "cast",
                 149 | 202 | 259 | 362 | 397 | 433 | 468 => "primary",
                 _ => "",
             };

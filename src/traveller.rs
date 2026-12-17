@@ -362,7 +362,7 @@ pub struct Performance {
 }
 
 // The second pose eases in as the Ashbound pulls back its arm. At the
-// eighth tick of Sweep, clip frame 26 coincides with the planted foot.
+// seventh tick of Sweep, clip frame 26 coincides with the planted foot.
 pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
     let q = crate::quest::Quest {
         beat: h.beat,
@@ -431,8 +431,16 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             (swipe, 18. * ease(0., windup, f), 0.),
             ease(0., 7., f),
         ),
-        Beat::Sweep => one((swipe, 18. + f, if h.pause > 0 { 0. } else { 1. })),
-        Beat::Tired if h.recover => fade((swipe, (48. + f).min(56.), 1.), idle, ease(2., 11., f)),
+        Beat::Sweep => {
+            let frame = crate::quest::sweep_frame(q.clock);
+            let step = crate::quest::sweep_frame(q.clock + 1) - frame;
+            one((
+                swipe,
+                frame as f32,
+                if h.pause > 0 { 0. } else { step as f32 },
+            ))
+        }
+        Beat::Tired if h.recover => fade((swipe, (48. + f).min(56.), 1.), guard, ease(2., 11., f)),
         Beat::Tired if press > 0. && q.parry == 0 => fade(spent, rocked, press),
         Beat::Tired => fade(
             (run.0, run.1, 0.),

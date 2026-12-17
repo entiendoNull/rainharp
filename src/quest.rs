@@ -20,9 +20,19 @@ pub const OPEN_BONUS: u32 = 12;
 pub const UPWELL: u32 = 18;
 pub const SUNBURST: u32 = 30;
 pub const REACH: f32 = 4.2;
-pub const WINDUP: u32 = 41;
+pub const WINDUP: u32 = 30;
 pub const RUSH_STEP: f32 = 0.317;
-pub const SWEEP: u32 = 29;
+pub const SWEEP: u32 = 20;
+// Snap out of the coil, keep every contact sample, then accelerate
+// the recovery once the claws have passed the far shoulder.
+pub(crate) const fn sweep_frame(t: u32) -> u32 {
+    match t {
+        0 => 18,
+        1..=13 => 19 + t,
+        14..=20 => 32 + 2 * (t - 13),
+        _ => 48,
+    }
+}
 pub fn reach(spell: u32) -> f32 {
     if spell == 3 {
         15.

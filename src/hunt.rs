@@ -125,7 +125,7 @@ impl Hunter {
                 + Vec3::Y * coord(1)
                 + crate::right(self.facing) * (coord(0) * if self.reverse { 1. } else { -1. })
         };
-        let f = 18 + self.clock;
+        let f = sweep_frame(self.clock);
         let r = 0.51 + q.veil_radius();
         for j in 0..=1 {
             let from = joint(f - 1, j) - p;
@@ -218,7 +218,7 @@ impl Hunter {
                 }
             }
             Beat::Paw => {
-                if self.clock < WINDUP - 17 && sees {
+                if self.clock < WINDUP - 15 && sees {
                     self.facing = turn(self.facing, angle(dir), 0.079);
                     self.run = (gap - 1.42).clamp(0., 13.);
                 }
@@ -242,7 +242,7 @@ impl Hunter {
                 }
             }
             Beat::Coil => {
-                if self.clock < SWEEP - 15 && sees {
+                if self.clock < SWEEP - 12 && sees {
                     self.facing = turn(self.facing, angle(dir), 0.091);
                 }
                 if self.clock >= SWEEP {
@@ -251,8 +251,8 @@ impl Hunter {
                 }
             }
             Beat::Sweep => {
-                hit = (4..=14).contains(&self.clock) && self.connects(p, q);
-                if self.clock >= 30 {
+                hit = (4..=13).contains(&self.clock) && self.connects(p, q);
+                if sweep_frame(self.clock) == 48 {
                     self.recover = true;
                     self.start(Beat::Tired);
                 }

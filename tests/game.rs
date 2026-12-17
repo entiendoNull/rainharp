@@ -96,8 +96,8 @@ pub fn drive() -> Scenario {
         .expect(check!("in the saddle", |w| w.seated() == 1. && w.rowan.mounted))
         .expect(check!(
             "charge and sweep keep a visible warning before committing",
-            |_w| (38..=43).contains(&rainharp::quest::WINDUP)
-                && (27..=31).contains(&rainharp::quest::SWEEP)
+            |_w| (26..=32).contains(&rainharp::quest::WINDUP)
+                && (18..=22).contains(&rainharp::quest::SWEEP)
         ))
         .expect(check!("mountain hunters have more endurance", |w| w
             .pack
@@ -152,7 +152,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0x3917019e7d54f48d, 0x2c24d1f7edbc96d6))
+        .expect(pin(0xa7bef71bbaed7fe1, 0x558ef06924b5ab0a))
 }
 #[test]
 fn the_walk_matches_its_pins() {
