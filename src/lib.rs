@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x64ca_81b3_d6c0_bdb2,
+    logic: 0x64ca_81b3_d6c0_bdb3,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -173,6 +173,8 @@ impl Walk {
             riding || wish.length_squared() > 0. || p.pressed("use") || p.pressed("cancel"),
             cues,
         );
+        let inspect = if riding { 0. } else { held("portrait") };
+        self.portrait += (inspect - self.portrait).clamp(-0.035, 0.035);
         if riding || greeting {
             self.resolve(cues);
             self.arm_length = self.camera_arm().4.min(self.arm_length + 0.036);
@@ -256,8 +258,6 @@ impl Walk {
         }
         self.resolve(cues);
         self.quest.frame_duel(self.position, self.yaw);
-        let inspect = held("portrait");
-        self.portrait += (inspect - self.portrait).clamp(-0.035, 0.035);
         self.arm_length = self.camera_arm().4.min(self.arm_length + 0.036);
     }
     // Settle nearer the saddle on approach, then open out into daylight.
@@ -479,7 +479,12 @@ impl Walk {
         }
         let close = self.portrait * self.portrait * (3. - 2. * self.portrait);
         let focus = self.position + Vec3::Y * (1.665 + 0.8 * self.seated());
-        let portrait = focus - line * (4.5 * len).min(0.92);
+        // Widen the portrait near the mane, keeping player-controlled orbit.
+        let neck = self.rowan.at + forward(self.rowan.heading) * 0.92;
+        let gap = neck - self.position;
+        let pair = ward::ease((1.82 - gap.length()) / 0.95) * (1. - self.seated());
+        let focus = focus + (gap * 0.49 - Vec3::Y * 0.115) * pair;
+        let portrait = focus - line * (4.5 * len).min(0.92 + 1.39 * pair);
         eye += (portrait - eye) * close;
         if eye.x > 184. {
             eye.y = eye.y.max(realm::ground(eye.x, eye.z) + 0.68);

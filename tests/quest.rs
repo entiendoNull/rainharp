@@ -111,6 +111,23 @@ fn hiding_prompts_keeps_the_split_hud_through_the_ride() {
 }
 
 #[test]
+fn the_close_camera_frames_both_faces_while_stroking_rowan() {
+    let mut sim = begin();
+    hold(&mut sim, "right", 522);
+    hold(&mut sim, "back", 11);
+    sim.step(628);
+    hold(&mut sim, "portrait", 34);
+    let s = state(&sim);
+    assert_eq!(rainharp::traveller::motion(&s).1, "stroke-left");
+    let eye = s.camera().pose.translation;
+    let distance = (eye - s.position).length();
+    assert!(
+        s.portrait > 0.9 && distance > 1.9 && distance < 3.8,
+        "{eye:?}"
+    );
+}
+
+#[test]
 fn resting_beside_rowan_gives_one_stroke_and_movement_interrupts_it() {
     let mut sim = begin();
     hold(&mut sim, "right", 522);
