@@ -146,7 +146,11 @@ impl Effect for Pool {
     const NAME: &'static str = "rainharp.pool";
     const GLOBALS: bool = true;
     const DEPTH: bool = true;
-    const WGSL: &'static str = concat!(include_str!("water.wgsl"), include_str!("pool.wgsl"));
+    const WGSL: &'static str = concat!(
+        include_str!(concat!(env!("OUT_DIR"), "/spillway.wgsl")),
+        include_str!("water.wgsl"),
+        include_str!("pool.wgsl")
+    );
     const FIELDS: &'static [SnippetField] = &[
         SnippetField {
             name: "bank",
@@ -945,19 +949,32 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
         ],
         levels: [s.position.y, q.hurt as f32, 0., q.hart.y],
     });
-    if enabled("water") {
+    if enabled("water") || enabled("falls") {
         let cam = s.camera().pose;
-        for &[x, z, rx, rz, y] in crate::realm::POOLS {
+        let forward = cam.rotation.rotate(-Vec3::Z);
+        for (i, &[x, z, rx, rz, y]) in crate::realm::POOLS.iter().enumerate() {
             let v = Vec3::new(x, y, z) - cam.translation;
-            if v.length_squared() > 80. * 80.
-                || v.dot(cam.rotation.rotate(-Vec3::Z)) < 0.44 * v.length() - 15.
-            {
+            let surface = enabled("water")
+                && v.length_squared() < 80. * 80.
+                && v.dot(forward) >= 0.44 * v.length() - 15.;
+            // A rider looking up can see the sill long after the pool leaves the frame.
+            let arch = v + Vec3::Y * 14.;
+            let falls = i == 1
+                && enabled("falls")
+                && arch.length_squared() < 180. * 180.
+                && arch.dot(forward) >= 0.44 * arch.length() - 18.;
+            if !surface && !falls {
                 continue;
             }
             let [one, two, three, four, five, six] = s.realm.rings;
             view.post(Pool {
                 bank: [x, z, rx, rz],
-                level: [y, s.ticks as f32 / 60., 0., 0.],
+                level: [
+                    y,
+                    s.ticks as f32 / 60.,
+                    falls as u8 as f32,
+                    surface as u8 as f32,
+                ],
                 one,
                 two,
                 three,
