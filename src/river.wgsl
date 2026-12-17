@@ -115,6 +115,8 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     let optical=m[2].w/max(depth.x,0.00001);
     let dist=optical*length(view_ray);
     let world=eye+view_ray*optical;
+    let face=cross(dpdx(world),dpdy(world));
+    let floor_mask=smoothstep(.57,.84,abs(face.y)/max(length(face),.0000001));
     var c=colour.rgb;
     if(depth.x>0.00001){
         let pool=world.xz-vec2f(7.,-48.35);
@@ -261,20 +263,20 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             let vent=array<vec2f,6>(vec2f(843.,-9.),vec2f(879.,8.),vec2f(889.,-15.),vec2f(899.,34.),vec2f(955.,7.),vec2f(862.,-38.))[i];
             let d=clamp(dot(vec3f(vent.x,51.6,vent.y)-eye,ray),0.,dist);
             let u=eye+ray*d-vec3f(vent.x,50.,vent.y);
-            let falloff=dot(u.xz,u.xz)*.034+abs(u.y-1.42)*.28;
+            let falloff=dot(u.xz,u.xz)*.058+abs(u.y-1.12)*.39;
             if(falloff<4.2) {
                 let uv=vec2f(dot(u.xz,vec2f(.63,.78))*.51,u.y*.49);
                 let swirl=rh_noise(uv*1.43-vec2f(.22,.39)*t);
                 let w=rh_variation(uv+vec2f(.56,.41)*swirl-vec2f(.085,.49)*t);
                 let fog=exp(-falloff)*smoothstep(.18,.79,w)*smoothstep(0.,2.,d);
                 let flash=length(vent-p[5].xz);
-                c=mix(c,vec3f(.64,.81,.76)+vec3f(.42,.67,.93)*p[4].w*exp(-flash*.08),fog*.52);
+                c=mix(c,vec3f(.64,.81,.76)+vec3f(.42,.67,.93)*p[4].w*exp(-flash*.08),fog*.34);
             }
         }
         let heat=smoothstep(742.,785.,eye.x);
         let dusk=smoothstep(812.,872.,eye.x);
         let gold=pow(max(0.,dot(ray,normalize(vec3f(.93,.26,.24)))),14.);
-        let veil=heat*(1.-exp(-.00175*dist));
+        let veil=heat*(1.-exp(-.00117*dist));
         c=mix(c,vec3f(.38,.64,.59)+vec3f(.68,.24,.085)*gold,veil*.56);
         c=mix(c,c*vec3f(1.05,.82,.71),dusk*.56);
         var shafts=0.;
@@ -309,7 +311,9 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     let warn=p[3].x;
     let opening=p[3].z;
 
-    if(abs(world.y-p[1].w)<.77 && (warn!=0. || opening>0.)){
+    let feet=abs(world.y-p[1].w);
+    let floor_weight=select(1.,floor_mask*(1.-smoothstep(.19,.57,feet)),eye.x>742.);
+    if(feet<.77 && floor_weight>0. && (warn!=0. || opening>0.)){
         let r=world.xz-h;
         let along=dot(r,facing);
         let side=abs(dot(r,vec2f(facing.y,-facing.x)));
@@ -319,7 +323,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
             let extent=select(2.58,p[3].y+1.87,rush);
             let d=select(radius,side,rush);
             let gap=select(d-extent,max(side-1.22,along-extent),rush);
-            let bounds=select(smoothstep(-.04,.26,along-side*1.1),1.,rush)*smoothstep(-.8,-.4,along)*(1.-smoothstep(.01,.12,gap));
+            let bounds=floor_weight*select(smoothstep(-.04,.26,along-side*1.1),1.,rush)*smoothstep(-.8,-.4,along)*(1.-smoothstep(.01,.12,gap));
             let pulse=fract(select(radius*.31,along*.39,rush)-t*1.83);
             let marks=exp(-abs(gap)*48.)+.53*exp(-abs(gap+.12)*76.);
             let heat=.056+.112*pulse+.23*pow(pulse,8.)+marks;
@@ -328,7 +332,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         }
         let edge=radius-1.66;
 
-        c+=vec3f(.098,.77,.99)*(opening*(exp(-abs(edge)*42.)+.3*exp(-abs(edge+.12)*55.)));
+        c+=floor_weight*vec3f(.098,.77,.99)*(opening*(exp(-abs(edge)*42.)+.3*exp(-abs(edge+.12)*55.)));
     }
     // A filament is real geometry. The wider halo ends at scene depth.
     let power=p[4].w;

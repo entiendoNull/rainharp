@@ -29,12 +29,15 @@ fn rh_puddle(ray:vec3f,sun:vec3f,world:vec3f,t:f32,distance_camera:f32,src:vec3f
     let wind=vec2f(0.42,0.11)*t;
     let a=world.xz*vec2f(0.91,2.4);
     let ripple=vec2f(rh_variation(a+wind),rh_variation(a*1.35-wind*1.25))-0.5;
-    let n=normalize(vec3f(ripple.x*0.21,1.,ripple.y*0.19));
+    let basin=world.x>760.;
+    let chop=select(1.,.52-.31*smoothstep(8.,56.,distance_camera),basin);
+    let n=normalize(vec3f(ripple.x*0.21*chop,1.,ripple.y*0.19*chop));
     let r=reflect(ray,n);
     let fres=pow(max(0.,1.+dot(ray,n)),3.6);
     let v=rh_variation(world.xz*0.12);
     var lake=mix(vec3f(0.005,0.066,0.081),vec3f(0.031,0.196,0.158),v);
     var reflection=vec3f(0.26,0.53,0.77);
+    if(basin){reflection=vec3f(.13,.315,.32);}
     var dist=0.31;
     for(var i=0;i<16;i++){
         let delta=world+r*dist-eye;
@@ -47,7 +50,9 @@ fn rh_puddle(ray:vec3f,sun:vec3f,world:vec3f,t:f32,distance_camera:f32,src:vec3f
         if(drop>0.06 && drop<1.6+dist*0.24 && r.y*dist>0.065){
             let rec=textureLoad(post_colour,pixel,0).rgb;
             let border=min(sample_uv,1.-sample_uv);
-            reflection=mix(reflection,rec,0.91*smoothstep(0.,0.08,min(border.x,border.y)));
+            // Reject foreground silhouettes and soften the miss at the edge of a step.
+            let confidence=select(.91,.78*(1.-smoothstep(.48,1.6+dist*.24,drop)),basin);
+            reflection=mix(reflection,rec,confidence*smoothstep(0.,0.08,min(border.x,border.y)));
             break;
         }
         dist=dist*1.34+0.31;

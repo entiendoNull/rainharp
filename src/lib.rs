@@ -272,7 +272,9 @@ impl Walk {
     fn camera_arm(&self) -> (Vec3, Vec3, Vec3, Vec3, f32) {
         let q = self.quest;
         let close = q.focus * (1. - self.portrait);
-        let a = q.accent() * close;
+        // Keep the full approach lane in sight when several guards close at once.
+        let basin = ward::ease((self.position.x - realm::MOUTH) / 40.);
+        let a = q.accent() * close * (1. - 0.79 * basin);
         let relative = q.hart - self.position;
         // Approach from the shoulder. Only swing round the midpoint when
         // both actors fit, and never write the cinematic angle into movement.
@@ -343,7 +345,7 @@ impl Walk {
             * ward::ease((q.pose_frame() - 23.) / 13.)
             * ward::ease((48. - q.pose_frame()) / 10.);
         // Keep the near spear and both flanking guards in frame during a melee.
-        let court = ward::ease((self.position.x - realm::MOUTH) / 40.) * close * (1. - a);
+        let court = basin * close * (1. - a);
         let height = 1.95 + 0.36 * court + 0.35 * seat
             - 0.31 * self.ford()
             - 0.574 * close
@@ -442,6 +444,20 @@ impl Walk {
                         - ((r * r - offset.length_squared()).max(0.).sqrt() + 0.18) / distance)
                         .clamp(0.18, 1.);
                     len = len.min(k + (1. - k) * ward::ease(edge / 0.7));
+                }
+            }
+        }
+        if self.position.x > realm::MOUTH {
+            // Trace the near plane under lintels. The camera already follows ground height.
+            for i in 1..=36 {
+                let t = i as f32 / 36.;
+                if t > len {
+                    break;
+                }
+                let eye = pivot + arm * t;
+                if realm::under_roof(eye) {
+                    len = (t - 1. / 36.).max(0.10);
+                    break;
                 }
             }
         }
@@ -573,6 +589,7 @@ impl Game for TheGame {
         let mut step = None;
         let mut cues = Vec::new();
         let ticks;
+        let basin;
         {
             let mut s = w.resource_mut::<Walk>();
             let before = s.stride;
@@ -582,9 +599,10 @@ impl Game for TheGame {
             s.idle_horse(&mut cues);
             s.walk_market();
             let x = s.position.x;
+            basin = x > realm::MOUTH;
             let danger = s.quest.fighting() || s.pack.focus != hunt::NONE;
-            if danger && s.realm.hold == 0 && s.realm.tension < 0.25 {
-                cues.push(if x > realm::MOUTH { "gong" } else { "downbeat" });
+            if danger && !basin && s.realm.hold == 0 && s.realm.tension < 0.25 {
+                cues.push("downbeat");
             }
             s.realm.update(x, danger);
             let pos = s.position;
@@ -648,10 +666,34 @@ impl Game for TheGame {
                     sound::cue(w, &format!("cleave{}", ticks % 3), 0.55, 0.79);
                     continue;
                 }
-                "splash" => {
-                    sound::variant(w, "bootwater", 0.85, ticks);
+                "splash" | "wade" | "distant" => {
+                    let level = match name {
+                        "splash" => 0.32,
+                        "wade" if !cues.contains(&"splash") => 0.14,
+                        "distant" if !cues.contains(&"wade") && !cues.contains(&"splash") => 0.048,
+                        _ => continue,
+                    };
+                    sound::variant(w, "splash", level, ticks);
                     continue;
                 }
+                "brace" | "jab" | "hiss" | "fall" => {
+                    let level = match name {
+                        "brace" => 0.20,
+                        "jab" => 0.35,
+                        "hiss" => 0.23,
+                        _ => 0.28,
+                    };
+                    sound::variant(w, name, level, ticks);
+                    continue;
+                }
+                "resolve" if basin => {
+                    sound::cue(w, "chime", 0.39, 1.);
+                    continue;
+                }
+                "gong" => 0.36,
+                "storm" | "break" if basin => 0.37,
+                "gather" | "ward" if basin => 0.30,
+                "deflect" if basin => 0.21,
                 "storm" | "break" => 0.64,
                 "ash" => 0.31,
                 "gather" | "ward" => 0.57,
@@ -681,7 +723,7 @@ impl Game for TheGame {
                         "crush" => 0.55,
                         _ => 0.52,
                     };
-                    sound::variant(w, name, level, ticks);
+                    sound::variant(w, name, if basin { level * 0.72 } else { level }, ticks);
                     continue;
                 }
                 _ => 0.48,

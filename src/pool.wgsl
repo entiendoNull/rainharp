@@ -38,7 +38,8 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let caustic=rh_variation(hit.xz*1.72+sin(hit.zx*3.1+t*.67));
         let jade=vec3f(.003,.101,.092)*(.25+.86*caustic);
         let shade=smoothstep(.03,.34,colour.g+colour.b);
-        let streak=pow(max(0.,dot(normalize(ray.xz),normalize(vec2f(.91,.34)))),62.)*smoothstep(.59,.85,fine);
+        let shimmer=rh_variation(hit.xz*vec2f(3.2,1.56)+vec2f(.14,-.27)*t);
+        let streak=pow(max(0.,dot(normalize(ray.xz),normalize(vec2f(.91,.34)))),62.)*smoothstep(.45,.83,shimmer)*.42;
         let reflection=water*vec3f(.69,.86,.75)*(.55+shade*.64)+streak*vec3f(.67,.319,.094);
         surface=mix(pebbles,reflection+jade*(.71-.38*fres),.16+.42*depth_mix+.31*fres);
     }

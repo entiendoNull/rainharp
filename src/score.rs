@@ -254,64 +254,66 @@ mod studio {
 
     // Eight bars in six. Let the bronze keys answer the reed across the lake.
     fn cistern(p: &mut Part, battle: bool) {
-        for (i, key) in [38, 38, 39, 33, 38, 41, 36, 33].into_iter().enumerate() {
+        for (i, key) in [38, 38, 41, 36, 38, 34, 36, 33].into_iter().enumerate() {
             let at = i as f32 * 6.;
             if !battle {
-                p.chord(at, [key, key + 7, key + 15, key + 22, key + 26], 0.84);
-                p.note(Reed, at + 1.25, 2.38, key + 24, -0.41, 0.13);
-                p.note(Silk, at + 4., 1.62, key + 19, 0.54, 0.12);
-            }
-            for n in 0..24 {
-                let down = matches!(n, 0 | 6 | 10 | 16 | 20);
-                if !battle && !matches!(n, 0 | 11 | 14 | 21) {
-                    continue;
+                p.chord(at, [key, key + 7, key + 15, key + 22, key + 26], 0.88);
+                if i % 2 == 0 {
+                    p.note(Reed, at + 1.25, 2.38, key + 24, -0.41, 0.12);
+                    p.note(Reed, at + 3.72, 1.26, key + 22, -0.28, 0.084);
+                } else {
+                    p.note(Silk, at + 0.5, 2.5, key + 19, 0.54, 0.119);
+                    p.note(Silk, at + 2., 2.08, key + 27, 0.37, 0.092);
+                    p.note(Air, at + 3.5, 3.8, key + 22, 0.11, 0.086);
                 }
-                let hz = if !battle {
-                    [293.66, 349.23, 440., 622.25][n % 4]
-                } else if down {
+                continue;
+            }
+            p.note(Bass, at, 4.7, key, 0., 0.105);
+            if i % 2 == 1 {
+                p.note(Horn, at + 2.5, 2.86, key + 12, -0.15, 0.069);
+            }
+            // Two hide drums answer the floor drum in groups of three and two.
+            let replies: &[usize] = match i % 4 {
+                0 => &[3, 9, 14, 18, 21],
+                1 => &[2, 5, 11, 15, 19, 21, 22],
+                2 => &[3, 7, 9, 14, 17, 19],
+                _ => &[3, 5, 9, 13, 15, 18, 20, 21, 23],
+            };
+            for n in [0, 6, 10, 16].iter().chain(replies).copied() {
+                let down = matches!(n, 0 | 6 | 10 | 16);
+                let hz = if down {
                     if n == 0 {
-                        62.
+                        58.
                     } else {
-                        91.
+                        82.
+                    }
+                } else if n % 3 == 0 {
+                    121.
+                } else {
+                    169.
+                };
+                let gain = if down {
+                    if n == 10 {
+                        0.25
+                    } else {
+                        0.49
                     }
                 } else {
-                    if n % 3 == 1 {
-                        214.
-                    } else {
-                        154.
-                    }
+                    0.11 + 0.037 * ((i + n) % 4) as f32
                 };
-                let gain = if !battle {
-                    0.12
-                } else if down {
-                    0.61
-                } else {
-                    0.15
-                };
-                let start = i * BEAT * 6 + n * BEAT / 4;
+                let start =
+                    i * BEAT * 6 + n * BEAT / 4 + if down { 0 } else { (i * 91 + n * 53) % 331 };
                 for k in 0..18000 {
                     let t = k as f32 / RATE;
-                    let env = gain
-                        * ease(t * 370.)
-                        * (-t
-                            * if !battle {
-                                6.
-                            } else if down {
-                                10.
-                            } else {
-                                24.
-                            })
-                        .exp();
-                    let a = TAU * hz * t;
-                    let note = if battle {
-                        let pitch = a + 7. * (1. - (-57. * t).exp());
-                        pitch.sin() + 0.38 * (1.54 * pitch).sin() + 0.15 * (4.11 * pitch).sin()
-                    } else {
-                        a.sin() + 0.32 * (a * 2.68).sin()
-                    };
+                    let env = gain * ease(t * 410.) * (-t * if down { 6.8 } else { 14. }).exp();
+                    let a = TAU * hz * (t + 0.0048 * (1. - (-72. * t).exp()));
+                    let skin = a.sin()
+                        + 0.40 * (1.60 * a).sin()
+                        + 0.19 * (2.14 * a).sin()
+                        + 0.14 * (4.79 * a).sin() * (-34. * t).exp();
                     let frame = &mut p.0[(start + k) % FRAMES];
-                    frame[n % 2] += note * env;
-                    frame[1 - n % 2] += note * env * 0.76;
+                    frame[n % 2] += skin * env;
+                    frame[1 - n % 2] += skin * env * if down { 0.94 } else { 0.66 };
                 }
             }
         }

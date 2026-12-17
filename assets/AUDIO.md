@@ -22,4 +22,6 @@ Rainharp layers procedural cues from the local Exact RPG demo with original spra
 
 ## The Sunken Kingdom of Vhar’Zaal
 
-The reed and bronze-key theme and the battle drums are original synthesis in `src/score.rs`. Both tracks loop over eight bars of six beats. The marsh calls, hiss, gong and spear sound come from `src/sound.rs`. Water contacts reuse the existing hoof and boot recordings.
+[Park Ambiences by Thimras](https://opengameart.org/content/park-ambiences) is released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The 36-second stereo bed combines filtered excerpts of the birds and wind from Rimewatch with scattered throat calls. Its two channels start at different points in the recordings.
+
+Run `python3 art/marsh.py` with NumPy and SciPy to rebuild `assets/marsh.pcm`. It also uses the credited hoof, step and combat recordings above. The wet contacts layer those recordings with a short pressure burst and scattered droplets. The lookout gong, shrine bell, lunges, warning calls and falls have separate envelopes. The reed theme and three-drum response in `src/score.rs` share eight bars of six beats.

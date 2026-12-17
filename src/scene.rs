@@ -158,27 +158,27 @@ impl Effect for Pool {
         },
         SnippetField {
             name: "one",
-            blend: ParameterKind::Blend,
+            blend: ParameterKind::Step,
         },
         SnippetField {
             name: "two",
-            blend: ParameterKind::Blend,
+            blend: ParameterKind::Step,
         },
         SnippetField {
             name: "three",
-            blend: ParameterKind::Blend,
+            blend: ParameterKind::Step,
         },
         SnippetField {
             name: "four",
-            blend: ParameterKind::Blend,
+            blend: ParameterKind::Step,
         },
         SnippetField {
             name: "five",
-            blend: ParameterKind::Blend,
+            blend: ParameterKind::Step,
         },
         SnippetField {
             name: "six",
-            blend: ParameterKind::Blend,
+            blend: ParameterKind::Step,
         },
     ];
     fn parameters(&self, p: &mut Parameters) {
@@ -384,9 +384,11 @@ fn vec(bytes: &[u8]) -> Vec3 {
     let at = |i| f32::from_bits(word(&bytes[i..]) as u32);
     Vec3::new(at(0), at(4), at(8))
 }
-fn material(kind: &str) -> Material {
+fn material(name: &str, kind: &str) -> Material {
     let m = Material::new([1.; 3]).double_sided(true);
-    match kind {
+    let surface = match kind {
+        "basalt" => m.pattern(SurfacePattern::Stone, 2.45, 0.49).roughness(0.82),
+        "rush" => m.translucency(0.52).sway(0.42).roughness(0.85).casts(false),
         "radiance" => m.alpha(AlphaMode::Blended).casts(false).receives(false),
         "hide" => m
             .roughness(0.55)
@@ -444,6 +446,12 @@ fn material(kind: &str) -> Material {
         "water" => m.roughness(0.18).casts(false),
         "vista" => m.casts(false).receives(false),
         _ => m,
+    };
+    // These meshes are baked in world space. Wind uses height above the mesh origin.
+    if name.starts_with("Vhar") && kind != "rush" {
+        surface.sway(0.)
+    } else {
+        surface
     }
 }
 pub fn register(r: &mut Renderer) -> AnimationState {
@@ -468,12 +476,14 @@ pub fn register(r: &mut Renderer) -> AnimationState {
             })
             .filter_radius(1.7),
     );
-    batches(|i, _, kind, v, ix| {
+    batches(|i, name, kind, v, ix| {
         let vertices = v
             .chunks_exact(28)
             .map(|p| {
                 let (mut point, mut normal) = (vec(p), vec(&p[12..]));
-                if kind == "banner" {
+                if kind == "rush" {
+                    point = point - vec(v);
+                } else if kind == "banner" {
                     // Exact weights wind by positive local height. Invert about the rail
                     // so the entire top row has zero weight, even high in the mountains.
                     let flip = |v: Vec3| Vec3::new(v.x, -v.y, -v.z);
@@ -485,7 +495,7 @@ pub fn register(r: &mut Renderer) -> AnimationState {
             .collect();
         let indices = ix.chunks_exact(4).map(|k| word(k) as u32).collect();
         assert_eq!(solids.shape(Shape { vertices, indices }), ShapeId(i));
-        assert_eq!(solids.material(material(kind)), MaterialId(i));
+        assert_eq!(solids.material(material(name, kind)), MaterialId(i));
     });
     let animation = crate::traveller::register(r, solids);
     r.add(
@@ -558,7 +568,7 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
             .colour([1., 0.804 - 0.18 * hot, 0.554 - 0.24 * hot])
             .shadows(true);
         l.environment.fog.base += 14. * hot;
-        l.environment.fog.density += 0.00032 * hot;
+        l.environment.fog.density *= 1. - 0.22 * hot;
         l.environment.horizon = [
             10752. - 2850. * hot,
             11568. - 2600. * dusk,
@@ -570,7 +580,7 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
             14050. - 6950. * hot,
         ];
         l.fill = Fill::new(Vec3::new(0.81, -0.55, 0.18), 19700.).colour([0.75, 0.93, 0.82]);
-        l.environment.ambient += 0.112 * hot;
+        l.environment.ambient += 0.045 * hot;
     }
     l.atmosphere.wind = [0.6, 0.56, 0.052, 2.4];
     l.present_with_atmosphere(out);
@@ -591,7 +601,12 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
         if s.position.x < 91. && wild && crate::forward(s.yaw).x < 0.44 {
             return;
         }
-        let pose = if kind == "banner" {
+        let pose = if kind == "rush" {
+            Pose {
+                translation: vec(v),
+                ..Pose::IDENTITY
+            }
+        } else if kind == "banner" {
             banner_pose(vec(v), s.ticks)
         } else {
             Pose::IDENTITY
@@ -732,12 +747,7 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
     if s.position.x > 750. {
         for (i, (x, z)) in crate::realm::BELLS.into_iter().enumerate() {
             let rung = s.realm.bells & (1 << i) != 0;
-            let lift = if rung {
-                1.8 * ward::ease((224. - s.realm.chime as f32) / 44.)
-            } else {
-                0.
-            };
-            let pos = crate::realm::point(x, z) + Vec3::Y * (2.18 + lift);
+            let pos = crate::realm::point(x, z) + Vec3::Y * 3.78;
             let color = if rung {
                 [1., 0.45, 0.09]
             } else {
@@ -754,7 +764,6 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
                 i,
                 Pose {
                     translation: pos,
-                    rotation: Quat::from_axis_angle(Vec3::Y, t + 2. * i as f32),
                     ..Pose::IDENTITY
                 },
             ));
@@ -1137,4 +1146,45 @@ fn gate_banners_pivot_at_the_rail_and_lift_at_the_hem() {
         assert!(travel > 0.43, "{name} {travel}");
     });
     assert_eq!(count, 8);
+}
+
+#[test]
+fn basin_wind_is_weighted_from_the_plant_base() {
+    batches(|_, name, kind, v, _| {
+        if name.starts_with("Vhar") && material(name, kind).sway > 0. {
+            assert_eq!(kind, "rush", "world-space batch {name} has wind");
+            assert!(v.chunks_exact(28).all(|p| (vec(p).y - vec(v).y).abs() < 2.));
+        }
+    });
+}
+
+#[test]
+fn replacing_a_ripple_does_not_drag_it_between_fighters() {
+    for slot in &Pool::FIELDS[2..] {
+        assert!(matches!(slot.blend, ParameterKind::Step));
+    }
+}
+
+#[test]
+fn the_bell_houses_keep_the_canopy_outside() {
+    batches(|_, name, kind, v, _| {
+        if !name.starts_with("Vhar")
+            || !matches!(kind, "canopy" | "leaves" | "fronds" | "bark")
+            || matches!(name, "Vhar hall fittings" | "Vhar watch" | "Vhar galleries")
+        {
+            return;
+        }
+        for vertex in v.chunks_exact(28) {
+            let at = vec(vertex);
+            for (x, z, w, d, base, roof) in [
+                (866., 38., 4.4, 4.4, 56., 62.),
+                (904., -44., 8.7, 5.4, 52., 58.7),
+            ] {
+                assert!(
+                    (at.x - x).abs() >= w || (at.z - z).abs() >= d || at.y < base || at.y > roof,
+                    "{name} {kind} enters the bell house at {at:?}"
+                );
+            }
+        }
+    });
 }

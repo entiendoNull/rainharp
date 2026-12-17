@@ -131,6 +131,14 @@ def ground(path):
     heights = []
     for x in range(184, 1081, 2):
         heights.append([altitude(x, y) for y in range(-192, 193, 2)])
+    # The deck is a separate surface. Keep the shoreline and its normals below it.
+    with path.with_name("bridge.bin").open("wb") as file:
+        for x in range(836, 897, 2):
+            col = heights[(x - 184) // 2]
+            file.write(struct.pack("<f", col[(192 + 44) // 2]))
+            for y in range(38, 51, 2):
+                j = (192 + y) // 2
+                col[j] = vhar.bed(x, y, col[j])
     with path.with_name("ground.bin").open("wb") as file:
         for column in heights:
             file.write(struct.pack("<193f", *column))
@@ -148,7 +156,7 @@ def ground(path):
                     x, y = 184 + i * 2, -192 + j * 2
                     h = heights[i][j]
                     gradient = lambda axis, sign, i=i, j=j: heights[
-                        min(320, max(0, i + sign * axis))
+                        min(len(heights) - 1, max(0, i + sign * axis))
                     ][min(192, max(0, j + sign * (1 - axis)))]
                     from mesh import unit
 
@@ -200,7 +208,9 @@ def ground(path):
                     if x > 744:
                         c = blend(c, vhar.tint(x, y, h), ease(744, 763, x))
                     k = len(v)
-                    v.append(((x, y, h - 0.018), n, mul(c, rand(0.87, 1.08))))
+                    v.append(
+                        ((x, y, vhar.bed(x, y, h) - 0.018), n, mul(c, rand(0.87, 1.08)))
+                    )
                     if i > ix and j > iy:
                         tri.extend((k - 34, k - 1, k - 33, k - 33, k - 1, k))
     path.with_name("cover.bin").write_bytes(cover)
@@ -1054,6 +1064,11 @@ def build(file):
         if j % 4 == 1:
             tube("reed", [tip, radial(tip, .046, a, .094)], .016, (.91,.69,.24), 4)
     vhar.build(blocks, altitude)
+    with path.with_name("roofs.rs").open("w") as f:
+        f.write("&[")
+        for roof in vhar.roofs:
+            f.write("[" + ",".join(f"{n:.5f}" for n in roof) + "],")
+        f.write("]")
     with path.with_name("rocks.rs").open("w") as f:
         f.write("&[\n")
         for x, z, r, h in blocks:

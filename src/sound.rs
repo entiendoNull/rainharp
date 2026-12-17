@@ -39,11 +39,11 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     }
     for (name, gain) in [
         ("cistern", marsh * gains[3] * space),
-        ("scales", marsh * gains[4] * drum_level(q)),
-        ("frogs", marsh * space * 0.34),
+        ("scales", marsh * gains[4] * drum_level(q) * 0.84),
+        ("marsh", marsh * (0.10 + space * 0.13)),
         (
             "spill",
-            marsh * 0.076
+            marsh * 0.042
                 + space * (0.105 - s.position.z * 0.004).max(0.)
                     / (1. + 0.0018 * s.position.x * s.position.x),
         ),
@@ -85,6 +85,10 @@ impl Walk {
                 (false, "water") => 1.14,
                 _ => 1.,
             };
+        if p.x > crate::realm::MOUTH && floor == "water" {
+            let name = if hoof { "fordhoof" } else { "fordboot" };
+            return (name.into(), gain * 0.82, self.footfalls);
+        }
         let leg = if hoof { "hoof" } else { "boot" };
         (format!("{leg}{floor}"), gain, self.footfalls)
     }
@@ -126,28 +130,38 @@ pub fn bank() -> exact_game_audio::Audio {
     use exact_game_audio::{Audio, Samples, Source};
     use std::f32::consts::TAU;
     let mut bank = Audio::new();
-    let mut bank_data = &include_bytes!("../assets/foley.pcm")[..];
-    while !bank_data.is_empty() {
-        let name = std::str::from_utf8(&bank_data[..12]).unwrap().trim_end();
-        let size = u32::from_le_bytes(bank_data[12..16].try_into().unwrap()) as usize * 2;
-        let mut samples: Vec<_> = bank_data[16..16 + size]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|p| i16::from_le_bytes(*p))
-            .collect();
-        if name.starts_with("crush") {
-            // Reinforce the existing contact, including harmonics audible on small speakers.
-            for (i, sample) in samples.iter_mut().take(9600).enumerate() {
-                let t = i as f32 / 24000.;
-                let phase = TAU * 52. * t + 8.6 * (1. - (-63. * t).exp());
-                let body = phase.sin() + 0.52 * (phase * 2.).sin() + 0.31 * (phase * 3.03).sin();
-                let pulse = body * (1. - (-1100. * t).exp()) * (-13. * t).exp();
-                *sample = (*sample as f32 * 0.89 + 10600. * pulse) as i16;
+    for mut bank_data in [
+        &include_bytes!("../assets/foley.pcm")[..],
+        &include_bytes!("../assets/marsh.pcm")[..],
+    ] {
+        while !bank_data.is_empty() {
+            let name = std::str::from_utf8(&bank_data[..12]).unwrap().trim_end();
+            let size = u32::from_le_bytes(bank_data[12..16].try_into().unwrap()) as usize * 2;
+            let mut samples: Vec<_> = bank_data[16..16 + size]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| i16::from_le_bytes(*p))
+                .collect();
+            if name.starts_with("crush") {
+                // Reinforce the existing contact, including harmonics audible on small speakers.
+                for (i, sample) in samples.iter_mut().take(9600).enumerate() {
+                    let t = i as f32 / 24000.;
+                    let phase = TAU * 52. * t + 8.6 * (1. - (-63. * t).exp());
+                    let body =
+                        phase.sin() + 0.52 * (phase * 2.).sin() + 0.31 * (phase * 3.03).sin();
+                    let pulse = body * (1. - (-1100. * t).exp()) * (-13. * t).exp();
+                    *sample = (*sample as f32 * 0.89 + 10600. * pulse) as i16;
+                }
             }
+            let source = if name == "marsh" {
+                Samples::stereo(24000, samples)
+            } else {
+                Samples::mono(24000, samples)
+            };
+            bank = bank.sound(name, Source::Samples(source));
+            bank_data = &bank_data[16 + size..];
         }
-        bank = bank.sound(name, Source::Samples(Samples::mono(24000, samples)));
-        bank_data = &bank_data[16 + size..];
     }
     for (name, pcm) in SPELLS {
         let mut samples: Vec<_> = pcm
@@ -180,10 +194,6 @@ pub fn bank() -> exact_game_audio::Audio {
     for (name, len) in [
         ("spill", 8),
         ("coals", 6),
-        ("gong", 3),
-        ("frogs", 12),
-        ("hiss", 1),
-        ("bronze", 1),
         ("unsling", 1),
         ("stone", 2),
         ("ash", 2),
@@ -210,32 +220,6 @@ pub fn bank() -> exact_game_audio::Audio {
                 }
                 pop *= 0.994;
                 let value = match name {
-                    "frogs" => {
-                        let chirp = (t * 2.75).fract();
-                        let throat = (t * 0.75).fract();
-                        let cicadas =
-                            (phase * 3221.).sin() * (-chirp * 6.).exp() * (phase * 12.).sin().abs();
-                        let call = (phase * 317. + 3.4 * (phase * 23.).sin()).sin()
-                            * (1. - (-47. * throat).exp())
-                            * (-7. * throat).exp();
-                        0.41 * call + 0.086 * cicadas + 0.32 * low + 0.24 * mid * pop
-                    }
-                    "gong" => {
-                        (0.38 * (phase * 82. + 2. * (-t * 17.).exp()).sin()
-                            + 0.16 * (phase * 219.).sin()
-                            + 0.24 * (phase * 129.).sin()
-                            + 0.19 * mid * (-22. * t).exp())
-                            * (-t * 2.7).exp()
-                    }
-                    "hiss" => {
-                        ((v - mid) * 0.46 + 0.26 * (phase * 126. + 6. * (phase * 21.).sin()).sin())
-                            * (0.66 + 0.34 * (phase * 29.).sin())
-                            * (-3.9 * t).exp()
-                    }
-                    "bronze" => {
-                        (0.44 * (phase * 766.).sin() + 0.26 * (phase * 1217.).sin() + mid)
-                            * (-8. * t).exp()
-                    }
                     "spill" => {
                         (1.38 * low + 0.38 * mid + 0.046 * v)
                             * (0.86 + 0.12 * (phase * 0.625).sin() + 0.09 * (phase * 1.5).sin())

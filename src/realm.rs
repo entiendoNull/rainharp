@@ -121,6 +121,13 @@ pub fn ground(x: f32, z: f32) -> f32 {
         let r = Vec3::new(x - cx, 0., z - cz).length();
         return -0.06 * (5. - 4. * r / radius).clamp(0., 3.);
     }
+    if (836. ..896.).contains(&x) && (z + 44.).abs() <= 1.71 {
+        const DECK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bridge.bin"));
+        let u = (x - 836.) * 0.5;
+        let i = u as usize;
+        let height = |n: usize| f32::from_le_bytes(DECK[4 * n..4 * n + 4].try_into().unwrap());
+        return height(i) + (height(i + 1) - height(i)) * (u - i as f32);
+    }
     sample(x, z, |n| {
         let a = 4 * n;
         f32::from_le_bytes(GRID[a..a + 4].try_into().unwrap())
@@ -145,6 +152,15 @@ fn sample(x: f32, z: f32, value: impl Fn(usize) -> f32) -> f32 {
 pub fn point(x: f32, z: f32) -> Vec3 {
     Vec3::new(x, ground(x, z), z)
 }
+pub(crate) fn under_roof(p: Vec3) -> bool {
+    const ROOFS: &[[f32; 6]] = include!(concat!(env!("OUT_DIR"), "/roofs.rs"));
+    ROOFS.iter().any(|&[x, z, y, w, d, h]| {
+        (p.x - x).abs() < w + 0.24
+            && (p.z - z).abs() < d + 0.24
+            && p.y > y - 0.31
+            && p.y < y + h + 0.32
+    })
+}
 pub fn land(mut p: Vec3, r: f32) -> Vec3 {
     p.x = p.x.clamp(184., END);
     let plain = 4.5 + 126. * ease((p.x - 191.) / 44.);
@@ -163,6 +179,18 @@ pub fn land(mut p: Vec3, r: f32) -> Vec3 {
                 } else {
                     d.normalize_or_zero()
                 } * (size + r);
+        }
+    }
+    // A continuous rail keeps a mount moving along the deck without catching on each post.
+    if (836. ..896.).contains(&p.x) && (p.z + 44.).abs() < 4. {
+        let rail = Vec3::new(
+            p.x.clamp(838., 894.),
+            0.,
+            -44. + 1.71 * (p.z + 44.).signum(),
+        );
+        let delta = Vec3::new(p.x, 0., p.z) - rail;
+        if delta.length_squared() < (r + 0.075) * (r + 0.075) {
+            p = rail + delta.normalize_or_zero() * (r + 0.075);
         }
     }
     point(p.x.clamp(184., END), (p.z + 1.).clamp(-width, width) - 1.)
@@ -488,6 +516,20 @@ pub fn grass(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
                     },
                 );
             }
+        }
+    }
+}
+
+#[test]
+fn the_root_walk_has_two_rails_and_water_on_both_sides() {
+    for x in [851., 867., 884.] {
+        assert!(ground(x, -44.) > 52.);
+        for side in [-1., 1.] {
+            let outside = land(point(x, -44. + side * 2.7), 0.35);
+            assert!(waterline(outside).is_some(), "{outside:?}");
+            let inside = land(point(x, -44. + side * 1.6), 0.35);
+            assert!((inside.z + 44.).abs() < 1.34);
+            assert!(inside.y > 51.9);
         }
     }
 }

@@ -274,7 +274,7 @@ impl Hunter {
                     self.reverse = !self.reverse;
                     self.recover = false;
                     self.start(Beat::Coil);
-                    cues.push(if lizard(id) { "hiss" } else { "lunge" });
+                    cues.push(if lizard(id) { "brace" } else { "lunge" });
                 } else if sees
                     && !lizard(id)
                     && (5.0..11.9).contains(&gap)
@@ -331,7 +331,7 @@ impl Hunter {
                 }
                 if self.clock >= SWEEP {
                     self.start(Beat::Sweep);
-                    cues.push(if lizard(id) { "bronze" } else { "rake" });
+                    cues.push(if lizard(id) { "jab" } else { "rake" });
                 }
             }
             Beat::Sweep => {
@@ -553,7 +553,7 @@ impl Pack {
                     let across = Vec3::new(sweep.x, 0., sweep.z).normalize_or_zero();
                     h.recoil = (across * 0.74 + d.normalize_or_zero()).normalize_or_zero() * 0.90;
                 }
-                cues.push(if lizard(i) { "hiss" } else { "ash" });
+                cues.push(if lizard(i) { "fall" } else { "ash" });
             }
             h.pause = if cut && q.finishing() {
                 0
@@ -797,7 +797,12 @@ impl Walk {
                     || h.beat == Beat::Sweep && h.clock == 7)
             {
                 self.realm.ripple(h.at, h.beat == Beat::Sweep);
-                cues.push("splash");
+                let range = (h.at - p).length();
+                if range < 6. {
+                    cues.push("wade");
+                } else if range < 13. {
+                    cues.push("distant");
+                }
             }
             if h.alert == 0 {
                 continue;
