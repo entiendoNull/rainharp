@@ -141,12 +141,31 @@ pub fn bank() -> exact_game_audio::Audio {
         bank_data = &bank_data[16 + size..];
     }
     for (name, pcm) in SPELLS {
-        let samples: Vec<_> = pcm
+        let mut samples: Vec<_> = pcm
             .as_chunks::<2>()
             .0
             .iter()
             .map(|pair| i16::from_le_bytes(*pair))
             .collect();
+        if name == "deflect" {
+            // Short damped string plucks under the moving front of the ward.
+            for (note, hz) in [146.83, 220., 293.66, 440.].into_iter().enumerate() {
+                for (i, frame) in samples
+                    .chunks_exact_mut(2)
+                    .skip(note * 720)
+                    .take(10560)
+                    .enumerate()
+                {
+                    let t = i as f32 / 24000.;
+                    let x = TAU * hz * t;
+                    let env = (1. - (-530. * t).exp()) * (-11. * t).exp();
+                    let tone = x.sin() + 0.39 * (2. * x).sin() + 0.24 * (3. * x).sin();
+                    for sample in frame {
+                        *sample = (*sample as f32 + 6300. * env * tone) as i16;
+                    }
+                }
+            }
+        }
         bank = bank.sound(name, Source::Samples(Samples::stereo(24000, samples)));
     }
     for (name, len) in [

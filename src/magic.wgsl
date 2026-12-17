@@ -21,6 +21,22 @@ fn veins(p:vec2f)->f32{
 fn line(d:f32,width:f32)->f32{
     return exp(-abs(d)*width);
 }
+// Strings are painted in the shield's own tangent plane. A travelling
+// displacement reaches the shorter strings last. Both ends stay at the rim.
+fn harp(disk:vec2f, surge:f32, t:f32, film:f32)->vec3f{
+    let index=clamp(round(disk.x*5.),-4.,4.);
+    let foot=index*.2;
+    let half_span=sqrt(max(.01,.81-foot*foot));
+    let y=disk.y/half_span;
+    let knot=1.-smoothstep(.88,1.,abs(y));
+    let age=max(0.,(1.-surge)*.417-abs(foot)*.14);
+    let wave=sin(age*(91.+17.*abs(index)))*exp(-age*9.)*surge;
+    let dx=disk.x-foot-cos(y*1.571)*(.073*wave+.009*sin(t*3.+index));
+    let drop=fract((disk.y+t*(.24+.023*index))*2.2+index*.372-.16*wave)-.5;
+    let bead=exp(-1900.*dx*dx-91.*drop*drop);
+    let wire=line(dx,155.)*(.36+film*.32+1.52*abs(wave));
+    return knot*(mix(aqua,amber,.48+.41*surge)*wire+vec3f(.7,1.,1.)*bead*(.62+surge));
+}
 fn veil(eye:vec3f,ray:vec3f,limit:f32,origin:vec3f,axis:vec3f,r:f32,surge:f32,t:f32)->vec3f{
     let side=vec3f(-axis.z,0.,axis.x);
     let w=smoothstep(0.,1.4,r);
@@ -53,10 +69,10 @@ fn veil(eye:vec3f,ray:vec3f,limit:f32,origin:vec3f,axis:vec3f,r:f32,surge:f32,t:
             let facet=.12*line(u-.38-.19*cos(5.*a-.73*t),68.);
             let fresnel=pow(1.-min(1.,abs(dot(n,ray))),3.);
             let fade=smoothstep(.28,.39,z)*smoothstep(0.,.062,limit-d)*smoothstep(0.,.075,det);
-            let radiance=lapis*(.08+film*film*1.6+stream+fresnel*.87)
-                +aqua*(rim*(.36+film)+ripple+stream*.75+facet+.53*fresnel)
+            let radiance=harp(disk,surge,t,film)+lapis*(.035+film*film*.52+stream*.66+fresnel*.39)
+                +aqua*(rim*(.36+film)+ripple+stream*.54+facet+.3*fresnel)
                 +amber*inlay*(.27+film);
-            glow+=radiance*fade*(.84+surge)*w;
+            glow+=radiance*fade*(.73+.51*surge)*w;
         }
     }
     return glow;
@@ -297,9 +313,15 @@ fn wildfire(col:vec3f,eye:vec3f,ray:vec3f,limit:f32,at:vec2f,age:f32)->vec3f{
 
 // Integrate only the visible stretch of a plume. The bottom spreads as the
 // body buckles, then the upper curls rise and shear into the prevailing wind.
-fn smoulder(col:vec3f,eye:vec3f,ray:vec3f,limit:f32,base:vec3f,u:f32)->vec3f{
+fn smoulder(col:vec3f,eye:vec3f,ray:vec3f,limit:f32,base:vec3f,u:f32,ward:vec4f,heading:f32)->vec3f{
     let rise=smoothstep(.15,1.,u);
-    let centre=base+vec3f(.76*rise,1.24+1.23*rise,.42*rise);
+    let axis=vec2f(sin(heading),-cos(heading));
+    let side=vec2f(-axis.y,axis.x);
+    let delta_xz=base.xz-ward.xy;
+    let shove=smoothstep(.15,1.4,ward.z)*(1.-smoothstep(2.,5.,length(delta_xz)))
+        *smoothstep(-.8,1.,dot(delta_xz,axis));
+    let drift=side*select(-1.,1.,dot(delta_xz,side)>0.)*shove*(.83+.48*rise);
+    let centre=base+vec3f(.76*rise+drift.x,1.24+1.23*rise+.58*shove,.42*rise+drift.y);
     let delta=centre-eye;
     let along=dot(ray,delta);
     let r=2.14+rise;
@@ -323,9 +345,9 @@ fn smoulder(col:vec3f,eye:vec3f,ray:vec3f,limit:f32,base:vec3f,u:f32)->vec3f{
             density+=soot*stride*smoothstep(.02,.4,y+1.24+1.23*rise);
         }
     }
-    let mass=density*smoothstep(.0,.21,u)*(1.-smoothstep(.38,1.,u));
+    let mass=density*smoothstep(.0,.19,u)*(1.-smoothstep(.26,.9,u))*(1.-.86*shove);
     let hue=mix(vec3f(.046,.048,.052),vec3f(.004,.003,.006),smoothstep(.04,.67,mass));
-    return mix(col,hue,1.-exp(-mass*3.85));
+    return mix(col,hue,1.-exp(-mass*2.52));
 }
 
 fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec4f{
@@ -409,7 +431,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     }
     for(var i=4;i<8;i++){
         if(p[i].w>0. && p[i].w<1.){
-            c=smoulder(c,eye,ray,limit,p[i].xyz,p[i].w);
+            c=smoulder(c,eye,ray,limit,p[i].xyz,p[i].w,p[0],p[3].w);
         }
     }
     return vec4f(c,colour.a);
