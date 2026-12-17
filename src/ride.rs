@@ -821,14 +821,22 @@ impl Walk {
                 loose
             };
             let lowered = ease((1.36 - bit.y) / 0.82);
+            // The stroking forearm presses only the near rein down the shoulder.
+            let g = self.rowan.greeting;
+            let t = g.frame as f32;
+            let press = if self.rowan.left == (sign > 0.) {
+                ease((t - 17.) / 20.) * ease((137. - t) / 21.) * g.weight()
+            } else {
+                0.
+            };
             let mut a = p.transform(bit);
             for j in 1..=8 {
                 let v = j as f32 / 8.;
                 let b = p.transform(bit).lerp(grip, v)
                     + p.rotation.rotate(
                         Vec3::new(
-                            sign * (0.093 + 0.115 * lowered),
-                            -0.095 + 0.07 * lowered,
+                            sign * (0.093 + 0.115 * lowered - 0.054 * press),
+                            -0.095 + 0.07 * lowered - 0.135 * press,
                             0.29 * lowered,
                         ) * (1.08 * sin(v * PI)),
                     );
