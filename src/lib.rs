@@ -346,7 +346,7 @@ impl Walk {
                     + 0.37 * recoil
                     + 0.28 * a
                     + 0.38 * finish
-                    - 0.26 * overhead);
+                    + 0.16 * overhead);
         let mut len = 1f32;
         let h = Vec3::new(arm.x, 0., arm.z);
         let distance = h.length();
