@@ -175,6 +175,7 @@ pub fn bank() -> exact_game_audio::Audio {
         ("unsling", 1),
         ("stone", 2),
         ("ash", 2),
+        ("wings", 1),
         ("slip", 1),
         ("resolve", 5),
     ] {
@@ -210,6 +211,11 @@ pub fn bank() -> exact_game_audio::Audio {
                         breath * (low * 1.52 + mid * 0.31) * (0.85 + 0.15 * (phase * 1.8).cos())
                     }
                     "slip" => (low * 1.87 + mid * 0.56) * (-18. * (t - 0.118).abs()).exp(),
+                    "wings" => {
+                        let beat = (-15. * (t - 0.09).abs()).exp();
+                        let lift = (-21. * (t - 0.24).abs()).exp();
+                        (1.7 * low + 0.18 * mid) * beat + (mid - low) * 0.43 * lift
+                    }
                     "ash" => (0.37 * mid + 1.85 * low) * (-3.75 * (t - 0.35).abs()).exp(),
                     "stone" => {
                         let pitch = 129.;

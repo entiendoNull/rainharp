@@ -394,6 +394,11 @@ fn material(kind: &str) -> Material {
             .rim(0.19),
         "bud" => m.casts(false).emissive([10200., 110000., 21000.]),
         "vein" => m.casts(false).emissive([102000., 27800., 5400.]),
+        "plume" => m
+            .roughness(0.82)
+            .rim(0.48)
+            .translucency(0.47)
+            .emissive([1400., 1800., 2180.]),
         "droplet" => m
             .casts(false)
             .roughness(0.13)

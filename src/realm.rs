@@ -39,8 +39,21 @@ pub struct Realm {
     pub hold: u32,
     pub rings: [[f32; 4]; 6],
     pub next: u32,
+    pub flight: u32,
 }
 impl Realm {
+    pub fn flush_herons(&mut self, p: Vec3, cues: &mut crate::quest::Cues) {
+        let d = (p - crate::quest::COURT).length();
+        if d > 104. {
+            self.flight = 0;
+        } else if d < 8.6 || self.flight > 0 {
+            self.flight = (self.flight + 1).min(540);
+            if matches!(self.flight, 13 | 26 | 52 | 81) {
+                cues.push("wings");
+            }
+        }
+    }
+
     pub fn ripple(&mut self, p: Vec3, hoof: bool) {
         self.rings[self.next as usize] = [p.x, p.z, 0., if hoof { 1. } else { 0.76 }];
         self.next = (self.next + 1) % self.rings.len() as u32;

@@ -95,9 +95,10 @@ pub fn drive() -> Scenario {
             .hp
             == 48
             && w.pack.hunters[5].hp == 84))
-        .expect(pin(0x21f70347656eb8b7, 0x516b8c8452de3b82))
+        .expect(pin(0x3f7a25c31e4d0923, 0x516b8c8452de3b82))
         .step(key("right", 1810))
         .expect(check!("past the city", |w| w.realm.region == 1 && w.rowan.mounted))
+        .expect(check!("the flock has cleared the ford", |w| w.realm.flight > 120))
         .expect(check!("meadow extends to the middle distance", |w| {
             let mut furthest = 0.0_f32;
             rainharp::realm::grass(&w, |_, _, p| {
@@ -105,12 +106,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0x65a9fbadf6fa6650, 0x284ae089de22ad87))
+        .expect(pin(0x9f65c5eebc10ed26, 0x0dd8c07a75aaf40c))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0x77ade61b64e8161e, 0x37a4a622ceb67576))
+        .expect(pin(0x646e74439a186900, 0xfcd3efd2a0efb2ad))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -141,7 +142,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0x231162abcae431ce, 0xf6349977c8ed7b1a))
+        .expect(pin(0x30cc292cafb01aa7, 0xea89e89b240dfb2a))
 }
 #[test]
 fn the_walk_matches_its_pins() {

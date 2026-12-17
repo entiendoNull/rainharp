@@ -30,9 +30,79 @@ pub(crate) fn sample(bytes: &[u8], frame: u32) -> Vec3 {
 fn socket(s: &Walk, bytes: &[u8], frame: u32) -> Vec3 {
     traveller::placement(s).transform(sample(bytes, frame))
 }
+// Local +X follows the bill. Each outer wing lags its shoulder and folds
+// against the body before the push off the bed of the spring.
+fn herons(s: &Walk, add: &mut impl FnMut(&'static str, usize, Pose)) {
+    if (s.position.x - COURT.x).abs() > 99. || s.realm.flight >= 540 {
+        return;
+    }
+    let level = crate::realm::POOLS[0][4];
+    for (i, (x, z, delay, side)) in [
+        (176.2, -2.61, 0, -1.),
+        (178.1, 0.82, 9, 1.),
+        (180., -2.23, 18, -1.),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let t = s.realm.flight.saturating_sub(delay) as f32 / 60.;
+        let u = (t - 0.16).max(0.);
+        let spread = ease(t / 0.31);
+        let rise = ease(u / 0.62);
+        let stroke = (t - 0.1) * (13.1 - i as f32 * 0.73);
+        let lift = 2.27 * u * ease(u / 0.93) + 0.075 * rise * sin(stroke - 0.83);
+        let forward = u * (2.92 + 2.6 * ease(u / 2.1));
+        let turn = side * (0.29 + 0.17 * ease(t / 1.7));
+        let push = 0.072 * ease(t / 0.11) * ease((0.31 - t) / 0.20);
+        let pos = Vec3::new(
+            x + forward,
+            level + 0.53 + lift - push,
+            z + side * forward * 0.27,
+        );
+        let rot = yaw(turn)
+            * Quat::from_axis_angle(
+                Vec3::Z,
+                0.21 * spread - 0.17 * rise + 0.043 * sin(stroke) * rise,
+            );
+        let size = (1. - ease((t - 6.7) / 1.9)) * (1.16 - 0.07 * i as f32);
+        if size < 0.001 {
+            continue;
+        }
+        let mut part = |name, offset, rotation| {
+            add(
+                name,
+                i,
+                Pose {
+                    translation: pos + rot.rotate(offset * size),
+                    rotation: rot * rotation,
+                    scale: Vec3::ONE * size,
+                },
+            )
+        };
+        part("@heron", Vec3::ZERO, Quat::IDENTITY);
+        part(
+            "@shanks",
+            Vec3::new(-0.055, -0.035, 0.),
+            Quat::from_axis_angle(Vec3::Z, -1.46 * ease(u / 0.66)),
+        );
+        for (dir, inner, outer) in [(-1., "@wingL", "@pinionL"), (1., "@wingR", "@pinionR")] {
+            let swivel = Quat::from_axis_angle(Vec3::Y, -dir * 1.41 * (1. - spread));
+            let beat = 0.16 + 0.78 * sin(stroke) * (0.73 + 0.27 * ease((3. - t) / 1.8));
+            let arm = swivel * pitch(-dir * (beat * spread + 0.15 * (1. - spread)));
+            let joint = Vec3::new(0.032, 0.036, dir * 0.086);
+            part(inner, joint, arm);
+            let wrist = joint + arm.rotate(Vec3::Z * (dir * 0.485));
+            let lag = spread * (0.43 * cos(stroke) + 0.11);
+            let fold = Quat::from_axis_angle(Vec3::Y, dir * 2.85 * (1. - spread));
+            part(outer, wrist, arm * pitch(dir * lag) * fold);
+        }
+    }
+}
+
 pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     let t = s.ticks as f32 / 60.;
     s.tack(&mut add);
+    herons(s, &mut add);
     for (i, [x, z, age, power]) in s.realm.rings.into_iter().enumerate() {
         let hoof = power > 0.9;
         if power == 0. || age >= if hoof { 0.72 } else { 0.4 } {

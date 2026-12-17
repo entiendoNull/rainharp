@@ -766,3 +766,28 @@ fn the_fire_front_bends_stalks_outward_without_moving_roots() {
     s.quest.resonance = 0;
     assert_eq!(initial, clumps(&s));
 }
+
+#[test]
+fn the_herons_push_off_once_and_follow_continuous_paths() {
+    let mut s = field(168., -1.);
+    let birds = |s: &Walk| {
+        let mut points = vec![];
+        rainharp::ward::parts(s, |name, _, p| {
+            if name == "@heron" {
+                points.push(p.translation)
+            }
+        });
+        points
+    };
+    let mut last = birds(&s);
+    assert_eq!(last.len(), 3);
+    for f in 1..160 {
+        s.realm.flight = f;
+        let next = birds(&s);
+        for (a, b) in last.iter().zip(&next) {
+            assert!((*a - *b).length() < 0.22, "flight discontinuity at {f}");
+        }
+        last = next;
+    }
+    assert!(last.iter().all(|p| p.y > 4.));
+}
