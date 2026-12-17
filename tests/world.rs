@@ -322,6 +322,39 @@ fn no_cut_conjures_a_spell_or_a_spirit() {
 }
 
 #[test]
+fn a_charge_commits_to_its_line_and_costs_half_a_life_bar() {
+    for sidestep in [false, true] {
+        let mut s = field(251., -1.);
+        for h in &mut s.pack.hunters[1..] {
+            h.hp = 0;
+        }
+        let h = &mut s.pack.hunters[0];
+        h.at = point(259., -1.);
+        h.alert = 120;
+        h.beat = Beat::Paw;
+        h.facing = -std::f32::consts::FRAC_PI_2;
+        let mut cues = vec![];
+        for t in 0..68 {
+            if sidestep && t == 30 {
+                s.position = point(251., 2.);
+            }
+            s.resolve(&mut cues);
+            if t == 42 {
+                assert_eq!(s.quest.beat, Beat::Rush);
+            }
+            if t < 53 {
+                assert_eq!(s.quest.life, MAX_LIFE);
+            }
+        }
+        assert_eq!(MAX_LIFE - s.quest.life, if sidestep { 0 } else { 3 });
+        assert_eq!(
+            cues.iter().filter(|&&c| c == "crush").count(),
+            (!sidestep) as usize
+        );
+    }
+}
+
+#[test]
 fn a_close_hunter_gives_warning_then_chains_another_attack() {
     let mut s = field(257., -1.);
     for h in &mut s.pack.hunters[1..] {
@@ -335,7 +368,7 @@ fn a_close_hunter_gives_warning_then_chains_another_attack() {
         }
     }
     assert!(
-        strikes[0] >= 40 && strikes[0] < 61 && strikes[1] - strikes[0] <= 110,
+        (31..=40).contains(&strikes[0]) && strikes[1] - strikes[0] <= 80,
         "{strikes:?}"
     );
 }
@@ -475,7 +508,10 @@ fn the_sweep_can_be_sidestepped_and_a_veil_has_its_own_contact() {
             .filter(|n| matches!(*n, "crush" | "block"))
             .collect();
         assert_eq!(contacts, impact.into_iter().collect::<Vec<_>>());
-        assert_eq!(s.quest.life < MAX_LIFE, impact == Some("crush"));
+        assert_eq!(
+            MAX_LIFE - s.quest.life,
+            if impact == Some("crush") { 2 } else { 0 }
+        );
     }
 }
 #[test]

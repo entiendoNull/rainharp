@@ -84,6 +84,11 @@ pub fn drive() -> Scenario {
             && w.rowan.seat < 90))
         .step(Step::advance(94))
         .expect(check!("in the saddle", |w| w.seated() == 1. && w.rowan.mounted))
+        .expect(check!(
+            "charge and sweep keep a visible warning before committing",
+            |_w| (38..=43).contains(&rainharp::quest::WINDUP)
+                && (27..=31).contains(&rainharp::quest::SWEEP)
+        ))
         .expect(check!("mountain hunters have more endurance", |w| w
             .pack
             .hunters[0]
@@ -105,7 +110,7 @@ pub fn drive() -> Scenario {
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0xcc51de246887b332, 0x433b5b0d7e3bab0d))
+        .expect(pin(0x77ade61b64e8161e, 0x37a4a622ceb67576))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -136,7 +141,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0xe459ebb2a49cc9e4, 0x9d1b32fe10f5b609))
+        .expect(pin(0x231162abcae431ce, 0xf6349977c8ed7b1a))
 }
 #[test]
 fn the_walk_matches_its_pins() {

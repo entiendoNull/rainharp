@@ -135,7 +135,7 @@ impl Hunter {
         }
         false
     }
-    fn advance(&mut self, id: usize, p: Vec3, q: &mut Quest, cues: &mut Cues) {
+    fn advance(&mut self, id: usize, p: Vec3, pacing: bool, q: &mut Quest, cues: &mut Cues) {
         if self.pause > 0 {
             self.pause -= 1;
             return;
@@ -181,14 +181,21 @@ impl Hunter {
             self.roam(id, base);
             return;
         }
-        if self.beat == Beat::Roam {
+        if self.beat == Beat::Roam || pacing && matches!(self.beat, Beat::Paw | Beat::Coil) {
             self.start(Beat::Hunt);
         }
         let rush = self.beat == Beat::Rush;
         let mut hit = false;
         match self.beat {
             Beat::Hunt => {
-                if sees && gap < 2.45 + q.veil_radius() {
+                // Pace a moving horse. Commit when it stops or the rider lands.
+                if pacing {
+                    if gap > 2.65 {
+                        self.follow(self.seen, 8.4);
+                    } else {
+                        self.facing = turn(self.facing, angle(dir), 0.087);
+                    }
+                } else if sees && gap < 2.45 + q.veil_radius() {
                     self.reverse = !self.reverse;
                     self.recover = false;
                     self.start(Beat::Coil);
@@ -201,11 +208,11 @@ impl Hunter {
                     self.start(Beat::Paw);
                     cues.push("lunge");
                 } else if (self.at - self.seen).length() > 0.25 {
-                    self.follow(self.seen, if gap > 7. { 7.42 } else { 5.38 });
+                    self.follow(self.seen, if gap > 7. { 9.6 } else { 6.85 });
                 }
             }
             Beat::Paw => {
-                if self.clock < WINDUP - 23 && sees {
+                if self.clock < WINDUP - 17 && sees {
                     self.facing = turn(self.facing, angle(dir), 0.079);
                     self.run = (gap - 1.42).clamp(0., 13.);
                 }
@@ -216,7 +223,7 @@ impl Hunter {
             }
             Beat::Rush => {
                 let v = forward(self.facing);
-                let advance = self.run.min(0.246);
+                let advance = self.run.min(RUSH_STEP);
                 let prev = self.at;
                 self.move_to(prev + v * advance);
                 self.run -= advance;
@@ -227,7 +234,7 @@ impl Hunter {
                 }
             }
             Beat::Coil => {
-                if self.clock < SWEEP - 21 && sees {
+                if self.clock < SWEEP - 15 && sees {
                     self.facing = turn(self.facing, angle(dir), 0.091);
                 }
                 if self.clock >= SWEEP {
@@ -267,7 +274,7 @@ impl Hunter {
             } else if q.hurt == 0 && !(q.action == Action::Step && q.frame < 19) {
                 q.life = q
                     .life
-                    .saturating_sub(if rush || mountain(id) { 2 } else { 1 });
+                    .saturating_sub(if rush || mountain(id) { 3 } else { 2 });
                 q.hurt = 47;
                 q.impact(
                     if rush { 1. } else { 0.79 },
@@ -553,6 +560,8 @@ impl Walk {
 
     pub fn resolve(&mut self, cues: &mut Cues) {
         let riding = self.riding();
+        let pacing = riding
+            && (self.rowan.seat < crate::ride::SWING || self.gait > 1. || self.rowan.braking);
         let p = self.position;
         let q = &mut self.quest;
         let pack = &mut self.pack;
@@ -593,7 +602,7 @@ impl Walk {
             let h = &mut tail[0];
             let prev = h.at;
             if impact != Some(i) {
-                h.advance(i, p, q, cues);
+                h.advance(i, p, pacing, q, cues);
             }
             if !h.alive() {
                 continue;

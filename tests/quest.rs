@@ -256,6 +256,7 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
             780 => assert!(s.rowan.mounted && s.seated() < 0.75),
             960 => assert!(s.rowan.mounted && s.seated() == 1.),
             2040 => assert!(s.rowan.seat > 0 && !s.rowan.mounted),
+            2095 => assert_eq!(q.life, rainharp::quest::MAX_LIFE, "strike during dismount"),
             2132 => assert!(!s.riding() && q.fighting() && q.aimed && q.selected == 1),
             2150 => assert!(!q.aimed && q.shield == 0 && q.mana == 100.),
             2170 => assert!(q.aimed && q.selected == 3 && h[0].alert > 0 && h[1].alert > 0),
@@ -321,6 +322,7 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
         }
         let h = &s.pack.hunters;
         if t == 2290 {
+            assert_eq!(h[1].hp, 24, "both attackers crossed the blade twice");
             assert_eq!(q.action, Action::Swing);
             assert!(q.fighting() && !h[0].alive() && h[1].alive());
             assert!(h[0].visible(s.position));
@@ -360,7 +362,7 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
             }
         }
     });
-    assert_eq!((swings, returns, spins), (7, 3, 1));
+    assert_eq!((swings, returns, spins), (5, 2, 1));
 }
 
 #[test]
@@ -470,8 +472,10 @@ fn the_high_ride_changes_score_and_footing_then_dismounts_on_ice() {
     replay(include_str!("crossing.input"), 5400, |t, mut s| {
         let score = rainharp::sound::music(&s);
         match t {
-            2800 | 3310 | 3500 | 3900 | 4270 => assert_eq!(score, [0., 0., 0., 0., 0.34]),
-            2840 => assert!(score[2] > 0. && score[3] == 0. && score[4] > 0.3),
+            2760 | 3310 | 3500 | 3900 | 4270 => {
+                assert_eq!(score, [0., 0., 0., 0., 0.34], "tick {t}")
+            }
+            2800 => assert!(score[2] > 0. && score[3] == 0. && score[4] > 0.3),
             3010 => assert!(score[2] > 0.1 && score[3] > 0.1 && score[4] == 0.),
             3120 | 5100 => assert!(score[3] > 0.22 && score[4] == 0.),
             4000 => assert!(score[3] > 0. && score[4] > 0.3),

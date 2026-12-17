@@ -367,6 +367,7 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
     } else {
         "ash-low"
     };
+    let windup = crate::quest::SWEEP as f32;
     let spent = ("stagger", 21., 0.);
     // The stagger clip steps back on one heel and rocks the chest away.
     let rise = (SHIELD - q.shield) as f32;
@@ -386,22 +387,22 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             ease(3., crate::quest::WINDUP as f32 - 6., f),
         ),
         Beat::Rush => {
-            let speed = 0.246 * 60. / (scale * 4.38);
+            let speed = crate::quest::RUSH_STEP * 60. / (scale * 4.38);
             fade(
                 ("ash-rush", (f * speed) % 60., speed),
                 spent,
                 1. - ease(0., 2.15, q.run),
             )
         }
-        Beat::Coil if press > 0. && f >= 25. => fade(
-            (swipe, 18. * ease(0., crate::quest::SWEEP as f32, f), 0.),
+        Beat::Coil if press > 0. && f >= windup * 0.55 => fade(
+            (swipe, 18. * ease(0., windup, f), 0.),
             rocked,
-            press * ease(25., 31., f) * ease(crate::quest::SWEEP as f32, 34., f),
+            press * ease(0.55, 0.75, f / windup) * ease(1., 0.82, f / windup),
         ),
         Beat::Coil => fade(
             idle,
-            (swipe, 18. * ease(0., crate::quest::SWEEP as f32, f), 0.),
-            ease(0., 25., f),
+            (swipe, 18. * ease(0., windup, f), 0.),
+            ease(0., windup * 0.61, f),
         ),
         Beat::Sweep => one((swipe, 18. + f, if h.pause > 0 { 0. } else { 1. })),
         Beat::Tired if h.recover => fade((swipe, (48. + f).min(56.), 1.), idle, ease(2., 11., f)),
@@ -713,11 +714,10 @@ mod tests {
                 hits += 1;
             }
         }
-        // The second cast now starts during sword recovery and hits both
-        // pursuers. The Veil interrupts its last recovery frame. The next
-        // cast at tick 625 still has the sword out during the drum fade.
-        assert_eq!(hits, 4);
-        assert_eq!(cast_ticks, 38 + 37 + 38);
+        // Three cuts before the second cast and four more through the spin.
+        // The last cast starts while the drums are still playing.
+        assert_eq!(hits, 7);
+        assert_eq!(cast_ticks, 3 * 38);
         assert_eq!(shoves, 3 * 14);
     }
 
