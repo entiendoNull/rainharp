@@ -644,7 +644,7 @@ if steel:
     )
 bpy.context.view_layer.objects.active = player
 if vhar:
-    scene["Review"] = "Scrub the charge at 369, the three spears at 448 and the stagger at 513. Use Exact for the water, mist and spells."
+    scene["Review"] = "Scrub the charge at 369, the guards’ blades at 448 and the stagger at 513. Use Exact for the water, mist and spells."
 if quest and not vhar:
     # Share the animated objects while keeping the ride's camera cuts out of the close-up.
     market = bpy.data.scenes.new("Rainharp | Silk Market")

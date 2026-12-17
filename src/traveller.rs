@@ -1,5 +1,5 @@
 use crate::{
-    quest::{Action, Beat, EQUIPPED, SHIELD},
+    quest::{Action, Beat, EQUIPPED, HURT, SHIELD},
     Walk,
 };
 use exact_game_3d::{Animate, ModelAssets, ModelLook, Solids};
@@ -212,6 +212,20 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
     if q.action == Action::Free && q.shield > 0 && s.gait < 0.25 && q.equip == EQUIPPED {
         return ("brace", "brace", 0., 11. * q.ward());
     }
+    if s.position.x > crate::realm::MOUTH
+        && q.hurt >= HURT - 24
+        && q.action == Action::Free
+        && q.equip == EQUIPPED
+        && s.gait < 0.9
+    {
+        let age = (HURT - q.hurt) as f32;
+        return (
+            "dawn-rest",
+            "flinch",
+            ease(0., 2., age) * ease(24., 20., age) * ease(0.9, 0.2, s.gait),
+            age,
+        );
+    }
     let (a, b, w, phase) = unarmed(s);
     let armed = |clip: &'static str| {
         if q.equip >= 22 {
@@ -276,7 +290,7 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
                 -exact_game_clips::ONE
             });
             action
-        } else if name.starts_with("turn-") || name.starts_with("stroke-") {
+        } else if name == "flinch" || name.starts_with("turn-") || name.starts_with("stroke-") {
             cycle(name, tick, 1.)
         } else if name == "hem-wind" {
             cycle(name, wind_phase(s), 1.)
@@ -375,8 +389,8 @@ pub fn enemy(s: &Walk, h: &crate::hunt::Hunter, id: usize) -> (Pose, Performance
             "fen0-rest",
             "fen0-wade",
             "fen0-bound",
-            "fen0-jab",
-            "fen0-hook",
+            "fen0-cleave",
+            "fen0-rise",
             "fen0-reel",
             "fen0-sink",
         ],
@@ -384,8 +398,8 @@ pub fn enemy(s: &Walk, h: &crate::hunt::Hunter, id: usize) -> (Pose, Performance
             "fen1-rest",
             "fen1-wade",
             "fen1-bound",
-            "fen1-jab",
-            "fen1-hook",
+            "fen1-cleave",
+            "fen1-rise",
             "fen1-reel",
             "fen1-sink",
         ],
@@ -393,8 +407,8 @@ pub fn enemy(s: &Walk, h: &crate::hunt::Hunter, id: usize) -> (Pose, Performance
             "fen2-rest",
             "fen2-wade",
             "fen2-bound",
-            "fen2-jab",
-            "fen2-hook",
+            "fen2-cleave",
+            "fen2-rise",
             "fen2-reel",
             "fen2-sink",
         ],
@@ -425,24 +439,45 @@ pub fn enemy(s: &Walk, h: &crate::hunt::Hunter, id: usize) -> (Pose, Performance
             (attack, 18. * f / crate::quest::SWEEP as f32, 0.9),
             ease(0., 7., f),
         ),
-        Beat::Sweep => blend(
-            rest,
-            (
-                attack,
-                crate::quest::sweep_frame(h.clock) as f32,
-                if h.pause > 0 { 0. } else { 1. },
-            ),
-            1.,
-        ),
-        Beat::Tired => blend((attack, (48. + f).min(56.), 1.), rest, ease(0., 8., f)),
-        Beat::Open | Beat::Break => blend(
-            rest,
-            (names[5], f.min(16.), 0.),
-            ease(0., 5., f) * ease(if h.beat == Beat::Open { 80. } else { 23. }, 12., f),
-        ),
-        Beat::Fallen => {
-            size -= 0.999 * ease(25., 34., f);
-            blend(rest, (names[6], f, 1.), ease(0., 5., f))
+        Beat::Sweep => {
+            let key = crate::quest::sweep_frame(h.clock);
+            let step = crate::quest::sweep_frame(h.clock + 1) - key;
+            blend(
+                rest,
+                (
+                    attack,
+                    key as f32,
+                    if h.pause > 0 { 0. } else { step as f32 },
+                ),
+                1.,
+            )
+        }
+        Beat::Tired if h.recover => blend((attack, (48. + f).min(56.), 1.), rest, ease(0., 8., f)),
+        Beat::Tired => blend(rest, rest, 0.),
+        Beat::Open | Beat::Break | Beat::Fallen => {
+            // Hold the exact interrupted swing through hit stop, then let
+            // the recoil take over before blending back to idle.
+            let from = if h.recover {
+                (attack, h.phase * 56., 0.)
+            } else {
+                rest
+            };
+            let speed = if h.pause > 0 { 0. } else { 1. };
+            if h.beat == Beat::Fallen {
+                size -= 0.999 * ease(25., 34., f);
+                blend(from, (names[6], f, speed), ease(0., 7., f))
+            } else {
+                let recoil = (names[5], f.min(16.), if f < 16. { speed } else { 0. });
+                if f < 9. {
+                    blend(from, recoil, ease(0., 9., f))
+                } else {
+                    blend(
+                        recoil,
+                        rest,
+                        ease(12., if h.beat == Beat::Open { 80. } else { 23. }, f),
+                    )
+                }
+            }
         }
     };
     (
@@ -617,7 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn the_spear_reaches_the_damage_sample_in_the_rendered_hand() {
+    fn the_blade_reaches_the_damage_sample_in_the_rendered_hand() {
         let mut sim = Sim::new::<TheGame>(
             Args {
                 vhar: true,
@@ -646,7 +681,7 @@ mod tests {
             })
             .unwrap();
             sim.input(InputEvent {
-                at: Tick(607),
+                at: Tick(595),
                 player: Player(0),
                 kind: InputKind::Released(key.into()),
             })
@@ -654,10 +689,32 @@ mod tests {
         }
         let hand = model_joint("fen0.glb", "RightHand");
         let mut checked = 0;
+        let joints = [joint("Boot.L"), joint("Boot.R"), joint("Head")];
+        let mut contact = None;
+        let mut deflection = 0_f32;
         sim.step(480);
         for _ in 0..300 {
             renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
-            let h = sim.world().resource::<Walk>().pack.hunters[14];
+            let s = sim.world().resource::<Walk>();
+            if s.quest.hurt >= HURT - 24 {
+                let (hero, _) = sim
+                    .looks()
+                    .instances::<ModelLook>()
+                    .find(|(_, look)| look.model == Model::named("traveller.glb"))
+                    .unwrap();
+                let pose = joints.map(|node| {
+                    animation
+                        .node(None, hero, (sim.tick(), 1.), node)
+                        .unwrap()
+                        .point(Vec3::ZERO)
+                });
+                let start = contact.get_or_insert(pose);
+                for i in [0, 1] {
+                    assert!((pose[i] - start[i]).length() < 0.005, "boot {i} drifted");
+                }
+                deflection = deflection.max((pose[2] - start[2]).length());
+            }
+            let h = s.pack.hunters[14];
             if h.beat != Beat::Sweep || !(4..=13).contains(&h.clock) {
                 continue;
             }
@@ -671,7 +728,8 @@ mod tests {
             let f = crate::quest::sweep_frame(h.clock) + 57 * u32::from(h.reverse);
             for j in 0..2 {
                 let contact = crate::ward::sample(include_bytes!("../assets/fen0.bin"), 2 * f + j);
-                let drawn = wrist.point(grip + Vec3::Z * (j as f32 * 1.36));
+                let blade = Vec3::new(-0.428714, -0.587785, 0.686085);
+                let drawn = wrist.point(grip + blade * (j as f32 * 1.36));
                 assert!(
                     (contact - drawn).length() < 0.002,
                     "frame {f} at {:?}, {contact:?} vs {drawn:?}",
@@ -680,6 +738,7 @@ mod tests {
             }
             checked += 1;
         }
+        assert!(deflection > 0.14, "head travelled {deflection} m");
         assert!(checked >= 5, "only {checked} samples");
     }
 

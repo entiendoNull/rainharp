@@ -10,8 +10,9 @@ from pathlib import Path
 import actor
 import mesh
 import numpy as np
-from motion import angles, check_contacts, smooth, solve
+from motion import angles, check_contacts, smooth, solve, rotate
 from PIL import Image
+from scipy.interpolate import PchipInterpolator
 from scipy.spatial.transform import Rotation as R
 
 source = Path(sys.argv[1]).read_bytes()
@@ -93,6 +94,10 @@ jade = (0.024, 0.59, 0.37)
 dark = (0.029, 0.064, 0.067)
 
 
+# The haft bends beyond the knuckles, putting the edge ahead of the fist.
+tool = angles(-32, 36)
+
+
 def kit(style):
     mesh.meshes.clear()
     dye = [(0.018, 0.19, 0.16), (0.38, 0.083, 0.024), (0.13, 0.14, 0.29)][style]
@@ -170,38 +175,42 @@ def kit(style):
     length = [1.36, 1.08, 1.46][style]
 
     def at(a, b=0, c=0):
-        return grip + [b, c, a]
+        return grip + tool.apply([b, c, a])
 
-    rod(23, at(-0.59), at(length - 0.26), 0.026, (0.124, 0.054, 0.018))
-    for d in [-0.59, -0.13, 0.14, length - 0.41, length - 0.34]:
-        rod(23, at(d), at(d + 0.041), 0.037, gold)
+    # A short counterweight clears the elbow. The bronze cutting edge starts
+    # at the collar so the near part can still bite at grappling distance.
+    collar = 0.36 * length
+    heel = grip - [0, 0, 0.172]
+    guard = grip + [0, 0, 0.154]
+    rod(23, heel, guard, 0.029, (0.124, 0.054, 0.018))
+    bead(23, heel, 0.052, jade)
+    rod(23, guard - [0, 0, 0.037], guard, 0.065, gold)
+    mesh.tube(23, [guard, at(0.26), at(collar + 0.06)], 0.041, copper, 10)
+    for d in [collar - 0.058, collar]:
+        rod(23, at(d), at(d + 0.035), 0.048, gold)
+    width = [0.107, 0.145, 0.12][style]
     for side in (-1, 1):
+        outline = [
+            (0.36, 0.29),
+            (0.45, 0.68),
+            (0.68, 0.61),
+            (0.86, 1.04),
+            (0.94, 0.73),
+            (1, 0.012),
+        ]
+        rim = [at(u * length, side * width * w) for u, w in outline]
         for face in (-1, 1):
             mesh.grid(
                 23,
                 [
-                    [at(length - d, side * w), at(length - d, 0, 0.039 * face)]
-                    for d, w in [
-                        (0.37, 0.018),
-                        (0.30, 0.119),
-                        (0.18, 0.087),
-                        (0, 0.001),
-                    ]
+                    [v, at(u * length, 0, 0.033 * face * w)]
+                    for v, (u, w) in zip(rim, outline)
                 ],
                 jade if style == 2 else copper,
                 False,
             )
-        mesh.tube(
-            23,
-            [
-                at(length - d, side * w)
-                for d, w in [(0.37, 0.018), (0.30, 0.119), (0.18, 0.087), (0, 0.001)]
-            ],
-            0.008,
-            gold,
-            5,
-        )
-    bead(23, at(length - 0.33), 0.049, jade)
+        mesh.tube(23, rim, 0.008, gold, 5)
+    bead(23, at(collar + 0.038), 0.047, jade)
     if style == 1:
         bead(14, P[14] + [0.11, -0.10, 0.016], 0.209, copper, 0.99, 0.32)
         bead(14, P[14] + [0.13, -0.10, 0.077], 0.088, jade, 0.99, 0.48)
@@ -222,29 +231,63 @@ def kit(style):
     }
 
 
+# Rig-local metres. The pelvis unwinds first, then the shoulder, fist and edge.
+# After the cut the elbow folds before the hand returns to guard.
+def stroke(rising):
+    # Opposite vertical tracks share a planted stance and crossing key.
+    d = 1 if rising else -1
+    # frame, hip yaw, chest yaw, wrist x/y/z relative to the hips, blade yaw/pitch/roll
+    # fmt: off
+    keys = np.array([
+        [0,   0,   0, -.420, .084,          .265,    6, -39,        12],
+        [12,-14, -32, -.511, .305-.123*d,   .086,  -51, -22+31*d, 11*d],
+        [18,-18, -47, -.579, .336-.153*d,   .015,  -75, -14+35*d, 14*d],
+        [21, -6, -37, -.615, .324-.158*d,   .089,  -72, -12+33*d, 14*d],
+        [24, 11,  -3, -.535, .290-.120*d,   .440,  -45, -10+19*d, 26*d],
+        [27, 21,  35, -.148, .226,          .615,    7,  -4,      26*d],
+        [30, 24,  57,  .203, .246+.134*d,   .548,   51,  -2-16*d, 26*d],
+        [34, 20,  64,  .365, .259+.190*d,   .425,   74,   1-19*d, 12*d],
+        [38, 15,  54,  .310, .270+.152*d,   .371,   73,  -7-14*d, 14*d],
+        [44,  5,  21, -.064, .270+.068*d,   .488,   36, -38-12*d,    9],
+        [50,  0,   2, -.370, .132,          .344,   10, -41,        12],
+        [56,  0,   0, -.420, .084,          .265,    6, -39,        12],
+    ])
+    # fmt: on
+    return PchipInterpolator(keys[:, 0], keys[:, 1:], axis=0)
+
+
+cuts = {"cleave": stroke(False), "rise": stroke(True)}
+
+
 def pose(name, f, length):
     run = name == "bound"
     move = name == "wade" or run
     phase = f / 60
     wave = sin(tau * phase)
-    strike = name in ("jab", "hook")
-    load = smooth(f / 18) * smooth((26 - f) / 8) if strike else 0
-    hit = smooth((f - 18) / 9) * smooth((50 - f) / 18) if strike else 0
+    strike = name in cuts
+    if strike:
+        hip_yaw, chest_yaw, wx, wy, wz, swing, pitch, roll = cuts[name](f)
+    else:
+        hip_yaw = 5 * wave * move
+    load = smooth(f / 18) * smooth((25 - f) / 7) if strike else 0
+    hit = smooth((f - 17) / 11) * smooth((53 - f) / 22) if strike else 0
     recoil = smooth(f / 10) * smooth((36 - f) / 21) if name == "reel" else 0
     fall = smooth(f / 29) if name == "sink" else 0
     step = wave if move else 0
     root = P[0] + [
         0.036 * step,
-        0.008 * sin(tau * f / 120) if not move else -0.027 * cos(tau * 2 * phase),
+        0.008 * sin(tau * f / 120)
+        if not move and not strike
+        else -0.027 * cos(tau * 2 * phase) * move,
         0.0,
     ]
     root += [
-        -0.035 * load,
-        -0.073 - 0.064 * load - 0.043 * hit - 0.056 * run - 0.52 * fall,
-        0.13 * hit - 0.095 * load - 0.087 * recoil,
+        -0.052 * load + 0.049 * hit,
+        -0.073 - 0.08 * load - 0.063 * hit - 0.056 * run - 0.52 * fall,
+        0.162 * hit - 0.098 * load - 0.087 * recoil,
     ]
     rot = [R.identity() for _ in P]
-    rot[0] = angles(5 * step, 0, 2 * step)
+    rot[0] = angles(hip_yaw, 0, 2 * step + 3 * load - 3 * hit)
     for j, side in [(1, 1), (5, -1)]:
         k = (phase + (0 if side == 1 else 0.5)) % 1
         span = 0.34 if run else 0.497
@@ -262,7 +305,7 @@ def pose(name, f, length):
             target - hip,
             np.array([side * 0.16, 0, 1]),
         )
-        assert np.linalg.norm(delta + hip - target) < 0.018, (
+        assert np.linalg.norm(delta + hip - target) < (0.002 if strike else 0.018), (
             name,
             f,
             j,
@@ -271,14 +314,21 @@ def pose(name, f, length):
         rot[j] = rot[0].inv() * a
         rot[j + 1] = a.inv() * b
         rot[j + 2] = b.inv() * angles(0, 24 * lift if move else 0)
-    yaw = -8 * step - 31 * load + 30 * hit
-    lean = 9 + 11 * run + 12 * hit - 24 * recoil + 66 * fall
+    yaw = chest_yaw - hip_yaw if strike else -8 * step
+    lean = 9 + 11 * run + 9 * hit - 24 * recoil + 66 * fall
     for i in [9, 10, 11]:
         rot[i] = angles(yaw / 3, lean / 3)
-    rot[16] = angles(-yaw * 0.54 + 6 * sin(phase * pi), -lean * 0.55)
+    rot[16] = angles(
+        -chest_yaw * 0.80 if strike else -yaw * 0.54 + 6 * sin(phase * pi), -lean * 0.55
+    )
+    if strike:
+        rot[20] = angles(-8 * load + 9 * hit, 0, 4 * load)
+        rot[12] = angles(7 * load - 8 * hit, 0, -4 * hit)
     for i in range(5):
         rot[24 + i] = angles(
-            6 * sin(phase * tau - i * 0.69) * (1 if move else 0.46) - yaw * 0.125,
+            -0.18 * cuts[name](max(0, f - 2 * i))[1]
+            if strike
+            else 6 * sin(phase * tau - i * 0.69) * (1 if move else 0.46) - yaw * 0.125,
             23 if i == 0 else 3,
         )
 
@@ -299,28 +349,44 @@ def pose(name, f, length):
                 0.265 + 0.126 * step * side,
             ]
         )
-        if side < 0:
-            wrist += np.array([0.24 * hit, -0.073 * hit, 0.39 * hit - 0.365 * load])
-        else:
-            wrist += [0, -0.118, -0.27 * hit + 0.079 * load]
+        if strike and side < 0:
+            wrist = root + [wx, wy, wz]
+        elif side > 0:
+            wrist[1] -= 0.118
+            if strike:
+                # The free arm opens with the turn of the chest.
+                guard = shoulder + basis.apply(
+                    [0.148 + 0.144 * hit, -0.333 + 0.115 * load, 0.264 - 0.246 * hit]
+                )
+                wrist += (guard - wrist) * max(load, hit)
+        upper = P[j + 1] - P[j]
+        lower = P[j + 2] - P[j + 1]
+        open_out = max(load, hit) if side < 0 else 0
+        pole = [side * (0.82 - 0.58 * open_out), -1, -0.62 + 0.20 * open_out]
         a, b, _ = solve(
-            P[j + 1] - P[j],
-            P[j + 2] - P[j + 1],
-            wrist - shoulder,
-            np.array([side * 0.54, -1, -0.82]),
+            upper, lower, basis.inv().apply(wrist - shoulder), np.array(pole)
         )
-        rot[j] = basis.inv() * a
-        rot[j + 1] = a.inv() * b
+        rot[j] = a
+        forearm = rotate(lower, a.inv().apply(b.apply(lower)))
+        rot[j + 1] = forearm
         if side < 0:
-            hook = 64 * sin((f - 27) * 0.173) * hit if name == "hook" else 0
-            palm = angles(6 + hook, -48 + 47 * hit - 22 * load, 16)
-            rot[23] = b.inv() * palm
+            goal = angles(swing, pitch, roll) if strike else angles(6, -39, 12)
+            base = basis * a * forearm
+            local = base.inv() * goal * tool.inv()
+            # Share pronation with the forearm about its own long axis.
+            # This leaves the elbow bend and the position of the hand unchanged.
+            axis = lower / np.linalg.norm(lower)
+            v = local.as_quat(canonical=True)
+            twist = 2 * np.arctan2(v[:3] @ axis, v[3])
+            turn = R.from_rotvec(axis * np.clip(twist, -0.94, 0.94) * (1 - 0.48 * fall))
+            rot[22] = forearm * turn
+            rot[23] = turn.inv() * local
     wrist, r = world(23)
-    tip = wrist + r.apply(grip - P[23])
+    handle = wrist + r.apply(grip - P[23])
     return (
         root,
         np.array([a.as_quat() for a in rot]),
-        [tip, tip + r.apply([0, 0, length])],
+        [handle, handle + (r * tool).apply([0, 0, length])],
     )
 
 
@@ -332,8 +398,8 @@ for style in range(3):
         ("rest", 120),
         ("wade", 60),
         ("bound", 60),
-        ("jab", 56),
-        ("hook", 56),
+        ("cleave", 56),
+        ("rise", 56),
         ("reel", 36),
         ("sink", 34),
     ]:
@@ -361,12 +427,22 @@ for style in range(3):
             angle = np.degrees(R.from_quat(q[:, joint]).magnitude())
             assert angle.max() < limit, (name, joint, angle.argmax(), angle.max())
         assert np.allclose(np.linalg.norm(edge[:, 1] - edge[:, 0], axis=1), length)
-        if name in ("jab", "hook"):
+        if name in ("cleave", "rise"):
+            # Test the working edge, not just the tip, through the crossing.
+            mid = edge[:, 0] * 0.32 + edge[:, 1] * 0.68
+            assert np.all(np.diff(mid[23:32, 0]) > 0)
+            assert abs(mid[27, 0]) < 0.12 and 0.98 < mid[27, 1] < 1.4
+            assert (mid[30, 1] - mid[24, 1]) * (1 if name == "rise" else -1) > 0.42
             contacts.append(edge)
             print(style, name, edge[27].round(2))
         for f in range(1, len(q)):
             dot = (q[f] * q[f - 1]).sum(1)
-            assert abs(dot).min() > 0.92, (name, f, abs(dot).argmin(), abs(dot).min())
+            assert abs(dot).min() > (0.99 if name in cuts else 0.92), (
+                name,
+                f,
+                abs(dot).argmin(),
+                abs(dot).min(),
+            )
             q[f, dot < 0] *= -1
         clips.append((f"fen{style}-{name}", roots, q, None))
     actor.write(parts, f"assets/fen{style}.glb", clips, rig)

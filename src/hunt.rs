@@ -94,6 +94,23 @@ impl Hunter {
         self.beat = beat;
         self.clock = 0;
     }
+    fn interrupt(&mut self, id: usize, beat: Beat) {
+        // Once planted, keep the interrupted clip's phase for the recoil.
+        // On returning to the chase the stride blends in from rest.
+        if lizard(id) {
+            let frame = match self.beat {
+                Beat::Coil => 18. * self.clock as f32 / SWEEP as f32,
+                Beat::Sweep => sweep_frame(self.clock) as f32,
+                Beat::Tired if self.recover => (48 + self.clock).min(56) as f32,
+                _ => 0.,
+            };
+            self.recover = frame > 0.;
+            if self.recover {
+                self.phase = frame / 56.;
+            }
+        }
+        self.start(beat);
+    }
     pub fn alive(&self) -> bool {
         self.hp > 0
     }
@@ -179,7 +196,7 @@ impl Hunter {
         }
         false
     }
-    fn thrust(&self, id: usize, p: Vec3, q: &Quest) -> bool {
+    fn blade_hits(&self, id: usize, p: Vec3, q: &Quest) -> bool {
         let tracks: [&[u8; 2 * 57 * 2 * 12]; 3] = [
             include_bytes!("../assets/fen0.bin"),
             include_bytes!("../assets/fen1.bin"),
@@ -187,18 +204,30 @@ impl Hunter {
         ];
         let path = tracks[style(id)];
         let f = sweep_frame(self.clock) + 57 * u32::from(self.reverse);
-        let sample = |j| {
-            let at = crate::ward::sample(path, 2 * f + j);
-            self.at + forward(self.facing) * at.z - crate::right(self.facing) * at.x
-                + Vec3::Y * at.y
-        };
-        let a = sample(0);
-        let edge = sample(1) - a;
-        let flat = Vec3::new(edge.x, 0., edge.z);
-        let mut d =
-            a + edge * ((p - a).dot(flat) / flat.length_squared().max(0.001)).clamp(0., 1.) - p;
-        d.y -= d.y.clamp(0.31, 1.59);
-        d.length() < 0.42 + q.veil_radius()
+        let d = p - self.at;
+        let target = Vec3::new(
+            -d.dot(crate::right(self.facing)),
+            d.y,
+            d.dot(forward(self.facing)),
+        );
+        let radius = 0.39 + q.veil_radius();
+        // Sweep between adjacent hand poses. The sharpened edge starts at
+        // the bronze collar, 36% of the distance from the grip to the tip.
+        let sample = |i| crate::ward::sample(path, i);
+        let grip = sample(2 * f - 2);
+        let tip = sample(2 * f - 1);
+        let travel = sample(2 * f) - grip;
+        let arc = sample(2 * f + 1) - tip;
+        (0..=4).any(|i| {
+            let t = i as f32 * 0.25;
+            let a = grip + travel * t - target;
+            let edge = tip + arc * t - target - a;
+            let flat = Vec3::new(edge.x, 0., edge.z);
+            let u = (-a.dot(flat) / flat.length_squared().max(0.001)).clamp(0.36, 1.);
+            let mut delta = a + edge * u;
+            delta.y -= delta.y.clamp(0.31, 1.59);
+            delta.length_squared() < radius * radius
+        })
     }
     fn advance(&mut self, id: usize, p: Vec3, pacing: bool, q: &mut Quest, cues: &mut Cues) {
         if self.pause > 0 {
@@ -331,13 +360,13 @@ impl Hunter {
                 }
                 if self.clock >= SWEEP {
                     self.start(Beat::Sweep);
-                    cues.push(if lizard(id) { "jab" } else { "rake" });
+                    cues.push(if lizard(id) { "glaive" } else { "rake" });
                 }
             }
             Beat::Sweep => {
                 hit = (4..=13).contains(&self.clock)
                     && if lizard(id) {
-                        self.thrust(id, p, q)
+                        self.blade_hits(id, p, q)
                     } else {
                         self.connects(p, q)
                     };
@@ -362,7 +391,7 @@ impl Hunter {
         if hit && sees {
             if q.shield > 0 {
                 q.parry = PARRY;
-                self.start(Beat::Break);
+                self.interrupt(id, Beat::Break);
                 self.stagger = REBOUND;
                 q.impact(0.71, if self.reverse { -1. } else { 1. });
                 self.pause = 2;
@@ -376,10 +405,12 @@ impl Hunter {
                     } else {
                         2
                     });
-                q.hurt = 47;
+                q.hurt = HURT;
                 // Push along the rushing shoulder, or across the arc of the claw.
                 let side = if rush {
                     forward(self.facing).dot(crate::right(q.facing))
+                } else if lizard(id) {
+                    -crate::right(self.facing).dot(crate::right(q.facing))
                 } else if self.reverse {
                     -1.
                 } else {
@@ -387,7 +418,7 @@ impl Hunter {
                 };
                 q.impact(if rush { 1.18 } else { 0.96 }, side);
                 self.pause = if rush { 4 } else { 3 };
-                cues.push("crush");
+                cues.push(if lizard(id) { "armor" } else { "crush" });
             }
         }
         if self.stagger > 0 {
@@ -563,13 +594,16 @@ impl Pack {
                 1
             };
             if !(braced && cut && !heavy && h.alive()) {
-                h.start(if !h.alive() {
-                    Beat::Fallen
-                } else if cast && q.spell == 1 {
-                    Beat::Open
-                } else {
-                    Beat::Break
-                });
+                h.interrupt(
+                    i,
+                    if !h.alive() {
+                        Beat::Fallen
+                    } else if cast && q.spell == 1 {
+                        Beat::Open
+                    } else {
+                        Beat::Break
+                    },
+                );
                 h.stagger = if cast { REBOUND } else { 8 };
             }
             if struck.is_none() || i as u32 == self.focus {
@@ -738,8 +772,13 @@ impl Walk {
             if lizard(i) && (p.x - h.at.x).abs() > 125. && h.alert == 0 && h.alive() {
                 continue;
             }
+            let life = q.life;
             if impact != Some(i) {
                 h.advance(i, p, pacing, q, cues);
+            }
+            if lizard(i) && q.life < life && realm::waterline(p).is_some() {
+                self.realm.ripple(p, true);
+                cues.push("splash");
             }
             if !h.alive() {
                 continue;
@@ -794,7 +833,7 @@ impl Walk {
                 && realm::waterline(h.at).is_some()
                 && (h.phase < phase
                     || phase < 0.5 && h.phase >= 0.5
-                    || h.beat == Beat::Sweep && h.clock == 7)
+                    || h.beat == Beat::Sweep && h.clock == 7 && h.pause == 0)
             {
                 self.realm.ripple(h.at, h.beat == Beat::Sweep);
                 let range = (h.at - p).length();

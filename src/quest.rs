@@ -10,6 +10,7 @@ pub const HARP: Vec3 = Vec3::new(4.37, 0., -3.38);
 pub const COURT: Vec3 = Vec3::new(177., 0., -1.);
 pub const ENTRY: f32 = COURT.x - 6.6;
 pub const MAX_LIFE: u32 = 6;
+pub const HURT: u32 = 47;
 pub const ABILITIES: [&str; 4] = ["upwell", "veil", "sunburst", "renewal"];
 // Slots run left to right. Spell IDs also index mana, cooldowns and art.
 pub const BELT: [usize; 4] = [1, 3, 0, 2];

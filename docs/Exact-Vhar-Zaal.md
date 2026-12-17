@@ -13,7 +13,7 @@ RAINHARP_INPUT=tests/vhar.input ./mac/take.sh
 ./tests/return.sh vhar
 ```
 
-The movie and Blender scene use the same poses. The movie has 844 frames at 30 fps. In Blender, check the crest at 169, the stair guards at 369, the spears at 448, Sunburst at 465, the final guard at 528 and the summit at 730. Exact draws the water and spell light. The save test resumes seven times from the passage through the camera turn at the summit.
+The movie and Blender scene use the same poses. The movie has 844 frames at 30 fps. In Blender, check the crest at 169, the stair guards at 369, the blades at 448, Sunburst at 465, the final guard at 528 and the summit at 730. Exact draws the water and spell light. The save test resumes seven times from the passage through the camera turn at the summit.
 
 For the longer approach from Aelthirion, keep the keys held past the usual stop on the ice.
 
@@ -45,7 +45,7 @@ Exact now prints drawable size in a native timing run. With `RAINHARP_VHAR=1 tar
 
 ## Candidates for Exact
 
-1. **Ship a test for matching weapon contact to a rendered socket.** Run `./game test the_spear_reaches`. The simulation uses a pair of baked points per attack key. The test finds the hand on the correct model through the catalogue digest, resolves the actor by its placement, and calls `AnimationState::node` at phase one. It compares both points with a 2 mm tolerance. The same-named hand can belong to several visible actors. Exact’s new `game/guide/SPATIAL.md` example on `d3f470726c` covers the model and baked node lookup. A remaining test would compare a blended weapon swing with a held damage frame. Keep the simulation independent of the renderer.
+1. **Ship a test for matching weapon contact to a rendered socket.** Run `./game test the_blade_reaches`. The simulation uses a pair of baked points per attack key. The test finds the hand on the correct model through the catalogue digest, resolves the actor by its placement, and calls `AnimationState::node` at phase one. It compares both points with a 2 mm tolerance. The same-named hand can belong to several visible actors. Exact’s new `game/guide/SPATIAL.md` example on `d3f470726c` covers the model and baked node lookup. The ford replay checks the weapon through the held damage frame and both boots through the traveller’s recoil. Keep the simulation independent of the renderer.
 2. **Give post effects a shared camera-ray example.** Compare the opening of `effect` in `src/river.wgsl`, `pool.wgsl`, `wake.wgsl` and `magic.wgsl`. Steam uses distance along a unit ray. Pool depth uses distance along the unnormalised view ray. A documented helper returning eye, ray and depth in consistent units would remove the repeated matrix reconstruction. Check a shallow pool at both screen edges with the camera pitched up and down and include a sky pixel.
 3. **Document a bounded queue of overlapping impacts.** Exact's post interface in `game/post/src/lib.rs` has eight vector slots. The lake uses two for its bounds, water level and clock and six for impacts. At ticks 894–931 three guards and a spell compete with footsteps. The follow-up below uses stepped slots. A worked example could also cover contact priorities when all slots are occupied.
 4. **Support replaying a held script at live cadence for timing.** The native host accepts a script with `--held` and rejects `--seconds` in that mode. The game currently has separate paths for deterministic captures and live timing. A timed input feeder that reports tick debt, drawable sizes and frame intervals would let the same court encounter serve both checks. Compare the final simulation hash to the held run when no inputs were dropped.
@@ -66,7 +66,16 @@ On `b83ce64a37`, the revised pass took 3.34 seconds to reach the first frame and
 
 **Step a recycled impact slot.** Run `./game test replacing_a_ripple`. In the earlier version, replacing one guard’s splash with another’s let a blended parameter move the centre between them for a frame. The six records use `ParameterKind::Step` now. The level and time still blend. A small example contrasting a persistent emitter with a reused slot would help in the post-effect guide.
 
-**Report headroom in deterministic captures.** Run `RAINHARP_INPUT=tests/vhar.input ./mac/take.sh` and inspect the stereo floats in `target/walk.f32` before AAC encoding. Replaying a mix bit for bit can still reproduce clipping bit for bit. Capture diagnostics could include peak, count of samples at full scale, loudest second and active sound names at that point. The first recording had 257 channel samples above an absolute value of 0.999. The strongest overlap came during the courtyard encounter. Rainharp now distinguishes near and distant strides, suppresses simultaneous lower-priority splashes, and reserves room for the spell and shield. The revised 28.13-second recording peaked at 0.6624 with zero samples over 0.999.
+**Report headroom in deterministic captures.** Run `RAINHARP_INPUT=tests/vhar.input ./mac/take.sh` and inspect the stereo floats in `target/walk.f32` before AAC encoding. Replaying a mix bit for bit can still reproduce clipping bit for bit. Capture diagnostics could include peak, count of samples at full scale, loudest second and active sound names at that point. The first recording had 257 channel samples above an absolute value of 0.999. The strongest overlap came during the courtyard encounter. Rainharp now distinguishes near and distant strides, suppresses simultaneous lower-priority splashes, and reserves room for the spell and shield. With the revised footsteps and blade sounds, the courtyard route peaked at 0.6397 and the ford encounter at 0.4316. Both had zero samples over 0.999.
+
+## Feet and weapon contacts
+
+Run `RAINHARP_INPUT=tests/vhar-ford.input ./mac/take.sh` for the approach on foot at 60 fps. Watch the rising cut at 10.6 seconds and the downward cut meeting the Veil at 11.55 seconds. The animation tracks in the companion TSV files use 30 fps. The first blade stops at key 27 on impact. The second holds key 25 as the shield deflects it.
+
+Two additions to Exact’s inspection tools would help here.
+
+- Show the active foot contact, the selected material and the playing sound in the same frame. The old pass played the stone sample anywhere above 51 metres, including the dirt trail. `./game test basin_footsteps` checks the same points with boots and hooves.
+- Draw a socket’s path between ticks over a gameplay frame, with markers where playback pauses. The tip travels about 60 cm in a single tick near the centre of a cut. Rainharp samples four intervals along that motion and checks the edge from the collar to the tip. `./game test guards_cut` covers both cuts, three lengths, dodges, blocks and misses.
 
 ## Verify the next Exact revision
 

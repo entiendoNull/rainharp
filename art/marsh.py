@@ -37,14 +37,37 @@ def water(kind, j):
     return a.print(0.063, 0.13)
 
 
+def deck(hoof, j):
+    a = Take(0.46, 344 + j)
+    a.sample(
+        ("muffled" if hoof else "step") + str(j),
+        0.62,
+        0.92 + 0.046 * j,
+        75,
+        1950,
+        tail=0.083,
+    )
+    a.sample("sunleaf", 0.15, 0.85, 120, 1430, 0.014, 0.066)
+    a.air(118, 690, 0.055, 0.012, 0.003, 0.026)
+    # The foot excites two short, damped modes of the hollow planks.
+    for hz, level in [(124, 0.14), (311, 0.063)]:
+        a.mix += (
+            level
+            * np.sin(TAU * hz * (1 + 0.025 * j) * a.t)
+            * np.minimum(1, a.t * 330)
+            * np.exp(-a.t * 23)
+        )
+    return a.print(0.064 if hoof else 0.048, 0.043)
+
+
 def voice(kind, j):
     a = Take(1.16, 739 + j * 7 + len(kind))
     rand = a.rng.uniform
     t = a.t
-    if kind in ("jab", "brace"):
-        if kind == "jab":
-            a.sample("swish", 0.69, rand(0.78, 1.19), 105, 4010)
-            a.air(93, 824, 0.065, 0.114, 0.046, 0.048)
+    if kind in ("glaive", "brace"):
+        if kind == "glaive":
+            a.sample("swish", 0.61, rand(0.83, 0.98), 105, 3620, 0.022, 0.16)
+            a.air(83, 710, 0.079, 0.127, 0.039, 0.058)
             a.sample("evade", 0.22, 0.81, 161, 2810, 0.049, 0.12)
         else:
             a.sample("parry", 0.29, 0.57, 313, 3800, tail=0.054)
@@ -141,9 +164,11 @@ if __name__ == "__main__":
             file.write(np.rint(data * 32767).astype("<i2").tobytes())
 
         for j in range(3):
+            save("bootwood" + str(j), deck(False, j))
+            save("hoofwood" + str(j), deck(True, j))
             for name in ("fordhoof", "fordboot", "splash"):
                 save(name + str(j), water(name, j))
-            for name in ("jab", "brace", "hiss", "fall"):
+            for name in ("glaive", "brace", "hiss", "fall"):
                 save(name + str(j), voice(name, j))
         save("gong", bell(False))
         save("chime", bell(True))

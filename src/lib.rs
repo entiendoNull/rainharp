@@ -344,7 +344,7 @@ impl Walk {
         let hands = overhead
             * ward::ease((q.pose_frame() - 23.) / 13.)
             * ward::ease((48. - q.pose_frame()) / 10.);
-        // Keep the near spear and both flanking guards in frame during a melee.
+        // Keep the near blade and both flanking guards in frame during a melee.
         let court = basin * close * (1. - a);
         let height = 1.95 + 0.36 * court + 0.35 * seat
             - 0.31 * self.ford()
@@ -676,10 +676,10 @@ impl Game for TheGame {
                     sound::variant(w, "splash", level, ticks);
                     continue;
                 }
-                "brace" | "jab" | "hiss" | "fall" => {
+                "brace" | "glaive" | "hiss" | "fall" => {
                     let level = match name {
                         "brace" => 0.20,
-                        "jab" => 0.35,
+                        "glaive" => 0.35,
                         "hiss" => 0.23,
                         _ => 0.28,
                     };

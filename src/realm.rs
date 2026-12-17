@@ -114,6 +114,9 @@ impl Realm {
         }
     }
 }
+fn on_bridge(x: f32, z: f32) -> bool {
+    (836. ..896.).contains(&x) && (z + 44.).abs() <= 1.71
+}
 pub fn ground(x: f32, z: f32) -> f32 {
     if x <= 184. {
         // Match the three sloping courses of basalt cut into Ash Hollow.
@@ -121,7 +124,7 @@ pub fn ground(x: f32, z: f32) -> f32 {
         let r = Vec3::new(x - cx, 0., z - cz).length();
         return -0.06 * (5. - 4. * r / radius).clamp(0., 3.);
     }
-    if (836. ..896.).contains(&x) && (z + 44.).abs() <= 1.71 {
+    if on_bridge(x, z) {
         const DECK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bridge.bin"));
         let u = (x - 836.) * 0.5;
         let i = u as usize;
@@ -292,10 +295,20 @@ pub fn surface(p: Vec3) -> &'static str {
     if waterline(p).is_some() {
         "water"
     } else if p.x > 760. {
-        if p.y > 51. {
+        // The pass is higher than the temple. Use the built surfaces, then
+        // the mud path and green banks from vhar.tint, independent of elevation.
+        if on_bridge(p.x, p.z) {
+            "wood"
+        } else if (p.x - 920.).abs() <= 30. && p.z.abs() <= 30.
+            || (p.x - 866.).abs() <= 4.3 && (p.z - 38.).abs() <= 4.3
+            || (p.x - 904.).abs() <= 8. && (p.z + 44.).abs() <= 5.
+            || (867. ..887.).contains(&p.x) && (p.z.abs() - 11.).abs() < 1.05
+        {
             "stone"
-        } else {
+        } else if p.x < 840. && p.z.abs() < 4. {
             "dirt"
+        } else {
+            "grass"
         }
     } else if p.x < 56. || (168.0..=185.).contains(&p.x) {
         "stone"

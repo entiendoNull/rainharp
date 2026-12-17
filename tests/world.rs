@@ -914,28 +914,55 @@ fn the_watch_and_the_steps_answer_the_courtyard_alarm() {
 }
 
 #[test]
-fn a_spear_can_be_sidestep_dodged_or_blocked() {
-    for (shield, step, health) in [(0, false, 4), (60, false, 6), (0, true, 6)] {
-        let mut s = field(840., -1.);
-        for h in &mut s.pack.hunters {
-            h.hp = 0;
-        }
-        let h = &mut s.pack.hunters[14];
-        h.hp = 54;
-        h.alert = 60;
-        h.at = point(842., -1.);
-        h.facing = -std::f32::consts::FRAC_PI_2;
-        h.beat = Beat::Sweep;
-        s.quest.shield = shield;
-        if step {
-            s.quest.action = Action::Step;
-        }
-        for _ in 0..14 {
-            s.resolve(&mut vec![]);
-        }
-        assert_eq!(s.quest.life, health);
-        if shield > 0 {
-            assert!(s.quest.parry > 0);
+fn guards_cut_at_close_and_full_reach_and_recoil_on_a_block() {
+    for (id, reach) in [(14, 2.26), (15, 1.94), (16, 2.38)] {
+        for reverse in [false, true] {
+            for (gap, shield, step, health) in [
+                (1.22, 0, false, 4),
+                (reach, 0, false, 4),
+                (reach, 60, false, 6),
+                (reach, 0, true, 6),
+                (reach + 0.58, 0, false, 6),
+            ] {
+                let mut s = field(840., -1.);
+                for h in &mut s.pack.hunters {
+                    h.hp = 0;
+                }
+                let h = &mut s.pack.hunters[id];
+                h.hp = 54;
+                h.alert = 60;
+                h.at = point(840. + gap, -1.);
+                h.facing = -std::f32::consts::FRAC_PI_2;
+                h.beat = Beat::Sweep;
+                h.reverse = reverse;
+                s.quest.shield = shield;
+                if step {
+                    s.quest.action = Action::Step;
+                }
+                let mut cues = vec![];
+                for tick in 1..=14 {
+                    s.resolve(&mut cues);
+                    let h = &s.pack.hunters[id];
+                    if h.beat == Beat::Break && h.clock == 0 {
+                        let (_, pose) = rainharp::traveller::enemy(&s, h, id);
+                        assert!(h.recover);
+                        assert!((23.0..=32.0).contains(&pose.first.1));
+                        assert_eq!(pose.first.2, 0.);
+                        assert_eq!(pose.weight, 0.);
+                    }
+                    if tick < 7 && shield == 0 {
+                        assert_eq!(s.quest.life, 6);
+                    }
+                }
+                assert_eq!(s.quest.life, health, "id={id}, rise={reverse}, gap={gap}");
+                assert_eq!(
+                    cues.iter().filter(|&&c| c == "armor").count(),
+                    usize::from(health < 6)
+                );
+                if shield > 0 {
+                    assert!(s.quest.parry > 0);
+                }
+            }
         }
     }
 }
@@ -953,4 +980,53 @@ fn the_three_bells_sound_once_and_survive_a_return() {
     r.update(744., false);
     assert_eq!(r.bells, 7);
     assert_eq!(sounds, ["resolve"; 3]);
+}
+
+#[test]
+fn basin_footsteps_follow_the_path_and_structures() {
+    let mut s = field(766., -1.);
+    for (x, z, material) in [
+        (766., -1., "dirt"),
+        (794., 1., "dirt"),
+        (806., 7., "grass"),
+        (873., 18., "grass"),
+        (866., 38., "stone"),
+        (904., -44., "stone"),
+        (901., 0., "stone"),
+        (865., -44., "wood"),
+        (876., 0., "water"),
+    ] {
+        for hoof in [false, true] {
+            let at = point(x, z);
+            let leg = if hoof { "hoof" } else { "boot" };
+            let expected = if material == "water" {
+                format!("ford{leg}")
+            } else {
+                format!("{leg}{material}")
+            };
+            let (sound, _, _) = s.footstep(at, hoof, 1.);
+            assert_eq!(sound, expected, "at {at:?}");
+        }
+    }
+}
+
+#[test]
+fn both_guard_cuts_carry_the_hand_across_the_target() {
+    for data in [
+        include_bytes!("../assets/fen0.bin"),
+        include_bytes!("../assets/fen1.bin"),
+        include_bytes!("../assets/fen2.bin"),
+    ] {
+        for first in [0, 57] {
+            let x = |frame: usize, end: usize| {
+                let i = ((first + frame) * 2 + end) * 12;
+                f32::from_le_bytes(data[i..i + 4].try_into().unwrap())
+            };
+            assert!(
+                x(23, 1) < -0.60 && x(31, 1) > 0.60,
+                "the edge should cross the body"
+            );
+            assert!(x(31, 0) - x(23, 0) > 0.31, "the hand has to drive the cut");
+        }
+    }
 }

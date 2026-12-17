@@ -145,6 +145,7 @@ def takes():
         w = smooth(i / 11)
         frame[12:15] = mix(R.from_quat(end[1][12:15]), block, w).as_quat()
     yield "brace", roots, q, held_keys(len(q))
+    yield flinch(end)
     left = []
     for take in [shove(start, False), shove(end, True)]:
         left.append(palm(take[1], take[2], 12)[0])
@@ -158,6 +159,46 @@ def takes():
     yield cut(end, "backhand", return_keys)
     yield cut(end, "finish", overhead_keys)
     yield cut(end, "spin", spin_keys)
+
+
+def flinch(guard):
+    # The shoulder gives first. Sink onto the rear boot as the head and
+    # cape catch up, then lift back into the same guard.
+    roots = np.tile(guard[0], (25, 1))
+    q = np.tile(guard[1], (25, 1, 1))
+    for f, frame in enumerate(q):
+        hit = smooth(f / 5) * smooth((21 - f) / 14)
+        sink = smooth(f / 9) * smooth((24 - f) / 13)
+        lag = smooth((f - 3) / 6) * smooth((24 - f) / 11)
+        roots[f] += [-0.047 * sink, -0.066 * sink, -0.085 * sink]
+        for j, yaw, pitch, roll, w in [
+            (0, -8, 0, 0, sink),
+            (1, -21, -17, 12, hit),
+            (2, 12, 14, -5, lag),
+            (6, 8, 4, -11, lag),
+            (7, 0, -13, 0, hit),
+            (12, -9, -15, 18, hit),
+            (13, 0, -32, 0, lag),
+            (15, 0, 13, -7, lag),
+            (19, 0, 13, -7, lag),
+        ]:
+            frame[j] = (
+                angles(yaw * w, pitch * w, roll * w) * R.from_quat(frame[j])
+            ).as_quat()
+        hip = R.from_quat(frame[0])
+        for side, j in ((-1, 3), (1, 9)):
+            ankle = np.array([side * 0.14, 0.092, side * 0.153])
+            delta = ankle - roots[f] - hip.apply([side * 0.117, -0.027, 0])
+            thigh, shin, reached = solve(THIGH, SHIN, delta, [side * 0.19, 0, 1.0])
+            assert np.linalg.norm(delta - reached) < 0.002
+            frame[j : j + 3] = [
+                (hip.inv() * thigh).as_quat(),
+                (thigh.inv() * shin).as_quat(),
+                (shin.inv() * angles(side * 10, 0)).as_quat(),
+            ]
+    grip, wrist = palm(roots, q)
+    assert (grip + wrist.apply([0, 0, TIP]))[:, 1].min() > 0.1
+    return "flinch", roots, q, held_keys(len(q))
 
 
 def moving_cast(bare, held, draw_keys, strides):

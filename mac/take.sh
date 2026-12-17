@@ -17,6 +17,7 @@ if [[ ${RAINHARP_INPUT:-} == tests/quest.input ]]; then dest=target/quest-$size;
 if [[ ${RAINHARP_INPUT:-} == tests/pasture.input ]]; then dest=target/pasture-$size; frames=2040; rate=60; quality=18; fi
 if [[ ${RAINHARP_INPUT:-} == tests/steel.input ]]; then dest=target/steel-$size; frames=1500; rate=60; quality=18; fi
 if [[ ${RAINHARP_INPUT:-} == tests/crossing.input ]]; then dest=target/crossing-$size; frames=2700; quality=18; fi
+if [[ ${RAINHARP_INPUT:-} == tests/vhar-ford.input ]]; then export RAINHARP_VHAR=1; dest=target/vhar-ford-$size; frames=430; rate=60; quality=17; fi
 if [[ ${RAINHARP_INPUT:-} == tests/vhar.input ]]; then export RAINHARP_VHAR=1; dest=target/vhar-$size; frames=844; quality=17; fi
 if [[ ${RAINHARP_INPUT:-} == tests/hall.input ]]; then dest=target/hall-$size; frames=1322; rate=60; quality=18; fi
 cargo build --locked --release --example walk --target-dir "target/$pin"
