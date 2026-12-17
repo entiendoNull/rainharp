@@ -779,6 +779,14 @@ fn the_herons_push_off_once_and_follow_continuous_paths() {
         });
         points
     };
+    let mut cues = vec![];
+    let motion = Vec3::X * 11.6;
+    for velocity in [Vec3::ZERO, -motion, Vec3::Z * 11.6] {
+        s.realm.flush_herons(s.position, velocity, &mut cues);
+        assert_eq!(s.realm.flight, 0);
+    }
+    s.realm.flush_herons(s.position, motion, &mut cues);
+    assert_eq!(s.realm.flight, 1);
     let mut last = birds(&s);
     assert_eq!(last.len(), 3);
     for f in 1..160 {

@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x64ca_81b3_d6c0_bdb3,
+    logic: 0x64ca_81b3_d6c0_bdb4,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -553,7 +553,8 @@ impl Game for TheGame {
             }
             s.realm.update(x, danger);
             let pos = s.position;
-            s.realm.flush_herons(pos, &mut cues);
+            let velocity = s.velocity;
+            s.realm.flush_herons(pos, velocity, &mut cues);
             // Resolve this tick’s alerts before letting the hand leave the grip.
             if !s.keep_drawn() && s.quest.action == Action::Free && !s.quest.shoving() {
                 s.quest.equip = s.quest.equip.saturating_sub(1);

@@ -116,12 +116,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0x85620b44cda866e4, 0x0dd8c07a75aaf40c))
+        .expect(pin(0xdef5e5e56a251b70, 0x9e1767d79e29cc20))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0x1ccc5aa105284c81, 0xfcd3efd2a0efb2ad))
+        .expect(pin(0x2a69cc81f6652e82, 0x4fb96314604f1976))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -152,7 +152,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0x6c704c8fe056a706, 0xea89e89b240dfb2a))
+        .expect(pin(0x506fa52eb19ea936, 0x65e5f315277b5548))
 }
 #[test]
 fn the_walk_matches_its_pins() {

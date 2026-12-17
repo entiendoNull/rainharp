@@ -303,6 +303,11 @@ fn the_showcase_reaches_the_finisher_and_returns_to_rowan() {
             strokes += 1;
         }
         match t {
+            1590 => assert_eq!(s.realm.flight, 0),
+            1620 => assert!(
+                s.riding() && (18..=27).contains(&s.realm.flight),
+                "the lead heron should already be off the water at the old trigger"
+            ),
             1660 => assert!(s.riding() && s.realm.flight > 0),
             2040 => assert!(s.rowan.seat > 0 && !s.rowan.mounted),
             2235 => assert!(s.quest.parry > 0),

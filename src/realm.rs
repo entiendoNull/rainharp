@@ -42,11 +42,14 @@ pub struct Realm {
     pub flight: u32,
 }
 impl Realm {
-    pub fn flush_herons(&mut self, p: Vec3, cues: &mut crate::quest::Cues) {
-        let d = (p - crate::quest::COURT).length();
+    pub fn flush_herons(&mut self, p: Vec3, velocity: Vec3, cues: &mut crate::quest::Cues) {
+        let to_ford = crate::quest::COURT - p;
+        let d = to_ford.length();
+        // Let the flock hear a galloping approach before the first hoof enters the pool.
+        let closing = velocity.dot(to_ford.normalize_or_zero()).clamp(0., 11.6);
         if d > 104. {
             self.flight = 0;
-        } else if d < 8.6 || self.flight > 0 {
+        } else if d < 8.6 + 0.39 * closing || self.flight > 0 {
             self.flight = (self.flight + 1).min(540);
             if matches!(self.flight, 13 | 26 | 52 | 81) {
                 cues.push("wings");
