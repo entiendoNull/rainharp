@@ -578,6 +578,13 @@ def spin_arms(guard):
     return arms
 
 
+# The trailing foot rolls onto the ball before the knee follows the turn.
+spin_heel = PchipInterpolator(
+    [0, 4, 10, 18, 24, 30, 36, 46, 51, 59, 66, 71, 76],
+    [0, 0, 20, 33, 30, 45, 66, 82, 82, 65, 22, 0, 0],
+)
+
+
 def pivot(t, side):
     # Alternate the support. A grounded boot pivots and the
     # trailing heel lifts onto the toe as the back knee drops.
@@ -586,12 +593,12 @@ def pivot(t, side):
             (0, -0.14, -0.153, -10),
             (15, -0.14, -0.153, 32),
             (23, 0.204, 0.11, 159),
-            (30, 0.204, 0.11, 244),
-            (40, -0.155, -0.302, 345),
-            (57, -0.155, -0.302, 345),
+            (30, 0.204, 0.11, 269),
+            (40, -0.155, -0.302, 355),
+            (57, -0.155, -0.302, 355),
             (65, -0.14, -0.153, 350),
         ]
-        heel = 59 * smooth((t - 36) / 10) * smooth((62 - t) / 9)
+        heel = float(spin_heel(t))
     else:
         marks = [
             (0, 0.14, 0.153, 10),
@@ -623,7 +630,27 @@ def pivot(t, side):
     toe = [0, -0.092, 0.143]
     boot = angles(yaw, heel)
     ankle = [x, 0.092 + lift * 0.115, z] + angles(yaw, 0).apply(toe) - boot.apply(toe)
-    return ankle, boot
+    return ankle, boot, yaw
+
+
+def spin_leg(t, side, hip, heading, socket):
+    foot, boot, toe = pivot(t, side)
+    # Lead with the knee as the foot turns. Both headings are unwrapped.
+    pole = angles(heading + 0.6 * (toe - heading), 0).apply([side * 0.18, 0, 1])
+    a, b, _ = solve(THIGH, SHIN, foot - socket, pole)
+    thigh, shin = a.apply(THIGH), b.apply(SHIN)
+
+    # A direction alone leaves the leg's roll undefined. Carry the knee
+    # hinge through the turn so the tunic never twists against the pelvis.
+    right = np.cross(thigh, shin)
+    right /= np.linalg.norm(right)
+
+    def frame(bone):
+        up = -bone / np.linalg.norm(bone)
+        return R.from_matrix(np.column_stack([right, up, np.cross(right, up)]))
+
+    upper, lower = frame(thigh), frame(shin)
+    return R.concatenate([hip.inv() * upper, upper.inv() * lower, lower.inv() * boot])
 
 
 def follow_through(q, track, spinning):
@@ -686,20 +713,16 @@ def cut(end, name, keys):
             rot[2] = chest.inv() * angles(head, bend * 0.38, bank * 0.23)
         step = smooth((f - 1) / 7) * smooth((28 - f) / 7)
         for side, j in [(-1, 3), (1, 9)]:
+            socket = root + hip.apply([side * 0.117, -0.027, 0])
+            if spin:
+                rot[j : j + 3] = spin_leg(t, side, hip, twist, socket)
+                continue
             foot = np.array([side * 0.14, 0.092, side * 0.153])
             if side > 0:
                 foot += [0.068 * step, 0.06 * np.sin(np.pi * step), 0.206 * step]
             boot = angles(side * 10, 0)
             pole = np.array([side * 0.27, 0, 1.0])
-            if spin:
-                foot, boot = pivot(t, side)
-                pole = angles(twist, 0).apply(pole)
-            a, b, _ = solve(
-                THIGH,
-                SHIN,
-                foot - root - hip.apply([side * 0.117, -0.027, 0]),
-                pole,
-            )
+            a, b, _ = solve(THIGH, SHIN, foot - socket, pole)
             rot[j : j + 3] = R.concatenate([hip.inv() * a, a.inv() * b, b.inv() * boot])
         for j in () if heavy or spin else (15, 19, 23):
             rot[j] = (
@@ -772,7 +795,7 @@ def cut(end, name, keys):
         reach = (hand - neck)[hit:53]
         assert reach[:, 1].min() > 0.15 and reach[:, 2].max() < -0.40, reach
         # The thumb runs along +Z and the stitched back of the left glove
-        # faces +X at bind. The open hand trails with the thumb edge up.
+        # faces +X at bind. The fist trails with the thumb edge up.
         assert glove[34:57].apply([0, 0, 1])[:, 1].min() > 0.76
         assert glove[hit:57].apply([1, 0, 0])[:, 0].max() < -0.67
         upper = chest * R.from_quat(q[:, 6])
@@ -790,6 +813,10 @@ def cut(end, name, keys):
         knees = []
         boots = []
         for side, j in [(-1, 3), (1, 9)]:
+            twist = 2 * np.arctan2(abs(q[:, j, 1]), abs(q[:, j, 3]))
+            assert np.degrees(twist).max() < 45
+            hinge = R.from_quat(q[4:72, j + 1]).apply([1, 0, 0])
+            assert np.allclose(hinge, [1, 0, 0])
             thigh = hip * R.from_quat(q[:, j])
             shin = thigh * R.from_quat(q[:, j + 1])
             knee = roots + hip.apply([0.117 * side, -0.027, 0]) + thigh.apply(THIGH)

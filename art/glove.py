@@ -81,7 +81,39 @@ def bind_digit(index, wrist, weights):
         rings[ring + 1 :, :, first + i] = 1
 
 
-def opening(clip, count):
+def fist(count):
+    # The bind pose wraps a hilt. Curl the fingertips into the empty
+    # palm from the little finger in, then wrap the thumb outside.
+    node = FIRST
+    for i, (name, path, bends) in enumerate(DIGITS):
+        thumb = name == "Thumb"
+        turns = [(4, 0, 3), (6, 0, 1)] if thumb else [(0, 0, z) for z in (-8, -15, -11)]
+        delay = 5 if thumb else 3 - i
+        close = [
+            smooth((t - delay) / 10) * smooth((count - 1 - t - delay) / 13)
+            for t in range(count)
+        ]
+        rotations = [
+            Rotation.from_euler("XYZ", np.outer(close, turn), degrees=True)
+            for turn in turns
+        ]
+        tip = np.array(path[-1])
+        for (ring, _), rotation in reversed(list(zip(bends, rotations))):
+            pivot = path[ring]
+            tip = pivot + rotation.apply(tip - pivot)
+        if thumb:
+            assert tip[:, 0].max() < -0.03
+        else:
+            assert tip[:, 1].min() > 0 and tip[15:-18, 1].min() > 0.02, name
+        for rotation in rotations:
+            yield node, rotation.as_quat()
+            node += 1
+
+
+def finger_keys(clip, count):
+    if clip == "spin":
+        yield from fist(count)
+        return
     for left in (True, False):
         if clip.startswith("mount-"):
             near = left == (clip == "mount-left")
@@ -98,24 +130,11 @@ def opening(clip, count):
             ]
             if clip == "shove":
                 amount = [v * (1 - smooth((t - 13) / 13)) for t, v in enumerate(amount)]
-        elif clip != "spin":
+        else:
             continue
         start = 0 if left else len(HINGES) // 2
         for i in range(len(HINGES) // 2):
             turn = HINGES[start + i][3]
-            if clip == "spin":
-                # Stagger the release across the knuckles. The outer
-                # fingers soften first as the arm drops back to guard.
-                finger = i // 3
-                delay = (0, 1, 2, 3, 0)[finger]
-                spread = (0.97, 0.96, 0.94, 0.93, 0.90)[finger]
-                amount = [
-                    spread
-                    * smooth((t - 6 - delay) / 23)
-                    * smooth((75 - t - delay) / 19)
-                    * (1 - 0.08 * smooth((t - 43) / 13))
-                    for t in range(count)
-                ]
             rotation = Rotation.from_euler("XYZ", turn, degrees=True).as_rotvec()
             yield (
                 FIRST + start + i,

@@ -7,7 +7,7 @@ from pathlib import Path
 import hem
 import numpy as np
 from dawn import GRIP, takes
-from glove import HINGES, opening
+from glove import HINGES, finger_keys
 from motion import JOINTS
 
 
@@ -163,7 +163,7 @@ def write(parts, path, clips=None):
             keys(sword, "translation", blade[0], "VEC3")
             keys(sword, "rotation", blade[1], "VEC4")
         if fingers:
-            for node, values in opening(name, len(roots)):
+            for node, values in finger_keys(name, len(roots)):
                 keys(node, "rotation", values, "VEC4")
         if fingers and name in ("seat-fast", "seat-trot"):
             for node in range(hem.START, mesh_index):
