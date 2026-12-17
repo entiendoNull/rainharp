@@ -291,14 +291,14 @@ fn split(s: &Walk, p: &mut Page, w: f32, h: f32) {
 fn prompts(s: &Walk, p: &mut Page, w: f32) {
     p.art([360, 231, 168, 67], [w - 201., 24.], 1., WHITE, 1);
     let prompt = if s.can_mount() {
-        "E   Mount Rowan"
+        "E   Mount"
     } else if s.rowan.seat == crate::ride::SWING {
         "E   Dismount"
     } else {
         return;
     };
-    p.shade(w - 138., 113., 285., 70.);
-    p.text(prompt, w - 138., 121., 23., IVORY, true, true);
+    p.shade(w - 117., 113., 223., 70.);
+    p.text(prompt, w - 117., 121., 23., IVORY, true, true);
 }
 
 const SPELLS: [&str; 4] = ["Upwell", "Veil", "Sunburst", "Renewal"];
@@ -514,7 +514,7 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         p.text("The Traveller", x, y + 21., 24., GOLD, true, false);
         for (i, (a, b)) in [
             ("W A S D", "Move     Shift to run     X to walk"),
-            ("E", "Mount or dismount Rowan"),
+            ("E", "Mount or dismount"),
             ("Left click", "Strike or cast the aimed spell"),
             ("Right click", "Cancel aim or raise the Veil"),
             ("Space", "Dodge"),
