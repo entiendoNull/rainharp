@@ -72,6 +72,35 @@ def preparation(name, f):
     return root, q
 
 
+# Swing the whole arm around the loaded shoulder. The forearm trails
+# through the cut and overtakes the elbow as the ribs stop turning.
+arc = a.curve({
+    0: [0, 0, 0],
+    10: [-22, -9, -6],
+    18: [-78, -31, -6],
+    21: [-63, -21, -13],
+    24: [-27, -6, -12],
+    26: [7, 0, -6],
+    28: [33, 1, 3],
+    32: [72, 6, 12],
+    36: [78, 4, 17],
+    47: [16, 0, 5],
+    56: [0, 0, 0],
+})
+
+
+def rake(name, f):
+    root, q = a.pose("ash-low", f)
+    yaw, lift, lag = arc(f)
+    upper = Rotation.from_euler("YX", [yaw, lift], degrees=True)
+    ribs = Rotation.from_quat(q[0]) * Rotation.from_quat(q[1])
+    shoulder = ribs * Rotation.from_quat(q[7])
+    q[7] = (ribs.inv() * upper * shoulder).as_quat()
+    whip = Rotation.from_euler("Y", lag, degrees=True)
+    q[8] = (shoulder.inv() * whip * shoulder * Rotation.from_quat(q[8])).as_quat()
+    return a.mirror(root, q) if name.endswith("-reverse") else (root, q)
+
+
 def sweep(root, rot):
     # Outer wrist and the two long talons in model space.
     pts = np.array([a.P[9], [-0.45, 0.79, 0.16]])
@@ -92,11 +121,16 @@ def export():
         if source not in (*replacements, "ash-low", "ash-low-reverse"):
             continue
         name = clip["name"] = replacements.get(source, source)
-        sample = preparation if source in replacements else a.pose
+        sample = preparation if source in replacements else rake
         frames = [sample(name, f) for f in range(57)]
         roots, q = map(np.array, zip(*frames))
         if name == "ash-low":
             table = np.array([sweep(*pose) for pose in frames])
+            # Measure the actual tip on both sides of the planted lead foot.
+            claw = table[:, 1] * 1.53
+            assert claw[18, 1] > 2.45 and claw[18, 2] < 0., "load behind the shoulder"
+            assert claw[23, 0] < -1.15 and claw[30, 0] > 1., "cut across the body"
+            assert 1.9 < claw[26, 2] < 2.3 and 1. < claw[26, 1] < 1.5
             (BASE / "assets/claw.bin").write_bytes(table.astype("<f4").tobytes())
         for f in range(1, len(q)):
             dots = (q[f] * q[f - 1]).sum(1)
