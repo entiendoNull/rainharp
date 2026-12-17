@@ -374,7 +374,7 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
     };
     let f = q.clock as f32;
     let p = q.hart;
-    let mut scale = 1.53;
+    let mut scale = crate::hunt::SCALE;
     let idle = ("idle", (s.ticks % 120) as f32, 1.);
     let fade = |first, second, weight| Performance {
         first,
@@ -396,10 +396,15 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
         * ease(3.02, 2.86, (q.hart - s.position).length());
     let rocked = ("stagger", (rise + 1.).min(25.), 1.);
     let action = match q.beat {
-        Beat::Roam | Beat::Hunt => fade(
+        Beat::Roam => fade(
             idle,
-            ("ash-rush", h.phase * 60., h.speed / (scale * 4.38)),
+            ("walk", h.phase * 60., h.speed / crate::hunt::WALK),
             ease(0., 1.4, h.speed),
+        ),
+        Beat::Hunt => fade(
+            idle,
+            ("ash-rush", h.phase * 60., h.speed / crate::hunt::RUN),
+            ease(0., 3.2, h.speed),
         ),
         Beat::Paw => fade(
             idle,
@@ -407,12 +412,8 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             ease(3., crate::quest::WINDUP as f32 - 6., f),
         ),
         Beat::Rush => {
-            let speed = crate::quest::RUSH_STEP * 60. / (scale * 4.38);
-            fade(
-                ("ash-rush", (f * speed) % 60., speed),
-                spent,
-                1. - ease(0., 2.15, q.run),
-            )
+            let speed = crate::quest::RUSH_STEP * 60. / crate::hunt::RUN;
+            one(("ash-rush", h.phase * 60., speed))
         }
         Beat::Coil if press > 0. && f >= windup * 0.55 => fade(
             (swipe, 18. * ease(0., windup, f), 0.),

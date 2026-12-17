@@ -65,6 +65,12 @@ pub struct Hunter {
     pub reverse: bool,
     pub recover: bool,
 }
+// The clips plant at the source rig's 1.36 scale. Convert that ground
+// travel to the scale of the Ashbound before advancing either foot.
+pub(crate) const SCALE: f32 = 1.53;
+pub(crate) const RUN: f32 = 4.38 * SCALE / 1.36;
+pub(crate) const WALK: f32 = 2.85 * SCALE / 1.36;
+
 impl Hunter {
     fn start(&mut self, beat: Beat) {
         self.beat = beat;
@@ -112,7 +118,7 @@ impl Hunter {
         let joint = |frame: u32, index: usize| {
             let coord = |axis: usize| {
                 let i = frame as usize * 24 + index * 12 + axis * 4;
-                f32::from_le_bytes(PATH[i..i + 4].try_into().unwrap()) * 1.53
+                f32::from_le_bytes(PATH[i..i + 4].try_into().unwrap()) * SCALE
             };
             self.at
                 + forward(self.facing) * coord(2)
@@ -640,8 +646,11 @@ impl Walk {
             }
             let dist = (h.at - prev).length();
             let phase = h.phase;
-            h.phase = (h.phase + dist / (4.38 * 1.53)) % 1.;
-            h.speed += (dist * 60. - h.speed) * 0.25;
+            if matches!(h.beat, Beat::Roam | Beat::Hunt | Beat::Rush) {
+                let stride = if h.beat == Beat::Roam { WALK } else { RUN };
+                h.phase = (h.phase + dist / stride) % 1.;
+            }
+            h.speed += (dist * 60. - h.speed) * 0.32;
             if h.alert == 0 {
                 continue;
             }

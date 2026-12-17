@@ -322,6 +322,38 @@ fn no_cut_conjures_a_spell_or_a_spirit() {
 }
 
 #[test]
+fn the_patrol_walks_and_the_chase_uses_the_baked_stride() {
+    let mut s = field(241., -1.);
+    for h in &mut s.pack.hunters[1..] {
+        h.hp = 0;
+    }
+    let h = &mut s.pack.hunters[0];
+    h.at = point(260., -1.);
+    h.facing = -std::f32::consts::FRAC_PI_2;
+    h.alert = 120;
+    let start = h.at;
+    for _ in 0..26 {
+        s.resolve(&mut vec![]);
+    }
+    let h = s.pack.hunters[0];
+    let distance = (h.at - start).length();
+    let (_, chase) = rainharp::traveller::performance(&s, &h);
+    assert_eq!(h.beat, Beat::Hunt);
+    assert_eq!(chase.second.0, "ash-rush");
+    assert!(
+        (h.phase * 4.9275 - distance).abs() < 0.02,
+        "distance {distance}, phase {}",
+        h.phase
+    );
+    assert!((chase.second.2 - 9.6 / 4.9275).abs() < 0.04);
+    let mut walker = h;
+    walker.beat = Beat::Roam;
+    walker.speed = 1.58;
+    let (_, patrol) = rainharp::traveller::performance(&s, &walker);
+    assert_eq!(patrol.second.0, "walk");
+}
+
+#[test]
 fn a_charge_commits_to_its_line_and_costs_half_a_life_bar() {
     for sidestep in [false, true] {
         let mut s = field(251., -1.);
