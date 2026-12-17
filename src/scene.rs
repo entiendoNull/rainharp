@@ -716,7 +716,16 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
     if let Some((a, b, v)) = ward::stream(s) {
         let gathering = q.action == Action::Draw && q.frame < 18;
         let strength = if gathering { 245000. } else { 107000. };
-        lamp("Wrist", a + (b - a) * 0.31, aqua, v * strength);
+        let arc = (b - a).normalize_or_zero();
+        lamp(
+            "Wrist",
+            a + arc * 0.28 + Vec3::Y * 0.17,
+            aqua,
+            v * strength * 0.75,
+        );
+        if gathering && !LOW {
+            lamp("Travelling light", b + Vec3::Y * 0.26, aqua, v * 295000.);
+        }
     }
     if q.shield > 0 {
         lamp(
@@ -748,6 +757,31 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
                 [0.27, 0.49, 1.],
                 500000. * (1. - age) + flash * 880000.,
             );
+        } else {
+            // Light the inward faces along the same moving crest as wildfire.
+            let fraction = 1. - age;
+            let crest = 0.38 + 5.29 * (1. - fraction * fraction * fraction * fraction);
+            let heat = ward::ease(age / 0.055) * ward::ease((0.93 - age) / 0.67);
+            let radial = crate::forward(s.heading);
+            let tangent = crate::right(s.heading);
+            for (name, axis) in [
+                ("Firelight near", -radial),
+                ("Firelight far", radial),
+                ("Firelight left", -tangent),
+                ("Firelight right", tangent),
+            ] {
+                if LOW && axis.dot(tangent).abs() > 0.5 {
+                    continue;
+                }
+                let at = q.spring + axis * crest;
+                let lip = crate::realm::point(at.x, at.z);
+                lamp(
+                    name,
+                    lip + Vec3::Y * (0.78 + 0.21 * sin(32. * age + axis.x * 4.)),
+                    [1., 0.27, 0.036],
+                    heat * (298000. + 61000. * sin(18. * age + axis.z * 6.)),
+                );
+            }
         }
     }
     if q.fighting() && q.beat == Beat::Open {

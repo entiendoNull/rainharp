@@ -279,7 +279,9 @@ fn wildfire(col:vec3f,eye:vec3f,ray:vec3f,limit:f32,at:vec2f,age:f32)->vec3f{
         let p=v+ray*d;
         if(d<=0. || d>=limit || p.y < -.12 || p.y>3.){continue;}
         // The advancing edge passes between the lens and the player.
-        let visibility=smoothstep(.72,3.8,d)*select(1.,.68,i>=2);
+        let foreground=1.-smoothstep(3.2,6.8,d);
+        let visibility=smoothstep(.72,3.8,d)*select(1.,.68,i>=2)
+            *(1.-.83*foreground*smoothstep(.24,1.31,p.y));
         let fade=smoothstep(0.,.26,limit-d)*smoothstep(0.,.52,det)*life*visibility;
         let n=p.xz/rad;
         let y=p.y+.08;
@@ -413,6 +415,19 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                     let heat=line(r-crest+.27*sin(a*7.+t),6.)*line(room.y+1.12,1.1);
                     let coals=pow(max(0.,sin(a*39.+r*5.+room.y+age*7.)),18.)*line(r-crest,2.);
                     c+=vec3f(2.84,.64,.078)*pulse*(2.*heat+coals+flash*(.42+flare)*line(d0,.46));
+                }
+                // Shimmer only behind the flame front. Do not bend the silhouette
+                // of a hand or blade crossing in front of it.
+                let radius=.38+5.29*(1.-exp(-4.3*age));
+                let into=dot(burst.xz,ray.xz)/max(.001,dot(ray.xz,ray.xz));
+                let far=into+sqrt(max(0.,radius*radius-dot(burst.xz-ray.xz*into,burst.xz-ray.xz*into)));
+                let vapour=eye+ray*far-centre;
+                if(far>0. && limit>far+.6 && abs(vapour.y-.44)<1.32 && length(vapour.xz)<radius+.05){
+                    let gust=veins(vapour.xz*2.7+vapour.y*.6-t*2.)-.5;
+                    let shift=vec2f(gust,.54*gust)*size.y*.009*pulse;
+                    let src=clamp(vec2i(point*size+shift),vec2i(0),vec2i(size)-1);
+                    let strength=(1.-smoothstep(.32,1.32,abs(vapour.y-.44)))*smoothstep(0.,.09,age);
+                    c=mix(c,textureLoad(post_colour,src,0).rgb,.57*strength*pulse);
                 }
                 c=wildfire(c,sky_eye,ray,limit,h,age);
             }else{
