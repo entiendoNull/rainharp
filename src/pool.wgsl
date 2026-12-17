@@ -33,8 +33,16 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
     let water=rh_puddle(normalize(ray),sun,hit+vec3f(0.,.042,.029)*rings,t,d,colour.rgb,m,size,eye);
     let fres=pow(1.-abs(normalize(ray).y),3.);
     let pebbles=colour.rgb*vec3f(.44,.67,.59)*(.79+.51*fine);
-    let surface=mix(pebbles,water,.19+.52*depth_mix+.25*fres);
+    var surface=mix(pebbles,water,.19+.52*depth_mix+.25*fres);
+    if(p[0].x>800.){
+        let caustic=rh_variation(hit.xz*1.72+sin(hit.zx*3.1+t*.67));
+        let jade=vec3f(.003,.101,.092)*(.25+.86*caustic);
+        let shade=smoothstep(.03,.34,colour.g+colour.b);
+        let streak=pow(max(0.,dot(normalize(ray.xz),normalize(vec2f(.91,.34)))),62.)*smoothstep(.59,.85,fine);
+        let reflection=water*vec3f(.69,.86,.75)*(.55+shade*.64)+streak*vec3f(.67,.319,.094);
+        surface=mix(pebbles,reflection+jade*(.71-.38*fres),.16+.42*depth_mix+.31*fres);
+    }
     let crest=vec3f(.52,.67,.69)*(.38*rings+.94*spray);
-    let fade=smoothstep(.001,.036,water_depth)*(1.-smoothstep(50.,67.,d));
+    let fade=smoothstep(.001,.036,water_depth)*(1.-smoothstep(50.,67.,d*select(1.,.27,p[0].x>800.)));
     return vec4f(mix(colour.rgb,max(surface+crest,vec3f(0.)),fade),colour.a);
 }

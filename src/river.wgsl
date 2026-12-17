@@ -236,7 +236,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         c+=vec3f(.048,.038,.023)*haze*pasture*pow(max(0.,ray.x),3.);
     }
     if(eye.x>165.){
-        let outside=smoothstep(165.,207.,eye.x);
+        let outside=smoothstep(165.,207.,eye.x)*(1.-smoothstep(733.,777.,eye.x));
         let sunward=max(0.,dot(ray,normalize(vec3f(.89,.41,-.24))));
         let alpine=smoothstep(387.,540.,eye.x);
         let sky=smoothstep(350.,670.,dist)*smoothstep(-.075,.135,ray.y);
@@ -249,6 +249,44 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         c+=outside*vec3f(1.,.73,.42)*(haze*.42+pow(sunward,800.)*sky*3.);
         let shadow=smoothstep(.13,.01+1.,1.-max(c.r,max(c.b,c.g)));
         c*=mix(vec3f(1.),mix(vec3f(1.03,1.,.95),vec3f(.75,.86,1.17),alpine),outside*shadow);
+    }
+    if(eye.x>742.){
+        if(p[0].w>0.){
+            c=rh_falls(c,eye,ray,dist,vec3f(878.,82.7,76.),vec3f(-1.,0.,0.),4.7,32.7,t);
+            c=rh_falls(c,eye,ray,dist,vec3f(950.,88.7,-75.),vec3f(-1.,0.,0.),6.1,38.7,t+1.23);
+            c=rh_falls(c,eye,ray,dist,vec3f(979.,76.7,21.),vec3f(-1.,0.,0.),3.8,26.7,t+3.1);
+        }
+        // Integrate the low steam only to the first solid along the camera ray.
+        for(var i=0;i<6;i++){
+            let vent=array<vec2f,6>(vec2f(843.,-9.),vec2f(879.,8.),vec2f(889.,-15.),vec2f(899.,34.),vec2f(955.,7.),vec2f(862.,-38.))[i];
+            let d=clamp(dot(vec3f(vent.x,51.6,vent.y)-eye,ray),0.,dist);
+            let u=eye+ray*d-vec3f(vent.x,50.,vent.y);
+            let falloff=dot(u.xz,u.xz)*.034+abs(u.y-1.42)*.28;
+            if(falloff<4.2) {
+                let uv=vec2f(dot(u.xz,vec2f(.63,.78))*.51,u.y*.49);
+                let swirl=rh_noise(uv*1.43-vec2f(.22,.39)*t);
+                let w=rh_variation(uv+vec2f(.56,.41)*swirl-vec2f(.085,.49)*t);
+                let fog=exp(-falloff)*smoothstep(.18,.79,w)*smoothstep(0.,2.,d);
+                let flash=length(vent-p[5].xz);
+                c=mix(c,vec3f(.64,.81,.76)+vec3f(.42,.67,.93)*p[4].w*exp(-flash*.08),fog*.52);
+            }
+        }
+        let heat=smoothstep(742.,785.,eye.x);
+        let dusk=smoothstep(812.,872.,eye.x);
+        let gold=pow(max(0.,dot(ray,normalize(vec3f(.93,.26,.24)))),14.);
+        let veil=heat*(1.-exp(-.00175*dist));
+        c=mix(c,vec3f(.38,.64,.59)+vec3f(.68,.24,.085)*gold,veil*.56);
+        c=mix(c,c*vec3f(1.05,.82,.71),dusk*.56);
+        var shafts=0.;
+        for(var i=0;i<6;i++){
+            let d=4.+f32(i)*6.;
+            let q=eye+ray*d;
+            let sun=q.xz+q.y*vec2f(-1.6,.48);
+            shafts+=smoothstep(.58,.82,rh_noise(sun*.23+.009*t))*smoothstep(d-1.,d+3.,dist);
+        }
+        let disk=max(0.,dot(ray,normalize(vec3f(1.,.254,.34))));
+        c+=heat*vec3f(1.,.58,.22)*smoothstep(20.,166.,dist)*(.29*pow(disk,31.)+.78*pow(disk,332.)+3.*pow(disk,3160.));
+        c+=heat*shafts*vec3f(.035,.025,.01)*(.33+gold);
     }
     // Warm sky behind the high arches. Break the light with the high branches.
     let toward=max(0.,dot(ray,normalize(vec3f(-.062,.386,-1.))));

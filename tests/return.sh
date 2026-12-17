@@ -5,6 +5,7 @@ dest=$(mktemp -d "$PWD/target/return.XXXXXX")
 echo "$dest"
 bin="target/$(git -C engine rev-parse HEAD)/release/rainharp"
 case "${1:-quest}" in
+    vhar) export RAINHARP_VHAR=1; clip=tests/vhar.input; ticks=1688; checkpoints=(338 739 894 931 1061 1443 1570) ;;
     ford) clip=tests/ford.input; ticks=2620; checkpoints=(2390 2460 2520) ;;
     range) clip=tests/range.input; ticks=2510; checkpoints=(2110 2133 2205) ;;
     hall) clip=tests/hall.input; ticks=2644; checkpoints=(276 535 756 968 1122 1400 1820 2185) ;;
@@ -13,7 +14,7 @@ case "${1:-quest}" in
     pasture) clip=tests/pasture.input; ticks=4080; checkpoints=(2512 2778 2848 3110 3350 3670) ;;
     steel) clip=tests/steel.input; ticks=3000; checkpoints=(2180 2288 2370 2444 2461 2462 2465 2580 2800 2890) ;;
     crossing) clip=tests/crossing.input; ticks=5400; checkpoints=(1831 1951 3087 3187 3687 4350 4970 5120) ;;
-    *) echo "fix: use ./tests/return.sh quest, showcase, crossing, pasture, steel, ford, range or hall"; exit 1 ;;
+    *) echo "fix: use ./tests/return.sh quest, showcase, crossing, vhar, pasture, steel, ford, range or hall"; exit 1 ;;
 esac
 "$bin" --held --ticks "$ticks" --input "$clip" --hash >"$dest/whole"
 for at in "${checkpoints[@]}"; do

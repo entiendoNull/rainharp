@@ -11,6 +11,14 @@ const GOLD: Ink = [255, 218, 139, 255];
 
 const DARK: Ink = [6, 15, 23, 214];
 const MASK: &[u8] = include_bytes!("../assets/letters.bin");
+// The fourth title fits in the unused strip beneath the large spell icons.
+fn belt_uv(u: u32, v: u32) -> (u32, u32) {
+    if v >= 1024 {
+        (u, 900 + v - 1024)
+    } else {
+        (u + 1024, v)
+    }
+}
 pub fn atlas() -> Atlas {
     let mut data = vec![0; 2048 * 1024 * 4];
     for (row, line) in MASK[192..].chunks_exact(1024).enumerate() {
@@ -36,7 +44,8 @@ pub fn atlas() -> Atlas {
         .chunks_exact(768 * 4)
         .enumerate()
     {
-        let start = (y * 2048 + 1024) * 4;
+        let (u, v) = belt_uv(0, y as u32);
+        let start = (v as usize * 2048 + u as usize) * 4;
         data[start..start + line.len()].copy_from_slice(line);
     }
     Atlas::from_rgba([2048, 1024], data)
@@ -123,10 +132,11 @@ impl Page<'_, '_> {
     }
     fn art_size(&mut self, uv: [u32; 4], at: [f32; 2], size: Vec2, c: Ink, layer: i16) {
         let [u, v, w, h] = uv;
+        let (u, v) = belt_uv(u, v);
         self.i += 1;
         self.view.instance(&format!("ui{}", self.i)).look(
             HudSprite::rect(
-                1024 + u,
+                u,
                 v,
                 w,
                 h,
@@ -406,12 +416,21 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         if alpha > 0 {
             let y = h * 0.119;
             p.art(
-                [0, 464 + 120 * id, 768, 120],
+                [0, if id == 3 { 1024 } else { 464 + 120 * id }, 768, 120],
                 [x - 192., y],
                 0.5,
                 [255, 255, 255, alpha],
                 2,
             );
+            let caption = if id == 3 {
+                if age < 94 {
+                    "LEAVING THE SUNKEN KINGDOM OF"
+                } else {
+                    "ENTERING THE SUNKEN KINGDOM OF"
+                }
+            } else {
+                caption
+            };
             p.text(caption, x, y - 6., 11., [255, 226, 172, alpha], true, true);
         }
     }
@@ -451,7 +470,13 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             }
         }
         p.art([0, 888, 512, 132], [x - 128., 0.], 0.5, WHITE, 1);
-        let name = if count == 1 {
+        let name = if crate::hunt::lizard(s.pack.focus as usize) {
+            if count == 1 {
+                "Lizardman".into()
+            } else {
+                format!("Lizardmen   x{count}")
+            }
+        } else if count == 1 {
             "Ashbound".to_string()
         } else {
             format!("Ashbound   x{count}")
@@ -499,6 +524,19 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         "You return to the last safe crossing".into()
     } else if q.miss > 0 {
         "Not ready".into()
+    } else if !q.hidden && s.realm.chime > 0 {
+        if s.realm.bells == 7 {
+            "Three jade bells ring. Mana returns faster.".into()
+        } else {
+            format!("Jade bells    {} / 3", s.realm.bells.count_ones())
+        }
+    } else if !q.hidden
+        && (794. ..818.).contains(&s.position.x)
+        && s.realm.bells == 0
+        && !q.fighting()
+        && s.realm.banner == 0
+    {
+        "Ring the jade bells in the hall, watchtower and temple".into()
     } else {
         String::new()
     };

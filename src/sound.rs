@@ -23,21 +23,29 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     };
     let space = 1. - 0.62 * hit.max(surge);
     let gains = music(s);
+    let marsh = crate::ward::ease((s.position.x - 749.) / 49.);
     for (name, gain) in crate::score::STEMS.into_iter().zip(gains) {
         out.instance(name)
             .look(Voice::new(SoundId::named(name)).gain(
-                gain * (if name == "combat" {
-                    (1.04 + 0.20 * space) * drum_level(q)
-                } else {
-                    space
-                }) * (s.ticks as f32 / 96.).min(1.),
+                (1. - marsh)
+                    * gain
+                    * (if name == "combat" {
+                        (1.04 + 0.20 * space) * drum_level(q)
+                    } else {
+                        space
+                    })
+                    * (s.ticks as f32 / 96.).min(1.),
             ));
     }
     for (name, gain) in [
+        ("cistern", marsh * gains[3] * space),
+        ("scales", marsh * gains[4] * drum_level(q)),
+        ("frogs", marsh * space * 0.34),
         (
             "spill",
-            space * (0.105 - s.position.z * 0.004).max(0.)
-                / (1. + 0.0018 * s.position.x * s.position.x),
+            marsh * 0.076
+                + space * (0.105 - s.position.z * 0.004).max(0.)
+                    / (1. + 0.0018 * s.position.x * s.position.x),
         ),
         ("coals", 0.165 / (1. + d * d * 0.44)),
     ] {
@@ -172,6 +180,10 @@ pub fn bank() -> exact_game_audio::Audio {
     for (name, len) in [
         ("spill", 8),
         ("coals", 6),
+        ("gong", 3),
+        ("frogs", 12),
+        ("hiss", 1),
+        ("bronze", 1),
         ("unsling", 1),
         ("stone", 2),
         ("ash", 2),
@@ -198,6 +210,32 @@ pub fn bank() -> exact_game_audio::Audio {
                 }
                 pop *= 0.994;
                 let value = match name {
+                    "frogs" => {
+                        let chirp = (t * 2.75).fract();
+                        let throat = (t * 0.75).fract();
+                        let cicadas =
+                            (phase * 3221.).sin() * (-chirp * 6.).exp() * (phase * 12.).sin().abs();
+                        let call = (phase * 317. + 3.4 * (phase * 23.).sin()).sin()
+                            * (1. - (-47. * throat).exp())
+                            * (-7. * throat).exp();
+                        0.41 * call + 0.086 * cicadas + 0.32 * low + 0.24 * mid * pop
+                    }
+                    "gong" => {
+                        (0.38 * (phase * 82. + 2. * (-t * 17.).exp()).sin()
+                            + 0.16 * (phase * 219.).sin()
+                            + 0.24 * (phase * 129.).sin()
+                            + 0.19 * mid * (-22. * t).exp())
+                            * (-t * 2.7).exp()
+                    }
+                    "hiss" => {
+                        ((v - mid) * 0.46 + 0.26 * (phase * 126. + 6. * (phase * 21.).sin()).sin())
+                            * (0.66 + 0.34 * (phase * 29.).sin())
+                            * (-3.9 * t).exp()
+                    }
+                    "bronze" => {
+                        (0.44 * (phase * 766.).sin() + 0.26 * (phase * 1217.).sin() + mid)
+                            * (-8. * t).exp()
+                    }
                     "spill" => {
                         (1.38 * low + 0.38 * mid + 0.046 * v)
                             * (0.86 + 0.12 * (phase * 0.625).sin() + 0.09 * (phase * 1.5).sin())
@@ -244,7 +282,10 @@ pub fn bank() -> exact_game_audio::Audio {
             .collect();
         bank = bank.sound(name, Source::Samples(Samples::mono(24000, samples)));
     }
-    for name in crate::score::STEMS.into_iter().chain(["downbeat"]) {
+    for name in crate::score::STEMS
+        .into_iter()
+        .chain(["downbeat", "cistern", "scales"])
+    {
         let (hz, samples) = crate::score::render(name);
         bank = bank.sound(name, Source::Samples(Samples::stereo(hz, samples)));
     }

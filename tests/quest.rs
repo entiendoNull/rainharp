@@ -178,12 +178,15 @@ fn the_market_is_peaceful_and_has_room_to_explore_both_sides() {
     assert!(state(&s).position.z > 7.);
 }
 
-fn replay(input: &str, duration: u64, mut check: impl FnMut(u64, Walk)) {
+fn replay(input: &str, duration: u64, check: impl FnMut(u64, Walk)) {
+    replay_from(Args::default(), input, duration, check);
+}
+fn replay_from(args: Args, input: &str, duration: u64, mut check: impl FnMut(u64, Walk)) {
     use exact_game_native::{held, Command, Options, Start};
 
     let options = Options::<TheGame> {
         title: "Patrol",
-        start: Start::new(IDENTITY, Args::default()).seed(SEED),
+        start: Start::new(IDENTITY, args).seed(SEED),
         bindings: Some(rainharp::bindings()),
         size: [960., 540.],
     };
@@ -657,5 +660,57 @@ fn abandoning_an_early_click_never_spends_mana() {
                 assert_eq!(s.quest.mana, 100.);
             }
         });
+    }
+}
+
+#[test]
+fn the_ride_into_vhar_zaal_ends_at_the_summit_bell() {
+    replay_from(
+        Args {
+            vhar: true,
+            ..Args::default()
+        },
+        include_str!("vhar.input"),
+        1688,
+        |t, s| match t {
+            380 => assert!(s.realm.region == 3 && s.realm.banner > 0 && s.riding()),
+            605 => assert!(s.realm.rings.iter().any(|r| r[0] > 825. && r[2] < 0.5)),
+            768 => {
+                assert!(s.realm.alarm > 0);
+                assert!(s.pack.hunters[14..16].iter().all(|h| h.alert == 0));
+                assert!(s.pack.hunters[17..20].iter().all(|h| h.alert > 0));
+            }
+            929 => assert!(
+                s.quest.resonance > 0 && s.realm.rings.iter().any(|r| r[0] > 873. && r[2] < 0.5)
+            ),
+            1100 => assert_eq!(s.pack.xp, 105),
+            1687 => {
+                assert_eq!(s.realm.bells, 4);
+                assert!(s.position.y > 63. && s.quest.life > 0 && !s.riding());
+            }
+            _ => {}
+        },
+    )
+}
+
+#[test]
+fn the_side_routes_reach_the_other_two_bells_from_the_pass() {
+    for (script, ticks, bell) in [
+        (include_str!("vhar-hall.input"), 1150, 1),
+        (include_str!("vhar-watch.input"), 915, 2),
+    ] {
+        replay_from(
+            Args {
+                vhar: true,
+                ..Args::default()
+            },
+            script,
+            ticks,
+            |t, s| {
+                if t == ticks - 1 {
+                    assert_eq!(s.realm.bells, bell, "bell {bell} at {:?}", s.position);
+                }
+            },
+        );
     }
 }

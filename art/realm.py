@@ -1,6 +1,8 @@
 """One triangulated surface for the landscape, collision, silhouettes and patrol sightlines."""
 
 import struct
+import random
+import vhar
 from math import cos, hypot, sin, tau
 from pathlib import Path
 from random import choice, seed
@@ -95,6 +97,8 @@ POOLS = [
 
 
 def altitude(x, y):
+    if x > 744:
+        return vhar.height(x, y, altitude(744, y) if x < 764 else 0)
     height = highland(x, y)
     road = 1 - ease(0.5, width(x) + 1, abs(y - trail(x)))
     height += (
@@ -120,18 +124,21 @@ def ground(path):
 
     with path.with_name("pools.rs").open("w") as f:
         f.write("&[")
-        for a, b, rx, ry, level in [SPRING, *POOLS]:
+        for a, b, rx, ry, level in [SPRING, *POOLS, vhar.LAKE]:
             f.write(f"[{a:.2f},{-b:.2f},{rx:.2f},{ry:.2f},{level:.6f}],")
         f.write("]")
 
     heights = []
-    for x in range(184, 825, 2):
+    for x in range(184, 1081, 2):
         heights.append([altitude(x, y) for y in range(-192, 193, 2)])
     with path.with_name("ground.bin").open("wb") as file:
         for column in heights:
             file.write(struct.pack("<193f", *column))
-    cover = bytearray(321 * 193 * 2)
-    for ix in range(0, 320, 32):
+    cover = bytearray(449 * 193 * 2)
+    for ix in range(0, 448, 32):
+        # Keep the older terrain's scatter stable when generating the extra tiles.
+        if ix == 320:
+            saved = random.getstate()
         for iy in range(0, 192, 32):
             group(f"Field {ix} {iy}")
             # Follow the same diagonal used by realm::ground.
@@ -190,11 +197,14 @@ def ground(path):
                         sand * (0.78 + 0.16 * cos(x * 0.83 + y * 0.66)),
                     )
                     c = blend((0.124, 0.097, 0.077), c, ease(189, 220, x))
+                    if x > 744:
+                        c = blend(c, vhar.tint(x, y, h), ease(744, 763, x))
                     k = len(v)
                     v.append(((x, y, h - 0.018), n, mul(c, rand(0.87, 1.08))))
                     if i > ix and j > iy:
                         tri.extend((k - 34, k - 1, k - 33, k - 33, k - 1, k))
     path.with_name("cover.bin").write_bytes(cover)
+    random.setstate(saved)
     return heights
 
 
@@ -751,7 +761,7 @@ def build(file):
                 -15,
             )
     for i in range(13):
-        crag(rand(839, 927), -280 + i * 48, rand(144, 253), rand(71, 133), 5)
+        crag(rand(1079, 1167), -280 + i * 48, rand(144, 253), rand(71, 133), 5)
     for i in range(9):
         x0 = 203 + i * 61
         group("Grove " + str(i))
@@ -1043,6 +1053,7 @@ def build(file):
              dye, False)
         if j % 4 == 1:
             tube("reed", [tip, radial(tip, .046, a, .094)], .016, (.91,.69,.24), 4)
+    vhar.build(blocks, altitude)
     with path.with_name("rocks.rs").open("w") as f:
         f.write("&[\n")
         for x, z, r, h in blocks:

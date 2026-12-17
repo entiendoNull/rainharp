@@ -1,4 +1,4 @@
-//! One set of clocks per Ashbound. The camera follows a single threat, but
+//! One set of clocks per hunter. The camera follows a single threat, but
 //! sight, motion, casts and collisions apply to every hunter in the valley.
 use crate::{
     forward,
@@ -12,7 +12,7 @@ use exact_game_core::{
 };
 pub const VANISH: u32 = 34;
 pub const SMOKE: u32 = 98;
-pub const POSTS: [(f32, f32); 14] = [
+pub const POSTS: [(f32, f32); 22] = [
     (259., -3.),
     (264., 4.),
     (333., -51.),
@@ -27,19 +27,37 @@ pub const POSTS: [(f32, f32); 14] = [
     (674., 4.),
     (254., -31.),
     (263., -37.),
+    (844., -2.),
+    (852., 4.),
+    (866., 38.),
+    (877., -2.),
+    (896., 1.),
+    (893., -1.),
+    (872., -44.),
+    (933., 56.),
 ];
+pub fn lizard(id: usize) -> bool {
+    id >= 14 && id < POSTS.len()
+}
+pub fn style(id: usize) -> usize {
+    (id - 14) % 3
+}
 fn mountain(id: usize) -> bool {
     POSTS[id].0 >= realm::FOOTHILLS
 }
 pub fn health(id: usize) -> u32 {
-    if mountain(id) {
+    if lizard(id) {
+        [54, 48, 72][style(id)]
+    } else if mountain(id) {
         84
     } else {
         48
     }
 }
 pub fn reward(i: usize) -> u32 {
-    if mountain(i) {
+    if lizard(i) {
+        35
+    } else if mountain(i) {
         40
     } else {
         25
@@ -104,6 +122,26 @@ impl Hunter {
             && realm::visible(self.at + Vec3::Y * 1.86, pos + Vec3::Y * 1.26)
     }
     fn roam(&mut self, id: usize, base: Vec3) {
+        if lizard(id) {
+            let (dx, dz) = match id {
+                16 => (1.38, 0.),
+                18 | 19 => (3.4, 0.),
+                20 => (15., 0.),
+                _ => (5., 3.2),
+            };
+            let sign = if self.destination % 2 == 0 { 1. } else { -1. };
+            let goal = point(base.x + sign * dx, base.z + sign * dz);
+            if (self.at - goal).length() < 0.45 || self.clock > 1300 {
+                self.destination = 1 - self.destination % 2;
+                self.clock = 0;
+            }
+            if self.clock < 62 {
+                self.facing = turn(self.facing, angle(goal - self.at), 0.065);
+            } else {
+                self.follow(goal, 1.36);
+            }
+            return;
+        }
         let a = self.destination as f32 * 1.5707964 + id as f32 * 1.78;
         let goal = point(base.x + cos(a) * 5.8, base.z + sin(a) * 4.3);
         if (goal - self.at).length() < 0.65 || self.clock > 460 {
@@ -141,6 +179,27 @@ impl Hunter {
         }
         false
     }
+    fn thrust(&self, id: usize, p: Vec3, q: &Quest) -> bool {
+        let tracks: [&[u8; 2 * 57 * 2 * 12]; 3] = [
+            include_bytes!("../assets/fen0.bin"),
+            include_bytes!("../assets/fen1.bin"),
+            include_bytes!("../assets/fen2.bin"),
+        ];
+        let path = tracks[style(id)];
+        let f = sweep_frame(self.clock) + 57 * u32::from(self.reverse);
+        let sample = |j| {
+            let at = crate::ward::sample(path, 2 * f + j);
+            self.at + forward(self.facing) * at.z - crate::right(self.facing) * at.x
+                + Vec3::Y * at.y
+        };
+        let a = sample(0);
+        let edge = sample(1) - a;
+        let flat = Vec3::new(edge.x, 0., edge.z);
+        let mut d =
+            a + edge * ((p - a).dot(flat) / flat.length_squared().max(0.001)).clamp(0., 1.) - p;
+        d.y -= d.y.clamp(0.31, 1.59);
+        d.length() < 0.42 + q.veil_radius()
+    }
     fn advance(&mut self, id: usize, p: Vec3, pacing: bool, q: &mut Quest, cues: &mut Cues) {
         if self.pause > 0 {
             self.pause -= 1;
@@ -159,16 +218,19 @@ impl Hunter {
         let base = point(x, z);
         let dir = p - self.at;
         let gap = dir.length();
-        let sees = self.see(p) && (base - p).length() < 48.;
+        // The ford patrol holds the way back once the rider clears the second arch.
+        // Leave a close opponent engaged if the fight spills across the boundary.
+        let guard_ford = matches!(id, 14 | 15) && p.x > 868. && gap > 5.;
+        let sees = !guard_ford && self.see(p) && (base - p).length() < 48.;
         if sees {
             if self.alert == 0 {
-                cues.push("snarl");
+                cues.push(if lizard(id) { "hiss" } else { "snarl" });
             }
             self.alert = 150;
             self.seen = p;
         } else {
             self.alert = self.alert.saturating_sub(1);
-            if p.x < 208. || gap > 42. || (base - self.at).length() > 47. {
+            if guard_ford || p.x < 208. || gap > 42. || (base - self.at).length() > 47. {
                 self.alert = 0;
             }
         }
@@ -197,16 +259,24 @@ impl Hunter {
                 // Pace a moving horse. Commit when it stops or the rider lands.
                 if pacing {
                     if gap > 2.65 {
-                        self.follow(self.seen, 8.4);
+                        self.follow(self.seen, if lizard(id) { 5.76 } else { 8.4 });
                     } else {
                         self.facing = turn(self.facing, angle(dir), 0.087);
                     }
-                } else if sees && gap < 2.45 + q.veil_radius() {
+                } else if sees
+                    && gap
+                        < (if lizard(id) {
+                            [2.26, 1.94, 2.38][style(id)]
+                        } else {
+                            2.45
+                        }) + q.veil_radius()
+                {
                     self.reverse = !self.reverse;
                     self.recover = false;
                     self.start(Beat::Coil);
-                    cues.push("lunge");
+                    cues.push(if lizard(id) { "hiss" } else { "lunge" });
                 } else if sees
+                    && !lizard(id)
                     && (5.0..11.9).contains(&gap)
                     && self.clock > 13 + (id % 3) as u32 * 11
                 {
@@ -214,7 +284,21 @@ impl Hunter {
                     self.start(Beat::Paw);
                     cues.push("lunge");
                 } else if (self.at - self.seen).length() > 0.25 {
-                    self.follow(self.seen, if gap > 7. { 9.6 } else { 6.85 });
+                    if lizard(id) {
+                        let flank = if id % 2 == 0 { 1. } else { -1. };
+                        let offset = Vec3::new(-dir.z, 0., dir.x).normalize_or_zero()
+                            * flank
+                            * ((gap - 3.) * 0.52).clamp(0., 3.8);
+                        let goal =
+                            if sees && realm::visible(self.at + Vec3::Y, p + offset + Vec3::Y) {
+                                p + offset
+                            } else {
+                                self.seen
+                            };
+                        self.follow(goal, if gap > 6. { 5.76 } else { 4.5 });
+                    } else {
+                        self.follow(self.seen, if gap > 7. { 9.6 } else { 6.85 });
+                    }
                 }
             }
             Beat::Paw => {
@@ -247,11 +331,16 @@ impl Hunter {
                 }
                 if self.clock >= SWEEP {
                     self.start(Beat::Sweep);
-                    cues.push("rake");
+                    cues.push(if lizard(id) { "bronze" } else { "rake" });
                 }
             }
             Beat::Sweep => {
-                hit = (4..=13).contains(&self.clock) && self.connects(p, q);
+                hit = (4..=13).contains(&self.clock)
+                    && if lizard(id) {
+                        self.thrust(id, p, q)
+                    } else {
+                        self.connects(p, q)
+                    };
                 if sweep_frame(self.clock) == 48 {
                     self.recover = true;
                     self.start(Beat::Tired);
@@ -282,7 +371,11 @@ impl Hunter {
             } else if q.hurt == 0 && !(q.action == Action::Step && q.frame < 19) {
                 q.life = q
                     .life
-                    .saturating_sub(if rush || mountain(id) { 3 } else { 2 });
+                    .saturating_sub(if rush || mountain(id) && !lizard(id) {
+                        3
+                    } else {
+                        2
+                    });
                 q.hurt = 47;
                 // Push along the rushing shoulder, or across the arc of the claw.
                 let side = if rush {
@@ -460,7 +553,7 @@ impl Pack {
                     let across = Vec3::new(sweep.x, 0., sweep.z).normalize_or_zero();
                     h.recoil = (across * 0.74 + d.normalize_or_zero()).normalize_or_zero() * 0.90;
                 }
-                cues.push("ash");
+                cues.push(if lizard(i) { "hiss" } else { "ash" });
             }
             h.pause = if cut && q.finishing() {
                 0
@@ -598,6 +691,17 @@ impl Walk {
             }
         }
         let impact = self.pack.damage(p, &mut self.quest, arc, cues);
+        if p.x > realm::MOUTH && (contact || self.quest.resonance == 64 && self.quest.frame == 18) {
+            let at = if contact {
+                arc[span]
+            } else {
+                self.quest.spring
+            };
+            if realm::waterline(at).is_some() {
+                self.realm.ripple(at, true);
+                cues.push("splash");
+            }
+        }
         if contact && impact.is_none() {
             let tip = arc[span];
             if let Some(material) = realm::strike_surface(p, tip) {
@@ -608,12 +712,32 @@ impl Walk {
         }
         let q = &mut self.quest;
         let pack = &mut self.pack;
+        // The lookout can warn the stair guard across the courtyard, even
+        // when roots obscure their view. They still need sight to strike.
+        if self.realm.alarm == 0
+            && p.x > 848.
+            && pack.hunters[16].alive()
+            && (pack.hunters[16].see(p)
+                || pack.hunters[17..20].iter().any(|h| h.alive() && h.see(p)))
+        {
+            self.realm.alarm = 420;
+            cues.push("gong");
+            for h in &mut pack.hunters[17..20] {
+                if h.alive() && (h.at - p).length() < 42. {
+                    h.seen = p;
+                    h.alert = 240;
+                }
+            }
+        }
         let mut target = NONE;
         let mut nearest = 1e6;
         for i in 0..pack.hunters.len() {
             let (others, tail) = pack.hunters.split_at_mut(i);
             let h = &mut tail[0];
             let prev = h.at;
+            if lizard(i) && (p.x - h.at.x).abs() > 125. && h.alert == 0 && h.alive() {
+                continue;
+            }
             if impact != Some(i) {
                 h.advance(i, p, pacing, q, cues);
             }
@@ -649,11 +773,31 @@ impl Walk {
             let dist = (h.at - prev).length();
             let phase = h.phase;
             if matches!(h.beat, Beat::Roam | Beat::Hunt | Beat::Rush) {
-                let stride = if h.beat == Beat::Roam { WALK } else { RUN };
+                let stride = if lizard(i) {
+                    if h.beat == Beat::Roam {
+                        1.36
+                    } else {
+                        2.28
+                    }
+                } else if h.beat == Beat::Roam {
+                    WALK
+                } else {
+                    RUN
+                };
                 h.phase = (h.phase + dist / stride) % 1.;
                 h.speed += (dist * 60. - h.speed) * 0.32;
             } else if !matches!(h.beat, Beat::Paw | Beat::Coil) {
                 h.speed = 0.;
+            }
+            if lizard(i)
+                && (h.at - p).length() < 20.
+                && realm::waterline(h.at).is_some()
+                && (h.phase < phase
+                    || phase < 0.5 && h.phase >= 0.5
+                    || h.beat == Beat::Sweep && h.clock == 7)
+            {
+                self.realm.ripple(h.at, h.beat == Beat::Sweep);
+                cues.push("splash");
             }
             if h.alert == 0 {
                 continue;
@@ -664,7 +808,9 @@ impl Walk {
                 && distance < 13.
                 && (h.phase < phase || phase < 0.5 && h.phase >= 0.5)
             {
-                cues.push("tread");
+                if !lizard(i) || realm::waterline(h.at).is_none() {
+                    cues.push("tread");
+                }
             }
             let score = distance
                 - if i as u32 == pack.focus {
@@ -684,7 +830,16 @@ impl Walk {
         if q.life == 0 {
             self.realm.hold = 0;
             self.realm.tension = 0.;
-            self.position = point(if p.x > 437. { 436. } else { 204. }, -1.);
+            self.position = point(
+                if p.x > realm::MOUTH {
+                    784.
+                } else if p.x > 437. {
+                    436.
+                } else {
+                    204.
+                },
+                -1.,
+            );
             self.rowan = crate::ride::Rowan::default();
             self.rowan.at = point(self.position.x + 1.6, 1.);
             self.velocity = Vec3::ZERO;

@@ -1,7 +1,7 @@
 """Draw the Rainharp belt and arrival lettering.
 
 Run with Python, Pillow and numpy on a Mac with the system Baskerville face.
-The game reads the 768 by 1024 strip as straight-alpha RGBA.
+The game reads the 768 by 1144 strip as straight-alpha RGBA.
 """
 
 import argparse
@@ -658,7 +658,7 @@ def enemy_frame():
 
 
 def render():
-    strip = Image.new("RGBA", (768, 1024))
+    strip = Image.new("RGBA", (768, 1144))
 
     def add(im, x, y):
         strip.paste(
@@ -678,6 +678,7 @@ def render():
     add(line, 0, 824)
     for i, name in enumerate(["Aelthirion", "Plains of Havoc", "Veyrath Mountains"]):
         add(title(name, line), 0, 464 + i * 120)
+    add(title("Vhar’Zaal", line), 0, 1024)
     return strip
 
 

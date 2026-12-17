@@ -29,7 +29,9 @@ pub fn width(x: f32) -> f32 {
 }
 pub const PASS: f32 = 193.;
 pub const FOOTHILLS: f32 = 434.;
-pub const END: f32 = 744.;
+pub const MOUTH: f32 = 773.;
+pub const BELLS: [(f32, f32); 3] = [(904., -44.), (866., 38.), (913., 0.)];
+pub const END: f32 = 1004.;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub struct Realm {
     pub region: u32,
@@ -40,8 +42,25 @@ pub struct Realm {
     pub rings: [[f32; 4]; 6],
     pub next: u32,
     pub flight: u32,
+    pub bells: u32,
+    pub chime: u32,
+    pub alarm: u32,
 }
 impl Realm {
+    pub fn listen(&mut self, p: Vec3, cues: &mut crate::quest::Cues) {
+        self.chime = self.chime.saturating_sub(1);
+        self.alarm = self.alarm.saturating_sub(1);
+        if p.x < 800. {
+            return;
+        }
+        for (i, (x, z)) in BELLS.into_iter().enumerate() {
+            if self.bells & (1 << i) == 0 && (point(x, z) - p).length() < 2.4 {
+                self.bells |= 1 << i;
+                self.chime = 224;
+                cues.push("resolve");
+            }
+        }
+    }
     pub fn flush_herons(&mut self, p: Vec3, velocity: Vec3, cues: &mut crate::quest::Cues) {
         let to_ford = crate::quest::COURT - p;
         let d = to_ford.length();
@@ -70,6 +89,8 @@ impl Realm {
             1 if x < PASS - 3. => 0,
             1 if x > FOOTHILLS + 3. => 2,
             2 if x < FOOTHILLS - 3. => 1,
+            2 if x > MOUTH + 3. => 3,
+            3 if x < MOUTH - 3. => 2,
             n => n,
         };
         if self.region != after {
@@ -110,7 +131,7 @@ fn coating(x: f32, z: f32, layer: usize) -> f32 {
     sample(x, z, |n| MAP[2 * n + layer] as f32) / 255.
 }
 fn sample(x: f32, z: f32, value: impl Fn(usize) -> f32) -> f32 {
-    let u = ((x - 184.) * 0.5).clamp(0., 319.999);
+    let u = ((x - 184.) * 0.5).clamp(0., 447.999);
     let v = ((192. - z) * 0.5).clamp(0., 191.999);
     let cell = u as usize * 193 + v as usize;
     let read = |n: usize| value(cell + n);
@@ -126,7 +147,9 @@ pub fn point(x: f32, z: f32) -> Vec3 {
 }
 pub fn land(mut p: Vec3, r: f32) -> Vec3 {
     p.x = p.x.clamp(184., END);
-    let width = 4.5 + 126. * ease((p.x - 191.) / 44.);
+    let plain = 4.5 + 126. * ease((p.x - 191.) / 44.);
+    let neck = ease((p.x - 723.) / 35.) * (1. - ease((p.x - 782.) / 51.));
+    let width = plain + (3.8 - plain) * neck;
     p.z = (p.z + 1.).clamp(-width, width) - 1.;
     for &[x, z, size, _] in COVER {
         if (x - p.x).abs() > size + r || (z - p.z).abs() > size + r {
@@ -240,6 +263,12 @@ fn trail(x: f32) -> f32 {
 pub fn surface(p: Vec3) -> &'static str {
     if waterline(p).is_some() {
         "water"
+    } else if p.x > 760. {
+        if p.y > 51. {
+            "stone"
+        } else {
+            "dirt"
+        }
     } else if p.x < 56. || (168.0..=185.).contains(&p.x) {
         "stone"
     } else if p.x < 197. || coating(p.x, p.z, 1) > 0.42 {
@@ -381,7 +410,7 @@ pub fn grass(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
         let cz = (s.position.z / spacing).round() as i32;
         for i in cx - ring..=cx + ring {
             let x = i as f32 * spacing;
-            if !(196.0..=778.0).contains(&x) {
+            if !(196.0..=748.0).contains(&x) {
                 continue;
             }
             let path = trail(x);

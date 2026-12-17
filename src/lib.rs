@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x64ca_81b3_d6c0_bdb8,
+    logic: 0x7668_6172_7a61_616c,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -28,6 +28,7 @@ pub struct Args {
     pub ride_test: bool,
     pub market_test: bool,
     pub hall_test: bool,
+    pub vhar: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Data)]
 pub struct Walk {
@@ -322,7 +323,14 @@ impl Walk {
         } else {
             0.
         };
-        let pitch = (self.pitch - 0.40 * lift - 0.05236 - self.seated() * 0.093 + 0.73 * slope)
+        let overlook = ward::ease((self.position.x - 755.) / 23.)
+            * ward::ease((836. - self.position.x) / 33.)
+            * ward::ease((dir.x - 1.6) / 1.4);
+        let pitch = (self.pitch + overlook * (0.092 + 0.067 * self.seated() - 0.72 * slope)
+            - 0.40 * lift
+            - 0.05236
+            - self.seated() * 0.093
+            + 0.73 * slope)
             * (1. - a)
             + 0.111 * a
             - 0.36 * finish
@@ -334,14 +342,19 @@ impl Walk {
         let hands = overhead
             * ward::ease((q.pose_frame() - 23.) / 13.)
             * ward::ease((48. - q.pose_frame()) / 10.);
-        let height =
-            1.95 + 0.35 * seat - 0.31 * self.ford() - 0.574 * close - 0.08 * a - 0.15 * finish;
+        // Keep the near spear and both flanking guards in frame during a melee.
+        let court = ward::ease((self.position.x - realm::MOUTH) / 40.) * close * (1. - a);
+        let height = 1.95 + 0.36 * court + 0.35 * seat
+            - 0.31 * self.ford()
+            - 0.574 * close
+            - 0.08 * a
+            - 0.15 * finish;
         let pivot =
             self.position + Vec3::Y * (height + 0.39 * push + 0.21 * overhead + 0.28 * hands);
         let shoulder = 0.80 + 0.17 * close - 0.95 * a - turn - 0.10 * overhead;
         let arm = side * shoulder + relative * (0.49 * a)
             - line
-                * (4.5 + 2.7 * seat - 1.28 * self.ford() - 0.94 * close
+                * (4.5 + 0.92 * court + 2.7 * seat - 1.28 * self.ford() - 0.94 * close
                     + 0.32 * dodge
                     + 0.37 * recoil
                     + 0.28 * a
@@ -417,9 +430,17 @@ impl Walk {
                 let f = (delta.dot(h) / h.length_squared()).clamp(0., 1.);
                 let edge = (delta - h * f).length() - r;
                 if edge < 0.7 && pivot.y + arm.y * f < realm::ground(x, z) + high + 0.3 {
-                    let k = (f
-                        - ((r * r - (edge + r) * (edge + r)).max(0.).sqrt() + 0.18) / distance)
-                        .max(0.18);
+                    // On the summit the trunk centre lies beyond the end of the boom.
+                    // Intersect the actual ray with the trunk before clamping to the arm.
+                    let along = if x > realm::MOUTH {
+                        delta.dot(h) / h.length_squared()
+                    } else {
+                        f
+                    };
+                    let offset = delta - h * along;
+                    let k = (along
+                        - ((r * r - offset.length_squared()).max(0.).sqrt() + 0.18) / distance)
+                        .clamp(0.18, 1.);
                     len = len.min(k + (1. - k) * ward::ease(edge / 0.7));
                 }
             }
@@ -528,8 +549,8 @@ impl Game for TheGame {
             .list(scene::list())
             .list(exact_game_audio::list())
     }
-    fn setup(w: &mut World, _: &Args) {
-        w.insert_resource(Walk {
+    fn setup(w: &mut World, args: &Args) {
+        let mut start = Walk {
             quest: Quest {
                 life: quest::MAX_LIFE,
                 mana: 100.,
@@ -537,7 +558,16 @@ impl Game for TheGame {
             },
             arm_length: 1.,
             ..Walk::default()
-        });
+        };
+        if args.vhar {
+            start.position = realm::point(766., -1.);
+            start.yaw = std::f32::consts::FRAC_PI_2;
+            start.heading = start.yaw;
+            start.pitch = -0.04;
+            start.realm.region = 2;
+            start.rowan.at = realm::point(767., 1.);
+        }
+        w.insert_resource(start);
     }
     fn tick(w: &mut World, input: &Input, args: &Args) {
         let mut step = None;
@@ -554,11 +584,12 @@ impl Game for TheGame {
             let x = s.position.x;
             let danger = s.quest.fighting() || s.pack.focus != hunt::NONE;
             if danger && s.realm.hold == 0 && s.realm.tension < 0.25 {
-                cues.push("downbeat");
+                cues.push(if x > realm::MOUTH { "gong" } else { "downbeat" });
             }
             s.realm.update(x, danger);
             let pos = s.position;
             let velocity = s.velocity;
+            s.realm.listen(pos, &mut cues);
             s.realm.flush_herons(pos, velocity, &mut cues);
             // Resolve this tick’s alerts before letting the hand leave the grip.
             if !s.keep_drawn() && s.quest.action == Action::Free && !s.quest.shoving() {
@@ -615,6 +646,10 @@ impl Game for TheGame {
             let gain = match name {
                 "whirl" => {
                     sound::cue(w, &format!("cleave{}", ticks % 3), 0.55, 0.79);
+                    continue;
+                }
+                "splash" => {
+                    sound::variant(w, "bootwater", 0.85, ticks);
                     continue;
                 }
                 "storm" | "break" => 0.64,

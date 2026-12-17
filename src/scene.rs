@@ -432,6 +432,7 @@ fn material(kind: &str) -> Material {
             .roughness(0.45)
             .metallic(0.22)
             .pattern(SurfacePattern::Shingles, 1.8, 0.35),
+        "fronds" => m.translucency(0.46).sway(0.07).roughness(0.78).casts(false),
         "leaves" => m.translucency(0.46).sway(0.033).roughness(0.78),
         "gold" => m.metallic(0.62).roughness(0.32),
         "window" => m.emissive([32000., 15500., 3600.]).casts(false),
@@ -503,8 +504,8 @@ pub fn register(r: &mut Renderer) -> AnimationState {
     r.add(exact_game_2d::Sprites::screen_hud().atlas(crate::hud::atlas()));
     animation
 }
-fn sun() -> Vec3 {
-    Vec3::new(-0.68, -0.82, 0.56).normalize_or_zero()
+fn sun(x: f32) -> Vec3 {
+    Vec3::new(-0.68, -0.82 + 0.52 * ward::ease((x - 749.) / 45.), 0.56).normalize_or_zero()
 }
 fn banner_pose(rail: Vec3, ticks: u32) -> Pose {
     let phase = ticks as f32 * (2.4 / 60.) + rail.x * 0.47 + rail.z * 0.63;
@@ -526,7 +527,7 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
         * (1. - ward::ease((s.position.x - 179.) / 28.))
         + alpine * 0.52;
     let mut l = Lighting::day();
-    l.sun = Sun::new(sun(), 121000. - 23000. * wood - 35000. * ash)
+    l.sun = Sun::new(sun(s.position.x), 121000. - 23000. * wood - 35000. * ash)
         .colour([1., 0.804, 0.554])
         .shadows(true);
     l.fill = Fill::new(Vec3::new(0.46, -0.73, -0.58), 8900.).colour([0.49, 0.77, 1.]);
@@ -550,13 +551,38 @@ pub fn place(out: &mut GlobalOut, s: &Walk) {
         l.environment.ambient += w * (0.048 - 0.05 * alpine);
         l.environment.zenith = [550. + 1180. * w, 4100. + 1630. * w, 9700. + 4350. * w];
     }
+    let hot = ward::ease((s.position.x - 749.) / 45.);
+    let dusk = hot * ward::ease((s.position.x - 811.) / 64.);
+    if hot > 0. {
+        l.sun = Sun::new(sun(s.position.x), 79800. - 44000. * dusk)
+            .colour([1., 0.804 - 0.18 * hot, 0.554 - 0.24 * hot])
+            .shadows(true);
+        l.environment.fog.base += 14. * hot;
+        l.environment.fog.density += 0.00032 * hot;
+        l.environment.horizon = [
+            10752. - 2850. * hot,
+            11568. - 2600. * dusk,
+            12320. - 5200. * dusk,
+        ];
+        l.environment.zenith = [
+            1730. - 1080. * hot,
+            5730. - 3320. * hot,
+            14050. - 6950. * hot,
+        ];
+        l.fill = Fill::new(Vec3::new(0.81, -0.55, 0.18), 19700.).colour([0.75, 0.93, 0.82]);
+        l.environment.ambient += 0.112 * hot;
+    }
     l.atmosphere.wind = [0.6, 0.56, 0.052, 2.4];
     l.present_with_atmosphere(out);
     batches(|i, name, kind, v, _| {
         if name.starts_with("@") || matches!(name, "Seed" | "Kiln sparks") {
             return;
         }
-        let wild = name.starts_with("Field")
+        if name.starts_with("Vhar") && s.position.x < 565. {
+            return;
+        }
+        let wild = name.starts_with("Vhar")
+            || name.starts_with("Field")
             || name.starts_with("Grove")
             || matches!(name, "Star vault" | "Veyrath skyline" | "Gates of the wind");
         if s.position.x > 336. && !wild && crate::forward(s.yaw).x > 0.68 {
@@ -703,6 +729,65 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             );
         }
     }
+    if s.position.x > 750. {
+        for (i, (x, z)) in crate::realm::BELLS.into_iter().enumerate() {
+            let rung = s.realm.bells & (1 << i) != 0;
+            let lift = if rung {
+                1.8 * ward::ease((224. - s.realm.chime as f32) / 44.)
+            } else {
+                0.
+            };
+            let pos = crate::realm::point(x, z) + Vec3::Y * (2.18 + lift);
+            let color = if rung {
+                [1., 0.45, 0.09]
+            } else {
+                [0.05, 1., 0.61]
+            };
+            lamp(
+                &format!("Jade {i}"),
+                pos,
+                color,
+                124000. + 26000. * sin(2.1 * t),
+            );
+            parts.push((
+                "@bell",
+                i,
+                Pose {
+                    translation: pos,
+                    rotation: Quat::from_axis_angle(Vec3::Y, t + 2. * i as f32),
+                    ..Pose::IDENTITY
+                },
+            ));
+        }
+        if s.realm.alarm > 300 {
+            lamp(
+                "Beacon",
+                Vec3::new(866., 65., 38.),
+                [1., 0.17, 0.02],
+                440000.,
+            );
+        }
+        for (i, (x, z)) in [
+            (832., -5.),
+            (865., 6.),
+            (878., -6.),
+            (888., 6.),
+            (891., -4.),
+            (891., 4.),
+            (792., 3.),
+            (792., -3.),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            lamp(
+                &format!("Reed lamp {i}"),
+                crate::realm::point(x, z) + Vec3::Y * 1.9,
+                [1., 0.36, 0.084],
+                49000. + 3600. * sin(t * 19. + i as f32),
+            );
+        }
+    }
     let charge = ward::charge(s);
     if let Some(c) = &charge {
         let at = s.position + (c.tip - s.position) * (c.progress * c.progress) + Vec3::Y * 0.46;
@@ -768,7 +853,8 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
                 "Storm light",
                 at + (s.position - q.spring).normalize_or_zero() * 1.24,
                 [0.27, 0.49, 1.],
-                500000. * (1. - age) + flash * 880000.,
+                (500000. * (1. - age) + flash * 880000.)
+                    * (1. - 0.45 * ward::ease((s.position.x - 749.) / 45.)),
             );
         } else {
             // Light the inward faces along the same moving crest as wildfire.
@@ -792,7 +878,8 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
                     name,
                     lip + Vec3::Y * (0.78 + 0.21 * sin(32. * age + axis.x * 4.)),
                     [1., 0.27, 0.036],
-                    heat * (298000. + 61000. * sin(18. * age + axis.z * 6.)),
+                    heat * (1. - 0.49 * ward::ease((s.position.x - 749.) / 45.))
+                        * (298000. + 61000. * sin(18. * age + axis.z * 6.)),
                 );
             }
         }
@@ -889,7 +976,7 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
 }
 pub fn grade(view: &mut ViewTick, s: &Walk) {
     let look = LookPreset::daylight(-14.36);
-    let d = sun();
+    let d = sun(s.position.x);
     if !LOW {
         if let Some(ao) = look.ao {
             view.post(ao);
@@ -949,8 +1036,10 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
         let cam = s.camera().pose;
         for &[x, z, rx, rz, y] in crate::realm::POOLS {
             let v = Vec3::new(x, y, z) - cam.translation;
-            if v.length_squared() > 80. * 80.
-                || v.dot(cam.rotation.rotate(-Vec3::Z)) < 0.44 * v.length() - 15.
+            if x < 800.
+                && (v.length_squared() > 80. * 80.
+                    || v.dot(cam.rotation.rotate(-Vec3::Z)) < 0.44 * v.length() - 15.)
+                || x > 800. && s.position.x < 675.
             {
                 continue;
             }

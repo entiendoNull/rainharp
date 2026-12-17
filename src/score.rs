@@ -252,6 +252,71 @@ mod studio {
         }
     }
 
+    // Eight bars in six. Let the bronze keys answer the reed across the lake.
+    fn cistern(p: &mut Part, battle: bool) {
+        for (i, key) in [38, 38, 39, 33, 38, 41, 36, 33].into_iter().enumerate() {
+            let at = i as f32 * 6.;
+            if !battle {
+                p.chord(at, [key, key + 7, key + 15, key + 22, key + 26], 0.84);
+                p.note(Reed, at + 1.25, 2.38, key + 24, -0.41, 0.13);
+                p.note(Silk, at + 4., 1.62, key + 19, 0.54, 0.12);
+            }
+            for n in 0..24 {
+                let down = matches!(n, 0 | 6 | 10 | 16 | 20);
+                if !battle && !matches!(n, 0 | 11 | 14 | 21) {
+                    continue;
+                }
+                let hz = if !battle {
+                    [293.66, 349.23, 440., 622.25][n % 4]
+                } else if down {
+                    if n == 0 {
+                        62.
+                    } else {
+                        91.
+                    }
+                } else {
+                    if n % 3 == 1 {
+                        214.
+                    } else {
+                        154.
+                    }
+                };
+                let gain = if !battle {
+                    0.12
+                } else if down {
+                    0.61
+                } else {
+                    0.15
+                };
+                let start = i * BEAT * 6 + n * BEAT / 4;
+                for k in 0..18000 {
+                    let t = k as f32 / RATE;
+                    let env = gain
+                        * ease(t * 370.)
+                        * (-t
+                            * if !battle {
+                                6.
+                            } else if down {
+                                10.
+                            } else {
+                                24.
+                            })
+                        .exp();
+                    let a = TAU * hz * t;
+                    let note = if battle {
+                        let pitch = a + 7. * (1. - (-57. * t).exp());
+                        pitch.sin() + 0.38 * (1.54 * pitch).sin() + 0.15 * (4.11 * pitch).sin()
+                    } else {
+                        a.sin() + 0.32 * (a * 2.68).sin()
+                    };
+                    let frame = &mut p.0[(start + k) % FRAMES];
+                    frame[n % 2] += note * env;
+                    frame[1 - n % 2] += note * env * 0.76;
+                }
+            }
+        }
+    }
+
     pub fn render(name: &str) -> (u32, Vec<i16>) {
         if matches!(name, "combat" | "downbeat") {
             let kit = include_bytes!("../assets/drums.pcm");
@@ -274,6 +339,7 @@ mod studio {
         }
         let mut p = Part(vec![[0.; 2]; FRAMES]);
         match name {
+            "cistern" | "scales" => cistern(&mut p, name == "scales"),
             "harmony" => city(&mut p),
             "counterpoint" => answer(&mut p),
             "plains" => plains(&mut p),
@@ -290,7 +356,7 @@ mod tests {
 
     #[test]
     fn the_score_keeps_time_and_every_part_loops_cleanly() {
-        for name in STEMS {
+        for name in STEMS.into_iter().chain(["cistern", "scales"]) {
             let (hz, pcm) = render(name);
             let (frames, max_step) = if name == "combat" {
                 assert_eq!(hz, 48000);

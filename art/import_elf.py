@@ -21,15 +21,19 @@ def unpack(source, budget):
             ob.animation_data_clear()
             ob.data.pose_position = "REST"
     ob = next(o for o in bpy.context.scene.objects if o.type == "MESH")
+    reduce_skin(ob, budget, 146)
+
+
+def reduce_skin(ob, budget, face, factor=100.0):
     bpy.context.view_layer.objects.active = ob
     dec = ob.modifiers.new("Preserve silhouette", "DECIMATE")
     dec.ratio = budget / len(ob.data.polygons)
 
     # Keep the original geometry around the eyes, ears and braid.
     mask = ob.vertex_groups.new(name="body reduction")
-    mask.add([v.index for v in ob.data.vertices if v.co.z < 146], 1.0, "REPLACE")
+    mask.add([v.index for v in ob.data.vertices if v.co.z < face], 1.0, "REPLACE")
     dec.vertex_group = mask.name
-    dec.vertex_group_factor = 100.0
+    dec.vertex_group_factor = factor
     dec.use_collapse_triangulate = True
     bpy.ops.object.modifier_apply(modifier=dec.name)
 
@@ -72,4 +76,5 @@ def unpack(source, budget):
     )
 
 
-unpack(Path(sys.argv[-2]), 105000)
+if __name__ == "__main__":
+    unpack(Path(sys.argv[-2]), 105000)

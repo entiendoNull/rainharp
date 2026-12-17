@@ -19,3 +19,7 @@ The collection credits three original recordings under [CC0 1.0](https://creativ
 ## Spells and music
 
 Rainharp layers procedural cues from the local Exact RPG demo with original spray, low-frequency impacts and early reflections. The four exploration parts are synthesized in `src/score.rs`. The percussion uses the local Exact RPG demo’s floor, hide and rim synthesis with a new eight-bar rhythm at 108 bpm. Run `python3 art/drums.py` with NumPy and SciPy to rebuild the 48 kHz stereo loop.
+
+## The Sunken Kingdom of Vhar’Zaal
+
+The reed and bronze-key theme and the battle drums are original synthesis in `src/score.rs`. Both tracks loop over eight bars of six beats. The marsh calls, hiss, gong and spear sound come from `src/sound.rs`. Water contacts reuse the existing hoof and boot recordings.

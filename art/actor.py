@@ -11,20 +11,24 @@ from glove import HINGES, finger_keys
 from motion import JOINTS
 
 
-def write(parts, path, clips=None):
+def write(parts, path, clips=None, rig=None):
+    joints = JOINTS if rig is None else rig
     blob = bytearray()
     nodes = []
-    positions = np.array([p for name, parent, p in JOINTS])
-    for i, (name, parent, p) in enumerate(JOINTS):
+    positions = np.array([p for name, parent, p in joints])
+    for i, (name, parent, p) in enumerate(joints):
         offset = p if parent is None else (positions[i] - positions[parent]).tolist()
         nodes.append({"name": name, "translation": offset, "rotation": [0.0, 0.0, 0.0, 1.0]})
         if parent is not None:
             nodes[parent].setdefault("children", []).append(i)
     sword = len(nodes)
-    nodes[8]["children"] = [sword]
-    nodes.append({"name": "Dawn", "translation": GRIP, "rotation": [0, 0, 0, 1]})
+    if rig is None:
+        nodes[8]["children"] = [sword]
+        nodes.append({"name": "Dawn", "translation": GRIP, "rotation": [0, 0, 0, 1]})
     fingers = HINGES if "Dawn" in parts else []
-    bind = [*positions, positions[8] + GRIP]
+    bind = list(positions)
+    if rig is None:
+        bind.append(positions[8] + GRIP)
     for name, parent, p, _ in fingers:
         nodes[parent].setdefault("children", []).append(len(nodes))
         nodes.append({"name": name, "translation": (p - bind[parent]).tolist()})
@@ -35,7 +39,7 @@ def write(parts, path, clips=None):
             nodes.append({"name": name, "translation": (pivot - bind[parent]).tolist()})
             bind.append(pivot)
     mesh_index = len(nodes)
-    nodes.append({"name": "The traveller", "mesh": 0, "skin": 0})
+    nodes.append({"name": "The traveller" if rig is None else "Lizardman", "mesh": 0, "skin": 0})
     doc = {
         "asset": {"version": "2.0", "generator": "Rainharp"},
         "scene": 0,

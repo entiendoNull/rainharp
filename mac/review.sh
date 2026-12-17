@@ -6,7 +6,7 @@ pin=$(git -C engine rev-parse HEAD)
 track=target/traveller-1920x1080.tsv
 clip=tests/traveller.input
 case "${1:-}" in
-    quest|steel|pasture|hall)
+    quest|steel|pasture|hall|vhar)
         track="target/$1-1920x1080.tsv"
         clip="tests/$1.input"
         ;;

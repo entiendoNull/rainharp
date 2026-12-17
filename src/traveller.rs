@@ -342,13 +342,18 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
         if !h.visible(s.position) {
             continue;
         }
-        let (pose, action) = performance(s, h);
+        let (pose, action) = enemy(s, h, id);
+        let model = if crate::hunt::lizard(id) {
+            ["fen0.glb", "fen1.glb", "fen2.glb"][crate::hunt::style(id)]
+        } else {
+            "ashbound.glb"
+        };
         let run = |(name, frame, speed)| cycle(name, frame, speed);
         let animation =
             LIB.with(|lib| blend_runs(lib, run(action.first), run(action.second), action.weight));
         out.instance(&format!("Ashbound {id}"))
             .look(Place(pose))
-            .look(ModelLook::of(Model::named("ashbound.glb")))
+            .look(ModelLook::of(Model::named(model)))
             .look(Animate(animation));
     }
 }
@@ -359,6 +364,95 @@ pub struct Performance {
     pub first: Sample,
     pub second: Sample,
     pub weight: f32,
+}
+
+pub fn enemy(s: &Walk, h: &crate::hunt::Hunter, id: usize) -> (Pose, Performance) {
+    if !crate::hunt::lizard(id) {
+        return performance(s, h);
+    }
+    let names = [
+        [
+            "fen0-rest",
+            "fen0-wade",
+            "fen0-bound",
+            "fen0-jab",
+            "fen0-hook",
+            "fen0-reel",
+            "fen0-sink",
+        ],
+        [
+            "fen1-rest",
+            "fen1-wade",
+            "fen1-bound",
+            "fen1-jab",
+            "fen1-hook",
+            "fen1-reel",
+            "fen1-sink",
+        ],
+        [
+            "fen2-rest",
+            "fen2-wade",
+            "fen2-bound",
+            "fen2-jab",
+            "fen2-hook",
+            "fen2-reel",
+            "fen2-sink",
+        ],
+    ][crate::hunt::style(id)];
+    let f = h.clock as f32;
+    let rest = (names[0], (s.ticks % 120) as f32, 1.);
+    let run = (names[2], 60. * h.phase, h.speed / 2.28);
+    let attack = names[3 + usize::from(h.reverse)];
+    let blend = |first, second, weight| Performance {
+        first,
+        second,
+        weight,
+    };
+    let mut size = 1.;
+    let action = match h.beat {
+        Beat::Roam => blend(
+            rest,
+            (names[1], 60. * h.phase, h.speed / 1.36),
+            ease(0., 1.3, h.speed),
+        ),
+        Beat::Hunt | Beat::Rush => blend(rest, run, ease(0., 2., h.speed) * ease(0., 5., f)),
+        Beat::Coil | Beat::Paw => blend(
+            if h.speed > 1. {
+                (run.0, run.1, 0.)
+            } else {
+                rest
+            },
+            (attack, 18. * f / crate::quest::SWEEP as f32, 0.9),
+            ease(0., 7., f),
+        ),
+        Beat::Sweep => blend(
+            rest,
+            (
+                attack,
+                crate::quest::sweep_frame(h.clock) as f32,
+                if h.pause > 0 { 0. } else { 1. },
+            ),
+            1.,
+        ),
+        Beat::Tired => blend((attack, (48. + f).min(56.), 1.), rest, ease(0., 8., f)),
+        Beat::Open | Beat::Break => blend(
+            rest,
+            (names[5], f.min(16.), 0.),
+            ease(0., 5., f) * ease(if h.beat == Beat::Open { 80. } else { 23. }, 12., f),
+        ),
+        Beat::Fallen => {
+            size -= 0.999 * ease(25., 34., f);
+            blend(rest, (names[6], f, 1.), ease(0., 5., f))
+        }
+    };
+    (
+        Pose {
+            translation: h.at,
+            rotation: Quat::from_axis_angle(Vec3::Y, PI - h.facing),
+            scale: Vec3::ONE * size,
+        },
+        action,
+    )
 }
 
 // The second pose eases in as the Ashbound pulls back its arm. At the
@@ -504,18 +598,89 @@ mod tests {
     use exact_game_core::{InputEvent, InputKind, Player, Settings, Sim, Size, Tick, View, ViewId};
 
     fn joint(name: &str) -> u32 {
-        let hero = exact_game_asset::Catalogue::read(CATALOGUE)
+        model_joint("traveller.glb", name)
+    }
+
+    fn model_joint(asset: &str, name: &str) -> u32 {
+        let skin = exact_game_asset::Catalogue::read(CATALOGUE)
             .unwrap()
-            .find(Model::named("traveller.glb").0)
+            .find(Model::named(asset).0)
             .unwrap();
         let &(_, bytes) = RECORDS
             .iter()
-            .find(|(digest, _)| *digest == hero.digest)
+            .find(|(digest, _)| *digest == skin.digest)
             .unwrap();
         let model = exact_game_asset::animation::AnimatedModel::read(bytes).unwrap();
         (0..model.node_count())
             .find(|&n| model.node(n).unwrap().name == name)
-            .unwrap_or_else(|| panic!("missing traveller joint {name}"))
+            .unwrap_or_else(|| panic!("missing {asset} joint {name}"))
+    }
+
+    #[test]
+    fn the_spear_reaches_the_damage_sample_in_the_rendered_hand() {
+        let mut sim = Sim::new::<TheGame>(
+            Args {
+                vhar: true,
+                ..Args::default()
+            },
+            SEED,
+            IDENTITY,
+        )
+        .unwrap();
+        let mut renderer = Renderer::for_post(Default::default(), 1, 1);
+        let mut view = View::new(
+            ViewId(0),
+            Size {
+                width: 960.,
+                height: 540.,
+            },
+            1.,
+        )
+        .lit();
+        let animation = crate::scene::register(&mut renderer);
+        for key in ["forward", "sprint"] {
+            sim.input(InputEvent {
+                at: Tick(1),
+                player: Player(0),
+                kind: InputKind::Pressed(key.into()),
+            })
+            .unwrap();
+            sim.input(InputEvent {
+                at: Tick(607),
+                player: Player(0),
+                kind: InputKind::Released(key.into()),
+            })
+            .unwrap();
+        }
+        let hand = model_joint("fen0.glb", "RightHand");
+        let mut checked = 0;
+        sim.step(480);
+        for _ in 0..300 {
+            renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
+            let h = sim.world().resource::<Walk>().pack.hunters[14];
+            if h.beat != Beat::Sweep || !(4..=13).contains(&h.clock) {
+                continue;
+            }
+            let (owner, _) = sim
+                .looks()
+                .instances::<Place>()
+                .find(|(_, p)| p.0.translation == h.at)
+                .unwrap();
+            let wrist = animation.node(None, owner, (sim.tick(), 1.), hand).unwrap();
+            let grip = Vec3::new(-0.053536, -0.102980, 0.108632);
+            let f = crate::quest::sweep_frame(h.clock) + 57 * u32::from(h.reverse);
+            for j in 0..2 {
+                let contact = crate::ward::sample(include_bytes!("../assets/fen0.bin"), 2 * f + j);
+                let drawn = wrist.point(grip + Vec3::Z * (j as f32 * 1.36));
+                assert!(
+                    (contact - drawn).length() < 0.002,
+                    "frame {f} at {:?}, {contact:?} vs {drawn:?}",
+                    sim.tick()
+                );
+            }
+            checked += 1;
+        }
+        assert!(checked >= 5, "only {checked} samples");
     }
 
     #[test]

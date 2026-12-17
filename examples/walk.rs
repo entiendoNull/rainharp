@@ -41,6 +41,7 @@ fn main() -> Result<(), String> {
         start: Start::new(
             IDENTITY,
             Args {
+                vhar: std::env::var_os("RAINHARP_VHAR").is_some(),
                 walk_test: input.is_none(),
                 ..Args::default()
             },
@@ -138,7 +139,7 @@ fn main() -> Result<(), String> {
         let mut enemies = Vec::new();
         for (id, h) in s.pack.hunters.iter().enumerate() {
             if h.visible(s.position) {
-                let (pose, action) = traveller::performance(&s, h);
+                let (pose, action) = traveller::enemy(&s, h, id);
                 joint("@ashbound", id, pose);
                 enemies.push((id, action));
             }

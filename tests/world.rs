@@ -861,3 +861,96 @@ fn the_herons_push_off_once_and_follow_continuous_paths() {
     }
     assert!(last.iter().all(|p| p.y > 4.));
 }
+
+#[test]
+fn the_east_road_reaches_the_crater_on_foot() {
+    let mut at = rainharp::realm::point(715., -1.);
+    let mut region = rainharp::realm::Realm {
+        region: 2,
+        ..Default::default()
+    };
+    let mut wet = 0;
+    for _ in 0..1650 {
+        let next = quest::walkable(at, at + Vec3::X * 0.1);
+        assert!((next.y - at.y).abs() < 0.14, "cliff at {at:?}");
+        at = next;
+        region.update(at.x, false);
+        wet += usize::from(rainharp::realm::waterline(at).is_some());
+    }
+    assert!(
+        at.x > 878. && wet > 180 && region.region == 3,
+        "{at:?} wet {wet}"
+    );
+}
+
+#[test]
+fn the_hall_bridge_and_lookout_stay_above_the_lake() {
+    for (x, z) in [(864., -44.), (903., -44.), (866., 38.), (912., 0.)] {
+        let p = rainharp::realm::point(x, z);
+        assert!(
+            p.y > 50.5 && rainharp::realm::waterline(p).is_none(),
+            "{p:?}"
+        );
+    }
+}
+
+#[test]
+fn the_watch_and_the_steps_answer_the_courtyard_alarm() {
+    let mut s = field(878., 0.);
+    let mut cues = vec![];
+    for _ in 0..80 {
+        s.resolve(&mut cues);
+    }
+    assert!(
+        s.pack
+            .hunters
+            .iter()
+            .filter(|h| h.alert > 0 && h.at.x > 860.)
+            .count()
+            >= 2
+    );
+    assert!(cues.contains(&"gong"));
+    assert!(s.realm.rings.iter().any(|r| r[0] > 860.));
+}
+
+#[test]
+fn a_spear_can_be_sidestep_dodged_or_blocked() {
+    for (shield, step, health) in [(0, false, 4), (60, false, 6), (0, true, 6)] {
+        let mut s = field(840., -1.);
+        for h in &mut s.pack.hunters {
+            h.hp = 0;
+        }
+        let h = &mut s.pack.hunters[14];
+        h.hp = 54;
+        h.alert = 60;
+        h.at = point(842., -1.);
+        h.facing = -std::f32::consts::FRAC_PI_2;
+        h.beat = Beat::Sweep;
+        s.quest.shield = shield;
+        if step {
+            s.quest.action = Action::Step;
+        }
+        for _ in 0..14 {
+            s.resolve(&mut vec![]);
+        }
+        assert_eq!(s.quest.life, health);
+        if shield > 0 {
+            assert!(s.quest.parry > 0);
+        }
+    }
+}
+
+#[test]
+fn the_three_bells_sound_once_and_survive_a_return() {
+    let mut r = Realm::default();
+    let mut sounds = Vec::new();
+    for (x, z) in rainharp::realm::BELLS {
+        let p = point(x, z);
+        assert!((rainharp::realm::land(p, 0.35) - p).length() < 0.1);
+        r.listen(p, &mut sounds);
+        r.listen(p, &mut sounds);
+    }
+    r.update(744., false);
+    assert_eq!(r.bells, 7);
+    assert_eq!(sounds, ["resolve"; 3]);
+}

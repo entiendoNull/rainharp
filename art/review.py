@@ -17,10 +17,13 @@ scene = bpy.context.scene
 track = Path(sys.argv[-2])
 pasture = track.name.startswith("pasture-")
 steel = track.name.startswith("steel-")
-quest = pasture or steel or track.name.startswith("quest-")
+vhar = track.name.startswith("vhar-")
+quest = vhar or pasture or steel or track.name.startswith("quest-")
 hall = track.name.startswith("hall-")
 scene.name = (
-    "Rainharp | Harp Hall"
+    "Rainharp | Vhar’Zaal"
+    if vhar
+    else "Rainharp | Harp Hall"
     if hall
     else "Rainharp | The east road"
     if quest
@@ -160,7 +163,7 @@ for name, k in channels:
 
 # Instance the same trees as the game without baking every leaf into a separate mesh.
 woodland = {}
-if quest:
+if quest and not vhar:
     sys.path.insert(0, str(base / "art"))
     from realm import altitude
 
@@ -181,6 +184,12 @@ with open(sys.argv[-1], "rb") as f:
         kind = kind.rstrip(b"\0").decode()
         packed = f.read(n * 28)
         tris = f.read(indices * 4)
+        if vhar and not name.startswith(("Vhar", "@")):
+            field = re.fullmatch(r"Field ([0-9]+) [0-9]+", name)
+            if not field or int(field[1]) < 256:
+                continue
+        if not vhar and name.startswith("Vhar"):
+            continue
         if name in ("Kiln sparks", "Seed"):
             continue
         coords = []
@@ -414,7 +423,9 @@ for k, keys in residents.items():
     for frame, (_, idle, clip, t, mix) in keys.items():
         stride(kind + "-rest", float(idle), kind + "-" + clip, float(t), float(mix))
 for k, keys in ash_clips.items():
-    enemy, enemy_pose = actor("ashbound.glb", "Ashbound " + k, "Ashbound")
+    model = next(iter(keys.values()))[0].split("-")[0]
+    asset = model + ".glb" if model.startswith("fen") else "ashbound.glb"
+    enemy, enemy_pose = actor(asset, "Hunter " + k, "Patrols")
     enemy.parent = parts["@ashbound", k]
     for frame, (first, t, second, u, mix) in keys.items():
         enemy_pose(first, float(t), second, float(u), float(mix))
@@ -482,7 +493,7 @@ if pasture:
     whole.data.lens = 33
     for shot in (side, whole):
         shot.parent = parts["@tack", "0"]
-scene.frame_set(1236 if steel else 1304 if pasture else 944 if hall else 1106 if quest else 86)
+scene.frame_set(448 if vhar else 1236 if steel else 1304 if pasture else 944 if hall else 1106 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -578,9 +589,15 @@ if pasture:
         (1640, "A few steps"),
         (1810, "Return to grass"),
     ]
+if vhar:
+    quest_marks = [
+        (1, "The cleft"), (169, "The split crown"), (300, "The ford patrol"),
+        (369, "The stair guard"), (448, "Coil"), (465, "Sunburst"),
+        (481, "Veil"), (513, "Upwell"), (528, "Last guard"), (730, "Summit bell"),
+    ]
 for frame, label in hall_marks if hall else quest_marks if quest else traveller_marks:
     mark = scene.timeline_markers.new(label, frame=frame)
-    if quest and frame in (1, 354, 448, 1006, 1054):
+    if quest and not vhar and frame in (1, 354, 448, 1006, 1054):
         mark.camera = {354: stance, 1006: landing}.get(frame, player)
 
     if pasture and frame in (1210, 1340, 1464, 1530):
@@ -626,7 +643,9 @@ if steel:
         "Play from 1181 for the sidestep or 1203 for the turn. Watch the grip at 1231, the high free hand and bent knee at 1236 and the cape settling at 1251. The game adds the air, dust and smoke."
     )
 bpy.context.view_layer.objects.active = player
-if quest:
+if vhar:
+    scene["Review"] = "Scrub the charge at 369, the three spears at 448 and the stagger at 513. Use Exact for the water, mist and spells."
+if quest and not vhar:
     # Share the animated objects while keeping the ride's camera cuts out of the close-up.
     market = bpy.data.scenes.new("Rainharp | Silk Market")
     for child in scene.collection.children:
@@ -651,7 +670,9 @@ bpy.ops.wm.save_as_mainfile(
     filepath=str(
         output
         / (
-            "Rainharp-Hall.blend"
+            "Rainharp-Vhar-Zaal.blend"
+            if vhar
+            else "Rainharp-Hall.blend"
             if hall
             else "Rainharp-Pasture.blend"
             if pasture
