@@ -10,7 +10,7 @@ import random
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 S = 3
 FONT = "/System/Library/Fonts/Supplemental/Baskerville.ttc"
@@ -235,127 +235,6 @@ def jewel(im, x, y, rx, ry, material=JADE):
     diamond(m, x, y, rx * 0.53, ry * 0.55)
     colour(im, m, material[2])
     glint(im, x - rx * 0.45, y - ry * 0.37, 2.1)
-
-
-def globe(blue):
-    im = blank(128, 128)
-    x, y = coords(im)
-    u, v = (x - 64) / 63, (y - 64) / 63
-    r = np.hypot(u, v)
-    z = np.sqrt(np.clip(1 - r * r, 0, 1))
-    a = np.arctan2(v, u)
-    cloud = noise(
-        im, 32 + blue, [(17, 0.48), (7, 0.28), (3, 0.16), (1, 0.07), (0.5, 0.025)]
-    )
-    swirl = np.sin(5 * a + 11 * r - 2 * cloud) * r
-    eddy = np.sin(3 * swirl + 13 * r - 7.4 * cloud - 3 * u)
-    light = 0.35 + 0.26 * v + 0.12 * cloud + 0.12 * swirl + 0.05 * eddy + 0.2 * (1 - z)
-    light += 0.15 * np.exp(-(((r - 0.886) * 29) ** 2))
-    light += 0.27 * np.exp(-((v - 0.78) ** 2 + u**2) * 9)
-    light += 0.14 * np.exp(
-        -(((v + 0.55 + u * 0.44 + 0.21 * swirl + 0.09 * eddy) * 6) ** 2)
-    )
-    light += 0.17 * np.exp(-(((r + 0.11 * cloud - 0.738) * 20) ** 2))
-    stops = (
-        [
-            (2, 4, 21),
-            (11, 19, 86),
-            (5, 62, 170),
-            (1, 124, 224),
-            (14, 207, 255),
-            (145, 252, 255),
-            (244, 255, 255),
-        ]
-        if blue
-        else [
-            (18, 1, 8),
-            (74, 3, 18),
-            (153, 5, 21),
-            (220, 17, 29),
-            (255, 51, 43),
-            (255, 111, 55),
-            (255, 208, 122),
-        ]
-    )
-    colour(im, image((r < 0.996) * 255), palette(light, stops))
-    rng = random.Random(904 + blue)
-    bubbles = mask(im)
-    for _ in range(74):
-        x1, y1 = rng.uniform(-54, 54), rng.uniform(-53, 51)
-        if math.hypot(x1, y1) > 53:
-            continue
-        radius = rng.uniform(0.25, 1.2)
-        oval(bubbles, x1 + 64, y1 + 67, radius, radius, rng.randrange(90, 255))
-        if radius > 1.0:
-            oval(bubbles, x1 + 64.1, y1 + 67.5, radius * 0.7, radius * 0.6, 0)
-    lighting(
-        im,
-        bubbles,
-        (180, 254, 255) if blue else (255, 160, 91),
-        [(1.4, 0.85), (0, 0.74)],
-    )
-    return im
-
-
-def gloss():
-    im = blank(128, 128)
-    x, y = coords(im)
-    u, v = (x - 64) / 64, (y - 64) / 64
-    r = np.hypot(u, v)
-    a = np.arctan2(v, u)
-    shade = (r < 1) * (
-        0.65 * np.exp(-(((r - 0.985) * 23) ** 2))
-        + 0.25 * np.exp(-(((v + 0.61) / 0.36) ** 2))
-    )
-    colour(im, image(255 * shade), (3, 6, 12))
-    fresnel = (0.5 + 0.25 * np.sin(a * 4.4)) * np.exp(-(((r - 0.956) * 58) ** 2))
-    reflection = np.exp(-(((r - 0.810) * 8) ** 2) - ((a + 2.15) * 2.65) ** 2)
-    colour(im, image((fresnel + reflection * 0.77) * 255), (249, 248, 255))
-    crown = mask(im)
-    polygon(
-        crown,
-        curve((15, 47), (20, 19), (59, 0), (93, 17))
-        + curve((93, 17), (80, 16), (62, 23), (45, 39))
-        + curve((45, 39), (28, 51), (19, 56), (15, 47)),
-    )
-    alpha = (np.maximum(0, 0.84 - y / 62) ** 1.5) * 0.81
-    colour(im, image(values(blur(crown, 0.75)) * alpha * 255), (247, 248, 255))
-    sheen = mask(im)
-    stroke(sheen, arc(64, 64, 52, 209, 246), 2.6)
-    stroke(sheen, arc(64, 64, 55, 254, 282), 1.2, 146)
-    stroke(sheen, arc(64, 64, 57, 351, 398), 1.5, 124)
-    stroke(sheen, arc(64, 64, 56, 64, 112), 1.0, 138)
-    oval(sheen, 21, 50, 2.8, 3.8, 183)
-    colour(im, blur(sheen, 0.53), (252, 251, 255), 0.86)
-    glint(im, 29, 25, 9, (209, 229, 255))
-    return im
-
-
-def current():
-    im = blank(120, 120)
-    x, y = coords(im)
-    u, v = (x - 60) / 60, (y - 60) / 60
-    r = np.hypot(u, v)
-    cloud = noise(im, 145, [(18, 0.62), (6, 0.26), (2, 0.08)])
-    curl = np.sin(2 * np.arctan2(v, u) + 6 * r + 0.76 * cloud)
-    flow = r + 0.17 * curl + 0.085 * cloud
-    mist = np.exp(-((flow - 0.52) * 5) ** 2)
-    thread = np.exp(-((flow - 0.59) * 22) ** 2)
-    edge = np.clip((0.88 - r) * 6, 0, 1)
-    colour(im, image((155 * mist + 100 * thread) * edge), (255, 255, 255))
-    return im
-
-
-def pearl():
-    im = blank(24, 24)
-    m = mask(im)
-    oval(m, 12, 12, 4, 4)
-    colour(im, blur(m, 2.7), (255, 255, 255), 0.8)
-    m = mask(im)
-    stroke(m, arc(12, 12, 4, 175, 355), 1.5)
-    oval(m, 10.1, 10, 1.7, 1.6)
-    colour(im, m, (255, 255, 255))
-    return im
 
 
 def slot(i):
@@ -681,266 +560,6 @@ def selection():
     return im
 
 
-def bezel():
-    im = blank(231, 208)
-    m = mask(im)
-    oval(m, 130, 110, 75, 75)
-    colour(im, m, palette(0.24 + noise(im, 53, [(4, 0.053), (0.8, 0.05)]), STEEL))
-    m = mask(im)
-    ring(m, 130, 110, 76, 15)
-    emboss(im, m, STEEL, 4.0, 1.4)
-    m = mask(im)
-    ring(m, 130, 110, 76, 2.4)
-    ring(m, 130, 110, 67, 3.8)
-    emboss(im, m, GOLD, 1.8, 1.1, 0.035)
-    m = mask(im)
-    ring(m, 130, 110, 69.3, 1.24)
-    ring(m, 130, 110, 73.8, 1.0)
-    for angle in range(0, 360, 6):
-        t = math.radians(angle)
-        xx, yy = 130 + 71.5 * math.cos(t), 110 + 71.5 * math.sin(t)
-        oval(m, xx, yy, 1.4, 1.4)
-    emboss(im, m, GOLD, 1.0, 0.51, 0.05)
-    # Wing vanes taper to an edge at the upper left.
-    fins = mask(im)
-    ridges = mask(im)
-    for k in range(8):
-        top = (14 + 4.0 * k, 25 + 14.2 * k)
-        start = (78 + 3 * k, 104 + 9.1 * k)
-        outside = curve(
-            start, (42 + k * 5, 103 + k * 9), (23 + 4 * k, 76 + 13 * k), top
-        )
-        inside = curve(top, (20 + 4 * k, 51 + 13 * k), (71 + 4 * k, 65 + 13 * k), start)
-        polygon(fins, outside + inside)
-        middle = [
-            ((p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5)
-            for p, q in zip(outside, inside[::-1])
-        ]
-        stroke(ridges, middle, 2.05)
-    emboss(im, fins, STEEL, 3.0, 1.0, 0.045)
-    emboss(im, ridges, GOLD, 1.1, 0.7, 0.04)
-    frond = mask(im)
-    centre = mask(im)
-    for k in range(6):
-        t = math.radians(-60 - k * 21)
-        p0 = (130 + 71 * math.cos(t), 110 + 71 * math.sin(t))
-        q0 = (130 + 85 * math.cos(t - 0.53), 110 + 85 * math.sin(t - 0.53))
-
-        def leaf(s, t=t):
-            return (130 + s * math.cos(t), 110 + s * math.sin(t))
-
-        edge = curve(p0, leaf(80, t - 0.05), leaf(79, t - 0.37), q0)
-        lower = curve(q0, leaf(67, t - 0.29), leaf(68, t - 0.17), p0)
-        polygon(frond, edge + lower)
-        stroke(
-            centre,
-            [
-                ((p[0] + q[0]) * 0.5, (p[1] + q[1]) * 0.5)
-                for p, q in zip(edge, lower[::-1])
-            ],
-            1.44,
-        )
-    emboss(im, frond, GOLD, 2.5, 1.5, -0.036)
-    emboss(im, centre, IVORY, 1.0, 0.66, -0.05)
-    scroll = mask(im)
-    for path in [
-        [(130, 23), (113, 51), (82, 20), (71, 11)],
-        [(130, 23), (145, 48), (164, 31), (182, 20)],
-        [(130, 182), (112, 174), (101, 201), (73, 186)],
-        [(130, 182), (130, 199), (153, 180), (168, 179)],
-        [(76, 170), (59, 165), (54, 145), (39, 138)],
-        [(72, 59), (58, 67), (40, 47), (56, 36)],
-        [(56, 36), (66, 28), (73, 40), (62, 44)],
-        [(47, 88), (32, 76), (27, 96), (42, 105)],
-        [(58, 113), (35, 90), (63, 79), (57, 64)],
-        [(50, 128), (65, 119), (49, 106), (38, 122)],
-        [(45, 133), (58, 168), (80, 133), (80, 166)],
-        [(98, 176), (95, 186), (110, 189), (110, 181)],
-    ]:
-        stroke(scroll, curve(*path), 3.12)
-    emboss(im, scroll, GOLD, 1.7, 1.0, 0.052)
-    fine = mask(im)
-    for k in range(3):
-        stroke(fine, curve((131, 33), (106, 60 - k * 7), (88, 31), (73, 11)), 1.02)
-        stroke(fine, curve((130, 40), (147, 57 - k * 6), (170, 34), (181, 21)), 1.02)
-    for side in (-1, 1):
-        for k in range(3):
-            xx = 130 + side * (4 + 4 * k)
-            stroke(fine, [(xx, 33 + 2 * k), (xx, 45)], 1.35)
-    stroke(fine, [(117, 38), (130, 9), (143, 38)], 2.3)
-    stroke(fine, [(121, 185), (130, 198), (139, 185)], 1.96)
-    emboss(im, fine, GOLD, 0.95, 0.54, 0.07)
-    jewel(im, 130, 31, 6.6, 12.5)
-    jewel(im, 130, 185, 5.7, 8)
-    jewel(im, 49, 109, 6.2, 15.0)
-    for xx, yy in ((70, 71), (161, 47), (91, 166)):
-        glint(im, xx, yy, 4.2)
-    return im
-
-
-ORDER = (1, 3, 0, 2)
-
-
-def roles(im):
-    for x, name, shade, ink in [
-        (475, "ATTACK", (42, 15, 12), (255, 209, 127)),
-        (293, "DEFENCE", (7, 27, 34), (175, 247, 236)),
-    ]:
-        edge = mask(im)
-        plate = mask(im)
-        pts = [
-            (x + u, v)
-            for u, v in [
-                (-88, 55),
-                (-78, 25),
-                (-59, 18),
-                (59, 18),
-                (78, 25),
-                (88, 55),
-                (-88, 55),
-            ]
-        ]
-        polygon(plate, pts)
-        colour(im, plate, shade)
-        stroke(edge, pts, 3.8)
-        emboss(im, edge, GOLD, 1.3, 1.2)
-        glyph = mask(im)
-        font = ImageFont.truetype(FONT, 21 * S, index=1)
-        ImageDraw.Draw(glyph).text(
-            ((x + 13) * S, 36 * S), name, font=font, anchor="mm", fill=255
-        )
-
-        def icon(points, x=x):
-            return [(x - 56 + a, 37 + b) for a, b in points]
-
-        if name == "DEFENCE":
-            polygon(
-                glyph, icon([(-9, -7), (0, -10), (9, -7), (7, 4), (0, 11), (-7, 4)])
-            )
-            polygon(
-                glyph, icon([(-6, -5), (0, -7), (6, -5), (4, 3), (0, 7), (-4, 3)]), 0
-            )
-        else:
-            for d in (-1, 1):
-                stroke(glyph, icon([(-9 * d, 10), (8 * d, -8)]), 3.3)
-                stroke(glyph, icon([(-10 * d, 0), (-d, 9)]), 2.6)
-                polygon(glyph, icon([(10 * d, -11), (4 * d, -8), (8 * d, -4)]))
-        colour(im, blur(glyph, 2.1), ink, 0.28)
-        colour(im, glyph, ink)
-
-
-def railing():
-    im = blank(768, 208)
-    _, y = coords(im)
-    plate = mask(im)
-    path = [
-        (129, 72),
-        (184, 53),
-        (213, 58),
-        (357, 58),
-        (384, 49),
-        (411, 58),
-        (555, 58),
-        (584, 53),
-        (639, 72),
-        (642, 157),
-        (562, 173),
-        (407, 173),
-        (384, 182),
-        (361, 173),
-        (206, 173),
-        (126, 157),
-        (129, 72),
-    ]
-    polygon(plate, path)
-    surface = noise(im, 42, [(13, 0.036), (3, 0.044), (0.54, 0.054)])
-    colour(im, plate, palette(0.176 + surface + np.cos(y * 0.11) * 0.049, STEEL))
-    thick = mask(im)
-    stroke(thick, path, 8)
-    emboss(im, thick, STEEL, 2.0, 1.2, 0.03)
-    m = mask(im)
-    stroke(m, path, 2.1)
-    stroke(m, [(165, 62), (603, 62)], 2.4)
-    stroke(m, [(167, 161), (601, 161)], 2.65)
-    stroke(m, [(189, 167), (579, 167)], 1.28)
-    for k in range(4):
-        xx = 246 + 92 * k
-        for sign in (-1, 1):
-            stroke(
-                m,
-                curve(
-                    (xx + sign * 9, 162),
-                    (xx + sign * 14, 154),
-                    (xx + sign * 24, 183),
-                    (xx + sign * 43, 168),
-                ),
-                1.1,
-            )
-        for t in range(-4, 5):
-            oval(m, xx + t * 8, 57, 1.55, 1.55)
-    emboss(im, m, GOLD, 1.3, 1.0, 0.03)
-    gem = mask(im)
-    for xx in (200, 292, 384, 476, 568):
-        stroke(gem, [(xx, 64), (xx, 151)], 2.51)
-        diamond(gem, xx, 63, 5.4, 8)
-        diamond(gem, xx, 158, 5.1, 8)
-    emboss(im, gem, GOLD, 1.3, 0.91)
-    for xx in (200, 292, 476, 568):
-        jewel(im, xx, 61, 2.45, 3.9)
-    for k in range(4):
-        xx = 246 + 92 * k
-        m = mask(im)
-        pts = [
-            (xx - 25, 158),
-            (xx + 25, 158),
-            (xx + 16, 174),
-            (xx, 193),
-            (xx - 16, 174),
-            (xx - 25, 158),
-        ]
-        polygon(m, pts)
-        colour(im, m, (8, 8, 11))
-        m = mask(im)
-        stroke(m, pts, 3.9)
-        emboss(im, m, GOLD, 1.72, 0.6)
-        digit = mask(im)
-        f = ImageFont.truetype(FONT, round(30 * S), index=1)
-        ImageDraw.Draw(digit).text(
-            (xx * S, 170 * S), str(k + 1), font=f, anchor="mm", fill=255
-        )
-        colour(im, blur(digit, 2.0), (255, 169, 74), 0.63)
-        colour(im, digit, (255, 243, 202))
-    top = mask(im)
-    wire = mask(im)
-    for side in (-1, 1):
-
-        def p(a, b, side=side):
-            return (384 + a * side, b)
-
-        stroke(top, curve(p(0, 34), p(20, 66), p(40, 34), p(74, 49)), 3.1)
-        stroke(top, curve(p(0, 38), p(27, 65), p(29, 48), p(49, 56)), 3.12)
-        for k in range(3):
-            stroke(
-                wire, curve(p(k * 3, 40), p(15, 26 + 7 * k), p(32, 59), p(50, 27)), 1.63
-            )
-        stroke(wire, curve(p(0, 184), p(24, 166), p(42, 201), p(72, 174)), 1.84)
-        stroke(wire, curve(p(0, 189), p(23, 172), p(41, 196), p(66, 180)), 1.28)
-    emboss(im, top, GOLD, 1.55, 0.76, 0.045)
-    emboss(im, wire, GOLD, 0.81, 0.56, 0.05)
-    roles(im)
-    jewel(im, 384, 45, 7, 12)
-    jewel(im, 384, 182, 5.2, 9)
-    left = bezel()
-    im.alpha_composite(left, (0, 0))
-    im.alpha_composite(ImageOps.mirror(left), ((768 - 231) * S, 0))
-    screen = blank(768, 208)
-    alpha = im.getchannel("A")
-    colour(screen, blur(alpha, 5.1), (8, 5, 7), 0.76, (0, 4))
-    colour(screen, blur(alpha, 1.4), (4, 1, 1), 0.98, (0, 2.2))
-    screen.alpha_composite(im)
-    return screen
-
-
 def ornament():
     im = blank(768, 56)
     edge = mask(im)
@@ -1038,54 +657,6 @@ def enemy_frame():
     return im
 
 
-def experience():
-    im = blank(384, 116)
-    field = mask(im)
-    arch = curve((52, 65), (105, 12), (228, 15), (310, 63))
-    polygon(field, arch + [(352, 76), (305, 88), (61, 88), (29, 66)])
-    colour(im, blur(field, 7), (4, 3, 5), 0.84, (0, 4))
-    _, y = coords(im)
-    grain = noise(im, 17, [(1.2, 0.024), (7, 0.045)])
-    enamel = palette(
-        np.clip(0.65 - y * 0.007 + grain, 0, 1),
-        [(7, 6, 12), (14, 26, 33), (17, 61, 62)],
-    )
-    colour(im, field, enamel)
-    metal = mask(im)
-    stroke(metal, arch, 3.6)
-    stroke(metal, curve((85, 52), (122, 18), (235, 17), (275, 52)), 1.7)
-    for h in (65, 87):
-        stroke(metal, [(54, h), (307, h)], 4.4)
-    for side in (-1, 1):
-
-        def p(a, b, side=side):
-            return 180 + side * a, b
-
-        stroke(metal, curve(p(74, 87), p(167, 95), p(153, 49), p(175, 39)), 4.8)
-        stroke(metal, curve(p(85, 65), p(145, 71), p(128, 24), p(177, 24)), 3.6)
-        stroke(metal, curve(p(110, 63), p(143, 59), p(143, 78), p(174, 67)), 2.8)
-        stroke(metal, curve(p(94, 88), p(148, 88), p(134, 108), p(171, 82)), 2.6)
-        stroke(metal, curve(p(64, 46), p(108, 24), p(139, 86), p(101, 57)), 2.1)
-        diamond(metal, *p(74, 47), 10, 4)
-        diamond(metal, *p(141, 76), 16, 11)
-    emboss(im, metal, GOLD, 1.5, 1.1)
-    jewel(im, 39, 68, 13, 23)
-    jewel(im, 321, 76, 8, 11)
-    jewel(im, 180, 24, 5, 8)
-    glint(im, 34, 60, 9)
-    glint(im, 228, 30, 4)
-    return im
-
-
-def experience_fill():
-    im = blank(240, 16)
-    x, y = coords(im)
-    light = 0.61 + 0.16 * np.cos((y - 5) * 0.34) + 0.11 * np.sin(x * 0.056)
-    light += noise(im, 49, [(3, 0.036), (0.6, 0.06)])
-    im.paste(image(palette(light, IVORY)))
-    return im
-
-
 def render():
     strip = Image.new("RGBA", (768, 1024))
 
@@ -1094,24 +665,15 @@ def render():
             im.resize((im.width // S, im.height // S), Image.Resampling.LANCZOS), (x, y)
         )
 
-    add(railing(), 0, 0)
+    # The split frames, harp, key plates and meter gradients are a single
+    # transparent sheet. Keep the values and cooldowns live in hud.rs.
+    frames = Image.open(Path(__file__).with_name("split.png"))
+    assert frames.size == (768, 336)
+    strip.paste(frames, (0, 0))
     add(enemy_frame(), 0, 888)
-    add(globe(False), 0, 208)
-    add(globe(True), 128, 208)
-    add(gloss(), 256, 208)
-    m = blank(128, 8)
-    edge = mask(m)
-    stroke(edge, curve((0, 3), (18, 7), (88, -1), (127, 4)), 1.42)
-    colour(m, blur(edge, 1.22), (255, 230, 202), 0.91)
-    colour(m, edge, (255, 246, 210))
-    add(m, 384, 208)
-    add(experience(), 384, 218)
-    add(experience_fill(), 520, 980)
     for i in range(5):
         add(slot(i), i * 88, 336)
     add(selection(), 448, 336)
-    add(current(), 560, 336)
-    add(pearl(), 688, 336)
     line = ornament()
     add(line, 0, 824)
     for i, name in enumerate(["Aelthirion", "Plains of Havoc", "Veyrath Mountains"]):
@@ -1124,26 +686,14 @@ def proof(strip):
     for k in range(3):
         y = 464 + k * 120
         im.alpha_composite(strip.crop((0, y, 768, y + 120)), (0, 9 + k * 112))
-    bar = strip.crop((0, 0, 768, 208))
-    for i, h in enumerate([128, 78]):
-        x = 66 + 508 * i
-        bar.alpha_composite(
-            strip.crop((128 * i, 336 - h, 128 * i + 128, 336)), (x, 174 - h)
-        )
-        if h < 128:
-            w = round(math.sqrt(64**2 - (64 - h) ** 2))
-            bar.alpha_composite(
-                strip.crop((384, 208, 512, 216)).resize((w * 2, 8)),
-                (x + 64 - w, 170 - h),
-            )
-        bar.alpha_composite(strip.crop((256, 208, 384, 336)), (x, 46))
-    for k in range(4):
-        bar.alpha_composite(
-            strip.crop((88 * ORDER[k], 336, 88 * ORDER[k] + 88, 424)),
-            (202 + 92 * k, 66),
-        )
-    bar.alpha_composite(strip.crop((448, 336, 552, 464)), (194, 46))
-    im.alpha_composite(bar, (0, 354))
+    im.alpha_composite(strip.crop((0, 0, 768, 216)), (0, 354))
+    for k, slot in enumerate([1, 3, 0, 2]):
+        x = [221, 296, 466, 540][k]
+        icon = strip.crop((88 * slot, 336, 88 * slot + 88, 424))
+        im.alpha_composite(icon.resize((68, 68)), (x - 34, 470))
+        u = 527 + 59 * k
+        key = strip.crop((u, 230, u + 56, 284))
+        im.alpha_composite(key.resize((48, 46)), (x - 24, 520))
     return im.convert("RGB")
 
 

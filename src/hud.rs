@@ -140,85 +140,166 @@ impl Page<'_, '_> {
 }
 const WHITE: Ink = [255; 4];
 
-// Coordinates in the 128px globe. Keep the glass still and crop the moving
-// light at the same row as the resource, even while mana is refilling.
-fn currents(tick: u32, mana: bool, fill: u32, mut draw: impl FnMut([u32; 4], [f32; 2], Ink)) {
-    if fill == 0 {
-        return;
-    }
-    let surface = (128 - fill) as f32;
-    let cycle = |period: u32| (tick % period) as f32 / period as f32;
-    let phase = if mana { 2.3 } else { 0. };
-    let mut ink = if mana {
-        [73, 218, 255, 0]
-    } else {
-        [255, 116, 46, 0]
-    };
-    for (period, offset) in [(287, 0.), (413, std::f32::consts::PI)] {
-        let a = cycle(period) * std::f32::consts::TAU + offset + phase;
-        let x = 4. + 8. * cos(a);
-        let y = 4. + 7. * sin(a);
-        let crop = (surface - y).max(0.).ceil() as u32;
-        if crop < 120 {
-            ink[3] = (85. + 37. * sin(2. * a + phase)) as u8;
-            draw(
-                [560, 336 + crop, 120, 120 - crop],
-                [x, y + crop as f32],
-                ink,
-            );
+fn meter(p: &mut Page, id: u32, x: f32, y: f32, fraction: f32) {
+    let fraction = fraction.clamp(0., 1.);
+    let (width, height) = if id == 0 { (186., 6.) } else { (236., 16.) };
+    if fraction > 0. {
+        p.art_size(
+            [410 + id * 96, 303, 88, 16],
+            [x, y],
+            Vec2::new(width * fraction, height),
+            WHITE,
+            2,
+        );
+        if id == 0 {
+            p.diamond(x + width * fraction, y + 3., 16., IVORY, true);
         }
     }
-    for (j, period) in [141, 196, 163, 215, 187].into_iter().enumerate() {
-        let a = j as f32 * 2.4 + phase;
-        let u = (cycle(period) + 0.39 * j as f32 + phase).fract();
-        let x = 64. + 34. * cos(a) + 4. * sin(7. * u + a);
-        let span = (50. * 50. - (x - 64.) * (x - 64.)).sqrt();
-        let bottom = 64. + span;
-        let travel = bottom - (64. - span).max(surface + 12.);
-        if travel > 0. {
-            let y = bottom - u * travel;
-            let glow = sin(u * std::f32::consts::PI);
-            ink[3] = (195. * glow * glow * (travel / 22.).min(1.)) as u8;
-            draw([688, 336, 24, 24], [x - 12., y - 12.], ink);
+    if id == 1 {
+        for k in 1..MAX_LIFE {
+            p.rect(
+                x + width * k as f32 / MAX_LIFE as f32 - 1.5,
+                y,
+                3.,
+                height,
+                [34, 10, 14, 240],
+                3,
+            );
         }
     }
 }
 
-#[test]
-fn currents_move_within_the_actual_liquid_level() {
-    let sample = |tick, fill, mana| {
-        let mut points = Vec::new();
-        currents(tick, mana, fill, |uv, [x, y], tint| {
-            assert!(y >= (128 - fill) as f32 && uv[3] > 0);
-            points.push((x, y, tint));
-        });
-        points
-    };
-    for mana in [false, true] {
-        for tick in 0..600 {
-            assert!(sample(tick, 0, mana).is_empty());
-            sample(tick, tick % 128 + 1, mana);
+// The split design is drawn on a 1920-wide canvas. Anchor each element to
+// its own corner so the gap between the spell pairs absorbs wider views.
+fn split(s: &Walk, p: &mut Page, w: f32, h: f32) {
+    let q = &s.quest;
+    let total = (0..crate::hunt::POSTS.len())
+        .map(crate::hunt::reward)
+        .sum::<u32>();
+    p.art([0, 224, 352, 104], [16., 10.], 1., WHITE, 1);
+    p.text(
+        &format!("{} / {total}", s.pack.xp),
+        250.,
+        48.,
+        24.,
+        IVORY,
+        true,
+        true,
+    );
+    meter(p, 0, 121., 69., s.pack.xp as f32 / total as f32);
+    p.art([360, 231, 168, 67], [w - 201., 24.], 1., WHITE, 1);
+    if !q.controls && (s.can_mount() || s.rowan.seat == crate::ride::SWING) {
+        let prompt = if s.can_mount() {
+            "E   Mount Rowan"
+        } else {
+            "E   Dismount"
+        };
+        p.shade(w - 138., 113., 285., 70.);
+        p.text(prompt, w - 138., 121., 23., IVORY, true, true);
+    }
+    let top = h - 276.;
+    for i in 0..2 {
+        let left = i == 0;
+        let edge = if left { 0. } else { w - 444. };
+        p.art([i * 384, 0, 378, 216], [edge, top], 1. / 0.85, WHITE, 1);
+        let x = edge + if left { 94. } else { 108. };
+        let (amount, limit) = if left {
+            (q.life, MAX_LIFE)
+        } else {
+            (q.mana.round() as u32, 100)
+        };
+        p.text(
+            &format!("{amount} / {limit}"),
+            x + 178.,
+            top + 46.,
+            23.,
+            IVORY,
+            true,
+            true,
+        );
+        meter(
+            p,
+            i + 1,
+            x + 3.,
+            top + 64.,
+            if left {
+                q.life as f32 / MAX_LIFE as f32
+            } else {
+                q.mana / 100.
+            },
+        );
+    }
+    for (slot, i) in BELT.into_iter().enumerate() {
+        let cx = [260., 348., w - 348., w - 260.][slot];
+        let cy = h - 100.;
+        let casting = q.action == Action::Draw && q.spell == i as u32 + 1;
+        let selected = q.selected == i as u32 + 1
+            || q.selected == 0
+                && match i {
+                    1 => q.shield > 0,
+                    3 => q.heal > 0,
+                    _ => casting,
+                };
+        let unavailable = s.riding() || q.mana < COST[i] || i == 3 && q.life == MAX_LIFE;
+        let tint = if unavailable && !selected {
+            [140, 148, 158, 255]
+        } else {
+            WHITE
+        };
+        p.art(
+            [i as u32 * 88, 336, 88, 88],
+            [cx - 40., cy - 40.],
+            80. / 88.,
+            tint,
+            2,
+        );
+        if q.reuse[i] > 0 {
+            let time = q.reuse[i] as f32;
+            let height = 72. * time / DELAY[i] as f32;
+            p.rect(cx - 36., cy + 36. - height, 72., height, [1, 7, 17, 195], 3);
+            p.rect(cx - 35., cy - 21., 70., 33., [2, 10, 15, 164], 3);
+            p.text(
+                &format!("{:.1}", (time / 6.).ceil() / 10.),
+                cx,
+                cy + 5.,
+                26.,
+                IVORY,
+                true,
+                true,
+            );
         }
-        for fill in [22, 64, 128] {
-            assert_ne!(sample(0, fill, mana), sample(45, fill, mana));
+        if selected {
+            p.art(
+                [448, 336, 104, 128],
+                [cx - 47.27, cy - 58.18],
+                80. / 88.,
+                WHITE,
+                4,
+            );
+            if casting {
+                p.rect(
+                    cx - 35.,
+                    cy - 34.,
+                    70. * (q.frame as f32 / 22.).min(1.),
+                    6.,
+                    IVORY,
+                    5,
+                );
+            }
         }
+        // Keep the number plate above every dimmer and selection flare.
+        p.art(
+            [527 + slot as u32 * 59, 230, 56, 54],
+            [cx - 28., cy + 19.],
+            1.,
+            WHITE,
+            6,
+        );
     }
 }
 
 const SPELLS: [&str; 4] = ["Upwell", "Veil", "Sunburst", "Renewal"];
 fn combat_feedback(s: &Walk, p: &mut Page, w: f32, h: f32) {
-    let xp = s.pack.xp;
-    let y = h - 58.;
-    p.art([384, 218, 384, 116], [6., y], 0.5, WHITE, 1);
-    p.text(&format!("{xp} XP"), 96., y + 23., 15., GOLD, true, false);
-    let total = (0..crate::hunt::POSTS.len())
-        .map(crate::hunt::reward)
-        .sum::<u32>();
-    if xp > 0 {
-        let fill = (240 * xp.min(total)).div_ceil(total);
-        p.art([520, 980, fill, 16], [36., y + 34.], 0.5, WHITE, 2);
-        p.diamond(36. + fill as f32 * 0.5, y + 38., 8., IVORY, true);
-    }
     let cam = s.camera().pose;
     let lens = s.field_of_view() * 0.5;
     let focal = h * 0.5 * cos(lens) / sin(lens);
@@ -300,78 +381,11 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
     let h = dims.height / scale;
     let x = w * 0.5;
     let mut p = Page { view, scale, i: 0 };
-    let zoom = 1.30;
-    p.scale *= zoom;
-    let left = x / zoom - 192.;
-    let base = h / zoom - 104.;
-    p.art([0, 0, 768, 208], [left, base], 0.5, WHITE, 1);
-    for (i, t) in [q.life as f32 / MAX_LIFE as f32, q.mana / 100.]
-        .into_iter()
-        .enumerate()
-    {
-        let x = left + 33. + 254. * i as f32;
-        let fill = (128. * t.clamp(0., 1.)).round() as u32;
-        if fill > 0 {
-            p.art(
-                [128 * i as u32, 336 - fill, 128, fill],
-                [x, base + 87. - fill as f32 * 0.5],
-                0.5,
-                WHITE,
-                2,
-            );
-            currents(s.ticks, i == 1, fill, |uv, [dx, dy], ink| {
-                p.art(uv, [x + dx * 0.5, base + 23. + dy * 0.5], 0.5, ink, 3);
-            });
-            if fill < 128 {
-                let dy = 64. - fill as f32;
-                let radius = (64. * 64. - dy * dy).sqrt() * 0.5;
-                p.art_size(
-                    [384, 208, 128, 8],
-                    [x + 32. - radius, base + 53. + dy * 0.5],
-                    Vec2::new(2. * radius, 4.),
-                    WHITE,
-                    3,
-                );
-            }
-        }
-        p.art([256, 208, 128, 128], [x, base + 23.], 0.5, WHITE, 3);
-    }
-    for (slot, i) in BELT.into_iter().enumerate() {
-        let at = left + 101. + 46. * slot as f32;
-        let y = base + 33.;
-        let selected = q.selected == i as u32 + 1
-            || q.selected == 0
-                && match i {
-                    1 => q.shield > 0,
-                    3 => q.heal > 0,
-                    _ => q.action == Action::Draw && q.spell == i as u32 + 1,
-                };
-        let tint = if s.riding() || q.mana < COST[i] {
-            [144, 143, 151, 255]
-        } else {
-            WHITE
-        };
-        p.art([i as u32 * 88, 336, 88, 88], [at, y], 0.5, tint, 2);
-        if q.reuse[i] > 0 {
-            let time = q.reuse[i] as f32;
-            let height = 40. * time / DELAY[i] as f32;
-            p.rect(at + 2., y + 42. - height, 40., height, [4, 5, 14, 205], 3);
-            p.text(
-                &format!("{:.1}", time / 60.),
-                at + 22.,
-                y + 13.,
-                16.,
-                IVORY,
-                true,
-                true,
-            );
-        }
-        if selected {
-            p.art([448, 336, 104, 128], [at - 4., base + 23.], 0.5, WHITE, 4);
-        }
-    }
+    let factor = 1024. / 1920.;
+    p.scale = scale * factor;
+    split(s, &mut p, w / factor, h / factor);
     p.scale = scale;
-    let base = base * zoom;
+    let base = h - 104.;
     if !q.controls {
         combat_feedback(s, &mut p, w, h);
     }
@@ -474,8 +488,6 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             "{}     {hint}     Right click to cancel",
             SPELLS[q.selected.max(1) as usize - 1]
         )
-    } else if s.can_mount() {
-        "E   Mount Rowan".into()
     } else if q.retry > 0 {
         "You return to the last safe crossing".into()
     } else if q.miss > 0 {
@@ -487,11 +499,6 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         p.shade(x, base - 3., message.len() as f32 * 10. + 130., 43.);
         p.text(&message, x, base - 12., 15., IVORY, true, true);
     }
-    if s.rowan.seat == crate::ride::SWING && !q.controls {
-        p.shade(w - 60., h - 46., 164., 36.);
-        p.text("E   Dismount", w - 60., h - 53., 13., IVORY, true, true);
-    }
-    p.text("H   Controls", w - 60., h - 31., 13., GOLD, true, true);
     if q.controls {
         let y = h * 0.5 - 178.;
         p.rect(x - 231., y, 462., 320., [18, 12, 16, 243], 1);
@@ -506,8 +513,8 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             ("Space", "Dodge"),
             ("1    Veil", "Repel attackers and block a blow"),
             ("2    Renewal", "Recover up to three health"),
-            ("3    Upwell", "Stagger a target within 16 m"),
-            ("4    Sunburst", "Blast a group within 11 m"),
+            ("3    Upwell", "Stagger a target within 20 m"),
+            ("4    Sunburst", "Blast a group within 15 m"),
             ("P    V    H", "Hide HUD     Steady camera     Close help"),
         ]
         .into_iter()
