@@ -630,6 +630,56 @@ def grass():
             ix.extend((i, i + 1, i + 2))
 
 
+def aqueduct(blocks):
+    group("Field of strings")
+    x = 305.8
+    for j in range(-4, 4):
+        y = 3 + j * 42 + 21
+        p = (x, y, 0)
+        lathe("stone", p, [(-4, 3.27), (3, 3.27), (4.2, 2.71), (6, 2.52),
+                           (14, 2.32), (14.62, 2.79), (22, 2), (28, 1.94)],
+              ivory, 20, flute=.09)
+        blocks.append((x, -y, 3.37, 29))
+        for h, r in [(4.1, 2.85), (13.7, 2.7), (14.65, 2.95), (28, 3.01)]:
+            lathe("trim", p, [(h-.3, r-.16), (h, r), (h+.24, r-.14)], gold, 20)
+        if abs(y-3) < 70:
+            spire((x, y, 28.95), 2.39, 7.6 if abs(y-3)<26 else 4.5, open_top=True)
+        for side in (-1, 1):
+            t = (x+side*2.35, y, 14)
+            lathe("stone",t,[(-11, .96), (0,.74),(.74,.97),(6,.38),(8,.01)],ivory,10)
+            orb("window",add(t,(side*.55,0,1.51)),.42,light,8,z=2.2)
+
+    for j in range(-3,4):
+        y = 3+42*j
+        p = (x,y,0)
+        # A continuous barrel vault with an ivory and gold rib at each springing.
+        arch = [(21*cos(i*tau/72), 12.6+13.3*sin(i*tau/72)) for i in range(37)]
+        grid("stone", [[add(p,(dx,span,h+offset)) for dx,offset in
+                       [(-2.16,28-h),(-2.16,0),(2.16,0),(2.16,28-h)]]
+                       for span,h in arch],ivory)
+        for sign in (-1,1):
+            for dz, r, mat, shade in [(0,.46,"stone",ivory),(.51,.16,"trim",gold),
+                                       (-.36,.14,"trim",bronze)]:
+                tube(mat, [add(p,(sign*2.18,b,h+dz)) for b,h in arch],r,shade,7)
+            for h,r,shade in [(27.3,.28,slate),(28.1,.42,ivory),(28.72,.16,gold)]:
+                tube("stone",[add(p,(sign*2.16,k,h)) for k in (-21,21)],r,shade,7)
+            for side in (-1,1):
+                for i in range(4):
+                    b=side*(11.2+2.28*i)
+                    h=13.7+13.3*max(0,1-(b/21)**2)**.5
+                    lathe("trim",add(p,(sign*2.16,b,0)),[(h,.08),((h+27)/2,.32),(27.3,.05)],gold,6)
+            orb("trim",add(p,(sign*2.25,0,26.9)),.79,gold,8,z=1.6)
+            orb("window",add(p,(sign*2.67,0,26.9)),.53,light,8,z=1.52)
+    # Five gilt spouts on the west face feed the shallow pool below.
+    for i in range(-2,3):
+        at=(303.01,3+1.93*i,28.28)
+        tube("stone",[add(at,(1.2,0,0)),at],.62,slate,10)
+        tube("trim",[add(at,(.16,0,0)),at],.67,gold,10)
+    for s in (-1,1):
+        curve("trim",[(x,3+21*s,35),(x,3+7*s,29),(x,3,33)],
+              .24,gold,8,18)
+
+
 def herons():
     white, grey = (0.94, 0.96, 0.91), (0.50, 0.66, 0.72)
     ink, ochre = (0.051, 0.096, 0.14), (0.97, 0.54, 0.095)
@@ -981,6 +1031,7 @@ def build(file):
     margins()
     group("@spray")
     orb("droplet", (0, 0, 0), 1, (0.62, 0.83, 0.93), 6)
+    aqueduct(blocks)
     herons()
     grass()
     # Individual groups pivot around a buried crown at close range.

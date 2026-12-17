@@ -60,6 +60,16 @@ pub fn drive() -> Scenario {
                 .count()
                 == 2
         ))
+        .expect(check!(
+            "the high watercourse leaves the ford open between stone piers",
+            |_w| {
+                let open = |z| {
+                    let p = rainharp::realm::point(305.8, z);
+                    (rainharp::realm::land(p, 0.78) - p).length() < 0.05
+                };
+                open(-3.) && !open(-24.) && !open(18.)
+            }
+        ))
         .expect(check!("water stays inside the Ash Hollow spring", |_w| {
             let wet = |x| {
                 rainharp::realm::waterline(exact_game_core::math::Vec3::new(x, 0., -1.)).is_some()

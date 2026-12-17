@@ -183,6 +183,20 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         }
         c=mix(c,vec3f(.49,.69,.79),fog*.61);
     }
+    if(p[0].w>0. && abs(eye.x-303.)<285. && abs(ray.x)>.005){
+        // The fall plane slopes west. Cull rays that miss the central span.
+        let along=clamp((301.5-eye.x)/ray.x,0.,dist);
+        let sample_pos=eye+ray*along;
+        if(abs(sample_pos.z+3.)<9.+abs(ray.z/ray.x)*2. && abs(sample_pos.y-15.)<17.+abs(ray.y/ray.x)*2.){
+            var falling=c;
+            for(var i=0;i<5;i++){
+                let strand=f32(i)-2.;
+                let lip=vec3f(302.86,28.28,-3.+1.93*strand);
+                falling=rh_falls(falling,eye,ray,dist,lip,vec3f(-1.,0.,0.),.67-.068*abs(strand),27.11,t+1.73*strand);
+            }
+            c=mix(c,falling,1.-smoothstep(100.,235.,distance(eye,vec3f(303.,12.,-3.))));
+        }
+    }
     if(eye.x<95. && (ray.z< -.12 || eye.z < -24.) && p[0].w>0.){
         for(var i=0;i<2;i++){
             let x=3.+8.*f32(i);
