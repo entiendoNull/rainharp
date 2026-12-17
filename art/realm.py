@@ -941,6 +941,20 @@ def build(file):
     group("@spray")
     orb("stone", (0, 0, 0), 1, (0.58, 0.81, 0.82), 5)
     grass()
+    # Individual groups pivot around a buried crown at close range.
+    group("@tuft")
+    for j in range(11):
+        a = j * 2.4
+        reach = rand(0.12, 0.29)
+        root = radial((0, 0, -0.035), 0.045, a)
+        tip = radial(root, reach, a, rand(0.36, 0.66))
+        waist = add(mul(add(root, tip), 0.5), (0, 0, 0.062))
+        dye = straw(0)
+        grid("reed", [[radial(p, w, a + side * 1.57) for side in (-1, 1)]
+                      for p, w in [(root, 0.032), (waist, 0.024), (tip, 0.002)]],
+             dye, False)
+        if j % 4 == 1:
+            tube("reed", [tip, radial(tip, .046, a, .094)], .016, (.91,.69,.24), 4)
     with path.with_name("rocks.rs").open("w") as f:
         f.write("&[\n")
         for x, z, r, h in blocks:

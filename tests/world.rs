@@ -736,3 +736,33 @@ fn an_alert_renews_the_draw_through_the_entire_music_tail() {
     s.rowan.mounted = true;
     assert!(!s.keep_drawn());
 }
+
+#[test]
+fn the_fire_front_bends_stalks_outward_without_moving_roots() {
+    let mut s = field(243., -4.);
+    let clumps = |s: &Walk| {
+        let mut v = Vec::new();
+        rainharp::realm::grass(s, |name, id, pose| {
+            if name == "@tuft" {
+                v.push((id, pose));
+            }
+        });
+        v
+    };
+    let initial = clumps(&s);
+    assert!(initial.len() > 25);
+    s.quest.spring = s.position;
+    s.quest.spell = 3;
+    s.quest.resonance = 53;
+    let mut bent = 0;
+    for ((id, a), (j, b)) in initial.iter().zip(clumps(&s)) {
+        assert_eq!((*id, a.translation), (j, b.translation));
+        let delta = b.rotation.rotate(Vec3::Y) - a.rotation.rotate(Vec3::Y);
+        if delta.dot(b.translation - s.position) > 0.42 {
+            bent += 1;
+        }
+    }
+    assert!(bent > 4);
+    s.quest.resonance = 0;
+    assert_eq!(initial, clumps(&s));
+}

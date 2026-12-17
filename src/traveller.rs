@@ -162,7 +162,12 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
         }
         if fast == 1. {
             let gust = ease(9.6, 11.6, s.gait);
-            return ("seat-fast", "hem-wind", 0.92 * gust, s.stride * 60.);
+            return (
+                "seat-fast",
+                "hem-wind",
+                (0.84 + 0.15 * crate::realm::gust(s.position, s.ticks)) * gust,
+                s.stride * 60.,
+            );
         }
         return ("seat-trot", "seat-fast", fast, s.stride * 60.);
     }

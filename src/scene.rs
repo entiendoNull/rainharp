@@ -498,7 +498,10 @@ fn sun() -> Vec3 {
 }
 fn banner_pose(rail: Vec3, ticks: u32) -> Pose {
     let phase = ticks as f32 * (2.4 / 60.) + rail.x * 0.47 + rail.z * 0.63;
-    let lift = 0.058 + 0.067 * sin(phase + 1.41) + 0.024 * sin(phase * 2.31 + 2.6);
+    let lift = 0.058
+        + 0.063 * crate::realm::gust(rail, ticks)
+        + 0.067 * sin(phase + 1.41)
+        + 0.024 * sin(phase * 2.31 + 2.6);
     Pose {
         translation: rail,
         rotation: Quat::from_axis_angle(Vec3::Z, lift)

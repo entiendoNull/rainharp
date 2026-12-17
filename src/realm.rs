@@ -237,9 +237,86 @@ pub fn surface(p: Vec3) -> &'static str {
 pub fn pasture(p: Vec3) -> bool {
     surface(p) == "grass"
 }
+pub(crate) fn gust(at: Vec3, tick: u32) -> f32 {
+    let wave = 0.34 * at.x + 0.26 * at.z - 2.8 * (tick % 60000) as f32 / 60.;
+    ease((sin(wave + 0.47 * cos(wave * 0.53)) + 0.32) * 0.77)
+}
+
+fn pressure(s: &Walk, at: Vec3) -> Vec3 {
+    let q = s.quest;
+    let mut lean = Vec3::new(0.21, 0., 0.17) * gust(at, s.ticks);
+    let offset = at - s.position;
+    let radial = Vec3::new(offset.x, 0., offset.z);
+    let radius = radial.length();
+    let axis = radial.normalize_or_zero();
+    if q.resonance > 0 {
+        let v = at - q.spring;
+        let v = Vec3::new(v.x, 0., v.z);
+        let life = q.resonance as f32 / 64.;
+        let crest = 0.38 + 5.29 * (1. - life * life * life * life);
+        let wave = crest - v.length();
+        let fold = ease((wave + 0.58) / 0.8) * ease((2.35 - wave) / 2.12);
+        lean += v.normalize_or_zero() * (1.28 * fold * ease(life * 2.7));
+    }
+    if q.finishing() {
+        let age = q.pose_frame() - q.contact_frame() as f32;
+        let sweep = ease((age + 2.) / 6.) * ease((25. - age) / 19.) * ease((3.5 - radius) / 1.4);
+        lean += (axis + Vec3::Y.cross(axis) * 0.46) * sweep;
+    }
+    if s.gait > 0.1 {
+        let dir = s.velocity.normalize_or_zero();
+        let trail = -radial.dot(dir);
+        let width = radial.dot(Vec3::Y.cross(dir));
+        let wake = ease((trail + 1.5) / 1.45)
+            * ease((s.gait * 0.46 + 0.9 - trail) / (s.gait * 0.46 + 0.65));
+        lean += (axis - dir * 0.46) * (wake * ease(1.48 - width.abs()) * ease(s.gait / 4.));
+    }
+    lean
+}
+
+fn stalks(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
+    const STEP: f32 = 0.79;
+    let x = (s.position.x / STEP).round() as i32;
+    let z = (s.position.z / STEP).round() as i32;
+    for i in x - 11..=x + 11 {
+        for j in z - 11..=z + 11 {
+            let phase = i as f32 * 23.61 + j as f32 * 11.037;
+            let at = point(
+                i as f32 * STEP + 0.29 * sin(phase),
+                j as f32 * STEP + 0.27 * cos(phase * 1.1),
+            );
+            let amount = ease((8.5 - (at - s.position).length()) / 3.) * ease((36. - at.y) / 6.);
+            if amount < 0.005 || at.x < 197. || !pasture(at) {
+                continue;
+            }
+            let lean = pressure(s, at);
+            let bend = if lean.length_squared() > 0.00001 {
+                Quat::from_axis_angle(
+                    Vec3::Y.cross(lean).normalize_or_zero(),
+                    lean.length().min(1.32),
+                )
+            } else {
+                Quat::IDENTITY
+            };
+            add(
+                "@tuft",
+                (i * 1024 + j + 512) as usize,
+                Pose {
+                    translation: at - Vec3::Y * 0.023,
+                    rotation: bend * Quat::from_axis_angle(Vec3::Y, phase),
+                    scale: Vec3::ONE * (amount * (0.91 + 0.23 * sin(phase * 0.76))),
+                },
+            );
+        }
+    }
+}
+
 pub fn grass(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     if s.position.x < 84. {
         return;
+    }
+    if s.position.x > 188. && s.position.y < 44. {
+        stalks(s, &mut add);
     }
     let centre = (s.position.x / 1.49).round() as i32;
     for i in centre - 46..=centre + 46 {
@@ -321,7 +398,15 @@ pub fn grass(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
                         ((u * u + v * v).sqrt() - 0.94 - 0.037 * spacing) / 0.42,
                     ));
                 }
-                let amount = life * bank * ease(((z + path).abs() - width(x) + 0.4) / 2.9);
+                let pressure = if !coarse && d < 26. {
+                    pressure(s, at).length().min(1.)
+                } else {
+                    0.
+                };
+                let amount = life
+                    * (1. - 0.41 * pressure)
+                    * bank
+                    * ease(((z + path).abs() - width(x) + 0.4) / 2.9);
                 if amount < 0.008 {
                     continue;
                 }
