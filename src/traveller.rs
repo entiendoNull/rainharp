@@ -544,10 +544,10 @@ mod tests {
             (553, "use", true),
             (555, "use", false),
             (731, "right", true),
-            (760, "sprint", true),
-            (840, "right", false),
-            (850, "use", true),
-            (852, "use", false),
+            (837, "sprint", true),
+            (939, "right", false),
+            (949, "use", true),
+            (951, "use", false),
         ] {
             sim.input(InputEvent {
                 at: Tick(tick),
@@ -563,8 +563,11 @@ mod tests {
         let mut last = None;
         let mut held = 0;
         let mut planted = 0;
+        // Keep both reins separate during the steady part of each gait.
+        let mut trot = [Vec::new(), Vec::new()];
+        let mut gallop = [Vec::new(), Vec::new()];
         sim.step(520);
-        for _ in 0..500 {
+        for _ in 0..600 {
             renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
             let s = *sim.world().resource::<Walk>();
             let (owner, _) = sim
@@ -617,21 +620,42 @@ mod tests {
                 planted += 1;
             }
             if f >= 88. {
+                let horse = s.horse_pose();
+                let height = |p: Vec3| (p - horse.translation).dot(horse.rotation.rotate(Vec3::Y));
+                let mut bit = 0.;
                 s.tack(|name, id, pose| {
-                    if name == "@rein" && id % 8 == 0 {
+                    if name != "@rein" {
+                        return;
+                    }
+                    if id % 8 == 1 {
+                        bit = height(pose.translation);
+                    } else if id % 8 == 0 {
+                        let side = id / 8 - 1;
                         let end = pose.transform(-Vec3::Z);
-                        let palm = at(wrists[id / 8 - 1], Vec3::new(0., -0.064, 0.012));
+                        let palm = at(wrists[side], Vec3::new(0., -0.064, 0.012));
                         assert!(
-                            (palm - end).length() < 0.02,
+                            (palm - end).length() < 0.004,
                             "rein at {} {:?} {:?}",
                             s.ticks,
                             palm,
                             end
                         );
+                        if (s.gait - 5.85).abs() < 0.05 {
+                            trot[side].push((bit, height(palm)));
+                        } else if s.gait > 11.5 {
+                            gallop[side].push((bit, height(palm)));
+                        }
                         held += 1;
                     }
                 });
             }
+        }
+        // Measure the grip at the bit's low and high points in the saddle frame.
+        for mut cycle in trot.into_iter().chain(gallop) {
+            assert!(cycle.len() >= 36);
+            cycle.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let rise = cycle.last().unwrap().1 - cycle[0].1;
+            assert!((0.012..0.05).contains(&rise), "grip rose {rise} m");
         }
         assert!(flutter > 0.045, "free corner only moved {flutter} m");
         assert!(held > 240 && planted > 78 && !sim.world().resource::<Walk>().riding());

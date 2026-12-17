@@ -14,8 +14,10 @@ from scipy.spatial.transform import Rotation as R
 
 def mounted():
     from seat import pose
+    from stride import bit_position
 
     for pace, name in enumerate(("rest", "trot", "fast")):
+        gallop = name == "fast"
         roots, frames = [], []
         for phase in np.linspace(0, 1, 61):
             t = phase * tau
@@ -25,17 +27,22 @@ def mounted():
             for source in (2, 3, 5, 6, 7, 11, 12, 13):
                 q[source - (1 if source < 4 else 2)] = tracks[source, "rotation"]
             chest = R.from_quat(q[1])
+            nod = sin((1 if gallop else 2) * t - 0.9)
+            if pace:
+                # Give at the elbow a couple of keys after the bit moves.
+                # The horse's pitch already carries the hands through most of the arc.
+                bit = bit_position(1, "gallop" if gallop else name, phase - 2 / 60)
+                height = 0.992 + (0.22 if gallop else 0.30) * (bit[1] - 1.486)
+                reach = 0.402 + 0.031 * sin(t - 1.22) if gallop else 0.32 + 0.017 * nod
+            else:
+                height = 0.971 + 0.006 * nod
+                reach = 0.288 + 0.004 * nod
             for i, side in enumerate((-1, 1)):
                 shoulder = hip + [0, 0.202, 0] + chest.apply([side * 0.195, 0.293, 0])
-                nod = sin((1 if pace == 2 else 2) * t - 0.9)
-                grip = np.array(
-                    [
-                        side * (0.117 + 0.005 * pace * sin(t)),
-                        0.971 + (0.006, 0.012, 0.031)[pace] * nod,
-                        (0.288, 0.32, 0.402)[pace] + (0.004, 0.017, 0.03)[pace] * nod,
-                    ]
-                )
-                hand = angles(-side * 17, -61 + 4 * nod, -side * 9)
+                grip = np.array([side * (0.117 + 0.005 * pace * sin(t)), height, reach])
+                # Follow the forearm as the shoulder moves above the grip.
+                pitch = -58 + 165 * (shoulder[1] - height - 0.38) if pace else -61 + 4 * nod
+                hand = angles(-side * 17, pitch, -side * 9)
                 j = 6 + 6 * i
                 chain = arm(
                     j,
