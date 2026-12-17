@@ -1,4 +1,4 @@
-"""Cut contacts from the locally credited Rimewatch recordings. See assets/AUDIO.md."""
+"""Build the contact bank from the credited recordings. See assets/AUDIO.md."""
 
 from pathlib import Path
 
@@ -9,6 +9,7 @@ RATE = 24000
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "assets/foley.pcm"
 TAKES = ROOT.parent / "rimewatch/assets/audio"
+TACK = ROOT / "art/tack"
 
 
 def band(data, lo, hi):
@@ -16,7 +17,8 @@ def band(data, lo, hi):
 
 
 class Take:
-    def __init__(self, length, seed):
+    def __init__(self, length, seed, folder=TAKES):
+        self.folder = folder
         self.t = np.arange(round(length * RATE)) / RATE
         self.mix = np.zeros_like(self.t)
         self.rng = np.random.default_rng(seed)
@@ -26,7 +28,7 @@ class Take:
         self.mix[i : i + len(y)] += y[: len(self.mix) - i]
 
     def sample(self, name, level, speed=1.0, lo=60, hi=6810, at=0, tail=0, offset=0):
-        a = np.fromfile(TAKES / (name + ".pcm"), "<i2") / 32768
+        a = np.fromfile(self.folder / (name + ".pcm"), "<i2") / 32768
         a = np.interp(
             np.arange(round(offset * RATE), len(a), speed), np.arange(len(a)), a
         )
@@ -143,38 +145,25 @@ def creature(name, j):
 
 
 def tack(name, j):
-    a = Take(0.52, 740 + j)
+    a = Take(0.42, 740 + j, TACK)
+    speed = (0.94, 1.03, 0.98)[j]
+    leather = "handleSmallLeather2" if j == 1 else "handleSmallLeather"
     if name == "stirrup":
-        # The sole damps the iron immediately. Let the strap scuff follow
-        # the heel by a few milliseconds.
-        a.sample(f"step{j}", 0.83, 0.94 + 0.04 * j, 78, 890, tail=0.034)
-        a.air(110, 340, 0.097, 0.012, 0.005, 0.023)
-        a.air(600, 2600, 0.034, 0.023 + 0.004 * j, 0.007, 0.021)
-        a.air(240, 1040, 0.058, 0.054 + 0.012 * j, 0.016, 0.037)
-        return a.print(0.064, room=0.015)
-    elif name == "saddle":
-        # Stick and slip in the loaded leather. The pitch falls as the
-        # strap stretches and the individual pulses spread out.
-        a.air(100, 403, 0.096, 0.073, 0.028, 0.095)
-        a.air(540, 1470, 0.041, 0.16, 0.067, 0.067)
-        for start, span in [(0.01, 0.114), (0.157, 0.153)]:
-            at = start
-            while at < start + span:
-                u = (at - start) / span
-                a.air(
-                    270 - u * 105,
-                    694 + j * 41,
-                    0.31 * np.sin(u * np.pi),
-                    at,
-                    0.001,
-                    0.005,
-                )
-                at += (0.004 + u * 0.008) * a.rng.uniform(0.76, 1.28)
-    else:
-        a.air(390, 1810, 0.14, 0.103, 0.041, 0.074)
-        a.air(1600, 4700, 0.074, 0.208 + j * 0.014, 0.06, 0.05)
-        a.grit(38, 0.074, 0.29)
-    return a.print(0.104)
+        # Cut the buckle down to the first, damped contact with the sole.
+        a.sample("beltHandle1", 0.46, speed, 180, 3150, offset=0.105, tail=0.025)
+        a.sample(leather, 0.74, speed, 92, 1750, offset=0.082, tail=0.063)
+        return a.print(0.045, room=0.012)
+    if name == "strap":
+        a.sample(leather, 1, 0.79 * speed, 105, 2900, offset=0.045)
+        a.sample("cloth4", 0.24, speed, 220, 2050, at=0.035)
+        return a.print(0.060, room=0.02)
+    if name == "saddle":
+        # A single padded impact, followed by the leather settling.
+        a.sample("dropLeather", 1, 0.76 * speed, 58, 1580, offset=0.077)
+        a.sample(leather, 0.67, speed, 115, 2450, at=0.057, offset=0.03)
+        return a.print(0.077, room=0.024)
+    a.sample("cloth2" if j == 0 else "cloth4", 1, speed, 250, 3600, offset=0.015)
+    return a.print(0.058, room=0.018)
 
 
 def blow(name, j):
@@ -253,6 +242,7 @@ if __name__ == "__main__":
             "armor",
             "block",
             "clash",
+            "strap",
             "stirrup",
             "saddle",
             "rustle",
@@ -266,7 +256,7 @@ if __name__ == "__main__":
                     step(name[:4], name[4:], j)
                     if name.startswith(("hoof", "boot"))
                     else tack(name, j)
-                    if name in ("stirrup", "saddle", "rustle")
+                    if name in ("strap", "stirrup", "saddle", "rustle")
                     else blow(name, j)
                 )
                 file.write((name + str(j)).encode().ljust(12, b" "))

@@ -58,26 +58,21 @@ impl Rowan {
                 before > frame && now <= frame
             }
         };
-        let contacts = if self.mounted {
-            [
-                (13., "rustle"),
+        // Lead the leather recordings by their onset. The rider settles
+        // at frame 79. On the way down, leave both boot contacts clear.
+        let contacts: &[_] = if self.mounted {
+            &[
+                (10., "rustle"),
                 (29., "stirrup"),
-                (33., "saddle"),
-                (51., "rustle"),
-                (73., "saddle"),
-                (83., "stirrup"),
+                (33., "strap"),
+                (50., "rustle"),
+                (75., "saddle"),
+                (82., "stirrup"),
             ]
         } else {
-            [
-                (82., "stirrup"),
-                (76., "saddle"),
-                (65., "rustle"),
-                (45., "saddle"),
-                (28., "stirrup"),
-                (20., "rustle"),
-            ]
+            &[(85., "strap"), (66., "rustle"), (49., "strap")]
         };
-        for (frame, name) in contacts {
+        for &(frame, name) in contacts {
             if passed(frame) {
                 cues.push(name);
             }
@@ -89,7 +84,7 @@ impl Rowan {
             return Some((
                 self.foot + offset * if near { 1. } else { -1. },
                 false,
-                if near { 0.17 } else { 0.26 },
+                if near { 0.19 } else { 0.31 },
             ));
         }
         None
@@ -915,22 +910,21 @@ mod tests {
                 }
                 if let Some((at, hoof, _)) = r.transfer(t, &mut cues) {
                     assert!(!hoof);
-                    steps.push(at);
+                    steps.push((at, r.frame()));
                 }
             }
             if mounted {
                 assert!(steps.is_empty());
                 assert_eq!(
                     cues,
-                    ["rustle", "stirrup", "saddle", "rustle", "saddle", "stirrup"]
+                    ["rustle", "stirrup", "strap", "rustle", "saddle", "stirrup"]
                 );
             } else {
                 assert_eq!(steps.len(), 2);
-                assert!((steps[1] - steps[0]).length() > 0.15);
-                assert_eq!(
-                    cues,
-                    ["stirrup", "saddle", "rustle", "saddle", "stirrup", "rustle"]
-                );
+                assert!((steps[1].0 - steps[0].0).length() > 0.15);
+                assert!((30.0..=31.0).contains(&steps[0].1));
+                assert!((5.0..=6.0).contains(&steps[1].1));
+                assert_eq!(cues, ["strap", "rustle", "strap"]);
             }
         }
     }

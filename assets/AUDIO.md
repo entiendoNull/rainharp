@@ -16,6 +16,8 @@ The collection credits three original recordings under [CC0 1.0](https://creativ
 
 [50 RPG Sound Effects](https://opengameart.org/content/50-rpg-sound-effects) by Kenney and [RPG Sound Pack](https://opengameart.org/content/rpg-sound-pack) by artisticdude are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Rainharp uses filtered and layered excerpts from Rimewatch’s footstep, cloth, leather, swing and contact edits.
 
+The saddle and stirrups use Kenney’s leather, belt and cloth recordings. The six files in `art/tack/` are mono 24 kHz signed 16-bit little-endian conversions of the matching OGG files from [the original pack](https://opengameart.org/sites/default/files/RPGsounds_Kenney.zip). The contact bank trims and layers them to match the rider’s movements.
+
 ## Spells and music
 
 Rainharp layers procedural cues from the local Exact RPG demo with original spray, low-frequency impacts and early reflections. The four exploration parts are synthesized in `src/score.rs`. The percussion uses the local Exact RPG demo’s floor, hide and rim synthesis with a new eight-bar rhythm at 108 bpm. Run `python3 art/drums.py` with NumPy and SciPy to rebuild the 48 kHz stereo loop.

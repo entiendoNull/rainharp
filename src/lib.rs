@@ -697,11 +697,12 @@ impl Game for TheGame {
                 "stone" => 0.32,
                 "downbeat" if basin => 0.30,
                 "downbeat" => 0.41,
-                "saddle" | "stirrup" | "rustle" => {
+                "strap" | "saddle" | "stirrup" | "rustle" => {
                     let level = match name {
-                        "saddle" => 0.32,
-                        "rustle" => 0.14,
-                        _ => 0.22,
+                        "saddle" => 0.23,
+                        "strap" => 0.16,
+                        "rustle" => 0.12,
+                        _ => 0.15,
                     };
                     sound::variant(w, name, level, ticks);
                     continue;
