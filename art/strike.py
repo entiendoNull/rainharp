@@ -32,6 +32,46 @@ offset = a.curve(
 a.strike = lambda f: base(f) + offset(f)
 
 
+# A low guard while circling the rider. The charge steps out of this
+# stance, compresses over the leading hock and drives through that foot.
+guard = [-.025, -.19, .035, -11, -18, 30, -5, 6, 12, 26, 48, 34, 15, 41]
+ready = a.curve({
+    0: guard,
+    14: [-.062, -.229, .071, -17, -25, 34, -9, 8, 4, 33, 54, 46, 19, 34],
+    33: [.043, -.175, .038, 9, 12, 25, 6, 5, 37, 17, 47, 13, 27, 38],
+    45: [.028, -.221, .059, 3, 5, 33, 8, 8, 29, 21, 28, 17, 32, 54],
+    56: guard,
+})
+launch = a.curve({
+    0: guard,
+    12: [-.092, -.215, -.041, -16, -24, 21, -6, 3, 4, 36, 34, 46, 19, 45],
+    26: [.055, -.342, .19, -25, -34, 39, -11, 6, -23, 38, 42, 48, 9, 39],
+    40: [.018, -.38, .138, -27, -43, 48, -9, 12, -43, 46, 53, 56, 12, 24],
+    50: [.032, -.29, .21, -19, -25, 43, -4, 8, -16, 29, 36, 49, 8, 36],
+    56: guard,
+})
+
+
+def preparation(name, f):
+    # Reuse the planted-leg solver, with a single forward plant for launch.
+    charging = name == "ash-launch"
+    key = launch(f) if charging else ready(f)
+    original = a.strike
+    try:
+        a.strike = lambda _: key
+        root, q = a.pose("strike", min(f, 26) if charging else 0)
+    finally:
+        a.strike = original
+    if charging and f > 44:
+        end, push = a.pose("ash-rush", 30)
+        t = a.ramp(f, 44, 56)
+        root += (end - root) * t
+        start = Rotation.from_quat(q)
+        delta = start.inv() * Rotation.from_quat(push)
+        q = (start * Rotation.from_rotvec(t * delta.as_rotvec())).as_quat()
+    return root, q
+
+
 def sweep(root, rot):
     # Outer wrist and the two long talons in model space.
     pts = np.array([a.P[9], [-0.45, 0.79, 0.16]])
@@ -45,9 +85,15 @@ def export():
     glb = bytearray((SOURCE / "assets/warden.glb").read_bytes())
     size = struct.unpack_from("<I", glb, 12)[0]
     doc = json.loads(glb[20 : 20 + size])
-    for name in ("ash-low", "ash-low-reverse"):
-        clip = next(c for c in doc["animations"] if c["name"] == name)
-        frames = [a.pose(name, f) for f in range(57)]
+    # Reuse the two unused 57-key tracks in the approved file.
+    replacements = {"strike": "ash-launch", "ash-reverse": "ash-ready"}
+    for clip in doc["animations"]:
+        source = clip["name"]
+        if source not in (*replacements, "ash-low", "ash-low-reverse"):
+            continue
+        name = clip["name"] = replacements.get(source, source)
+        sample = preparation if source in replacements else a.pose
+        frames = [sample(name, f) for f in range(57)]
         roots, q = map(np.array, zip(*frames))
         if name == "ash-low":
             table = np.array([sweep(*pose) for pose in frames])
@@ -67,6 +113,10 @@ def export():
             raw = data.astype("<f4").tobytes()
             assert len(raw) == view["byteLength"]
             glb[pos : pos + len(raw)] = raw
+    header = json.dumps(doc, separators=(",", ":")).encode()
+    header += b" " * (-len(header) % 4)
+    glb[20 : 20 + size] = header
+    struct.pack_into("<II", glb, 8, len(glb), len(header))
     (BASE / "assets/ashbound.glb").write_bytes(glb)
 
 

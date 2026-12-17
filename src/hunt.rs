@@ -223,6 +223,8 @@ impl Hunter {
                     self.run = (gap - 1.42).clamp(0., 13.);
                 }
                 if self.clock >= WINDUP {
+                    // The last launch key is the right-foot plant of the run.
+                    self.phase = 0.5;
                     self.start(Beat::Rush);
                     cues.push("stone");
                 }
@@ -649,13 +651,16 @@ impl Walk {
             if matches!(h.beat, Beat::Roam | Beat::Hunt | Beat::Rush) {
                 let stride = if h.beat == Beat::Roam { WALK } else { RUN };
                 h.phase = (h.phase + dist / stride) % 1.;
+                h.speed += (dist * 60. - h.speed) * 0.32;
+            } else if !matches!(h.beat, Beat::Paw | Beat::Coil) {
+                h.speed = 0.;
             }
-            h.speed += (dist * 60. - h.speed) * 0.32;
             if h.alert == 0 {
                 continue;
             }
             let distance = (h.at - p).length();
             if matches!(h.beat, Beat::Hunt | Beat::Rush)
+                && dist > 0.001
                 && distance < 13.
                 && (h.phase < phase || phase < 0.5 && h.phase >= 0.5)
             {

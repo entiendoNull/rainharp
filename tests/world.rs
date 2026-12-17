@@ -354,6 +354,33 @@ fn the_patrol_walks_and_the_chase_uses_the_baked_stride() {
 }
 
 #[test]
+fn the_ashbound_loads_the_lead_leg_and_launches_on_the_same_foot() {
+    let mut s = field(251., -1.);
+    for h in &mut s.pack.hunters[1..] {
+        h.hp = 0;
+    }
+    let h = &mut s.pack.hunters[0];
+    h.at = point(259., -1.);
+    h.alert = 120;
+    h.beat = Beat::Paw;
+    h.facing = -std::f32::consts::FRAC_PI_2;
+    let mut prev = 0.;
+    for t in 1..=quest::WINDUP {
+        s.resolve(&mut vec![]);
+        let h = s.pack.hunters[0];
+        let (_, motion) = rainharp::traveller::performance(&s, &h);
+        if t < quest::WINDUP {
+            assert_eq!(motion.second.0, "ash-launch");
+            assert!(motion.second.1 > prev);
+            prev = motion.second.1;
+        } else {
+            assert_eq!(motion.second.0, "ash-rush");
+            assert_eq!(motion.second.1, 30.);
+        }
+    }
+}
+
+#[test]
 fn a_charge_commits_to_its_line_and_costs_half_a_life_bar() {
     for sidestep in [false, true] {
         let mut s = field(251., -1.);

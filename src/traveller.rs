@@ -389,6 +389,17 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
     };
     let windup = crate::quest::SWEEP as f32;
     let spent = ("stagger", 21., 0.);
+    let guard = (
+        "ash-ready",
+        ((s.ticks % 56) as f32 + h.phase * 56.) % 56.,
+        1.,
+    );
+    let run = ("ash-rush", h.phase * 60., h.speed / crate::hunt::RUN);
+    let plant = if h.speed > 2. {
+        (run.0, run.1, 0.)
+    } else {
+        guard
+    };
     // The stagger clip steps back on one heel and rocks the chest away.
     let rise = (SHIELD - q.shield) as f32;
     let press = ease(2., 10., rise)
@@ -401,16 +412,11 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             ("walk", h.phase * 60., h.speed / crate::hunt::WALK),
             ease(0., 1.4, h.speed),
         ),
-        Beat::Hunt => fade(
-            idle,
-            ("ash-rush", h.phase * 60., h.speed / crate::hunt::RUN),
-            ease(0., 3.2, h.speed),
-        ),
-        Beat::Paw => fade(
-            idle,
-            ("ash-rush", 0., 0.),
-            ease(3., crate::quest::WINDUP as f32 - 6., f),
-        ),
+        Beat::Hunt => fade(guard, run, ease(0., 3.2, h.speed)),
+        Beat::Paw => {
+            let rate = 56. / crate::quest::WINDUP as f32;
+            fade(plant, ("ash-launch", f * rate, rate), ease(0., 6., f))
+        }
         Beat::Rush => {
             let speed = crate::quest::RUSH_STEP * 60. / crate::hunt::RUN;
             one(("ash-rush", h.phase * 60., speed))
@@ -421,18 +427,22 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             press * ease(0.55, 0.75, f / windup) * ease(1., 0.82, f / windup),
         ),
         Beat::Coil => fade(
-            idle,
+            plant,
             (swipe, 18. * ease(0., windup, f), 0.),
-            ease(0., windup * 0.61, f),
+            ease(0., 7., f),
         ),
         Beat::Sweep => one((swipe, 18. + f, if h.pause > 0 { 0. } else { 1. })),
         Beat::Tired if h.recover => fade((swipe, (48. + f).min(56.), 1.), idle, ease(2., 11., f)),
         Beat::Tired if press > 0. && q.parry == 0 => fade(spent, rocked, press),
-        Beat::Tired => one((
-            "stagger",
-            21. + 1.8 * exact_game_core::math::sin(f * 0.069),
-            0.,
-        )),
+        Beat::Tired => fade(
+            (run.0, run.1, 0.),
+            (
+                "stagger",
+                21. + 1.8 * exact_game_core::math::sin(f * 0.069),
+                0.,
+            ),
+            ease(0., 5., f),
+        ),
         Beat::Open => one((
             "stagger",
             21. - 11. * ease(0., 30., f) + 1.3 * exact_game_core::math::sin(q.water_time() * 5.52),

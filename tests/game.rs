@@ -152,7 +152,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0xf38d92482ce95d70, 0xef465e07b8fccfc3))
+        .expect(pin(0xb7ad9c46ad7b3d8b, 0xef465e07b8fccfc3))
 }
 #[test]
 fn the_walk_matches_its_pins() {
