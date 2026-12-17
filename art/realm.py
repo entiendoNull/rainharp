@@ -630,45 +630,9 @@ def grass():
             ix.extend((i, i + 1, i + 2))
 
 
-def spillway(path, x):
-    # The west sill empties into the deep side of the ford, clear of the trail.
-    basin, centre, _, _, level = POOLS[0]
-    y = centre + 2.15
-    lip = x - 3.64
-    top = 28.56
-    width = 1.18
-    path.with_name("spillway.wgsl").write_text(
-        f"const rh_lip = vec3f({lip:.3f}, {top:.3f}, {-y:.3f});\n"
-        f"const rh_impact = vec3f({basin:.3f}, {level:.6f}, {-y:.3f});\n"
-        f"const rh_sill = {width:.3f};\n"
-    )
-
-    # A cantilevered trough with a rolled rim and a pair of curved corbels.
-    rows = []
-    for dx, w, depth in [(0, width, .22), (.16, width, .38), (.9, 1.37, .7), (2.1, 1.46, 1.)]:
-        rows.append([(lip + dx, y + z, top + h) for z, h in [
-            (-w - .13, -depth), (w + .13, -depth), (w + .21, -.12),
-            (w + .20, .35), (w, .35), (w, -.06), (-w, -.06),
-            (-w, .35), (-w - .20, .35), (-w - .21, -.12)
-        ]])
-    grid("stone", rows, ivory)
-    sill = rows[0]
-    for face in [(0, 9, 2, 1), (2, 5, 4, 3), (9, 8, 7, 6), (9, 6, 5, 2)]:
-        patch("stone", [sill[i] for i in face], ivory)
-    tube("trim", [*sill, sill[0]], .06, gold, 8)
-    for side in (-1, 1):
-        p = (lip, y + side * (width + .1), top)
-        tube("trim", [row[3 if side > 0 else 8] for row in rows], .07, gold, 8)
-        rib = [(.15, 0, -.2), (1.28, 0, -.53), (1.54, 0, -2.37)]
-        curve("stone", [add(p, d) for d in rib], .18, ivory, 8, 12)
-        orb("trim", add(p, (0, 0, .35)), .15, gold, 10, z=1.6)
-    return y, width + .24
-
-
-def aqueduct(blocks, path):
+def aqueduct(blocks):
     group("Field of strings")
     x = 305.8
-    outlet, half = spillway(path, x)
     for j in range(-4, 4):
         y = 3 + j * 42 + 21
         p = (x, y, 0)
@@ -698,11 +662,7 @@ def aqueduct(blocks, path):
                                        (-.36,.14,"trim",bronze)]:
                 tube(mat, [add(p,(sign*2.18,b,h+dz)) for b,h in arch],r,shade,7)
             for h,r,shade in [(27.3,.28,slate),(28.1,.42,ivory),(28.72,.16,gold)]:
-                edges = [(-21, 21)]
-                if j == 0 and sign == -1 and h > 28:
-                    edges = [(-21, outlet - y - half), (outlet - y + half, 21)]
-                for edge in edges:
-                    tube("stone", [add(p, (sign*2.16, k, h)) for k in edge], r, shade, 7)
+                tube("stone",[add(p,(sign*2.16,k,h)) for k in (-21,21)],r,shade,7)
             for side in (-1,1):
                 for i in range(4):
                     b=side*(11.2+2.28*i)
@@ -1066,7 +1026,7 @@ def build(file):
     margins()
     group("@spray")
     orb("droplet", (0, 0, 0), 1, (0.62, 0.83, 0.93), 6)
-    aqueduct(blocks, path)
+    aqueduct(blocks)
     herons()
     grass()
     # Individual groups pivot around a buried crown at close range.

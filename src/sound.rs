@@ -23,7 +23,6 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     };
     let space = 1. - 0.62 * hit.max(surge);
     let gains = music(s);
-    let falls = (s.position - exact_game_core::math::Vec3::new(300., 1.17, -3.)).length_squared();
     for (name, gain) in crate::score::STEMS.into_iter().zip(gains) {
         out.instance(name)
             .look(Voice::new(SoundId::named(name)).gain(
@@ -37,10 +36,8 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     for (name, gain) in [
         (
             "spill",
-            space
-                * ((0.105 - s.position.z * 0.004).max(0.)
-                    / (1. + 0.0018 * s.position.x * s.position.x)
-                    + 0.22 / (1. + 0.004 * falls)),
+            space * (0.105 - s.position.z * 0.004).max(0.)
+                / (1. + 0.0018 * s.position.x * s.position.x),
         ),
         ("coals", 0.165 / (1. + d * d * 0.44)),
     ] {
