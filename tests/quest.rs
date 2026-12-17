@@ -291,6 +291,31 @@ fn check_finisher(s: &Walk, until_hit: i64) {
 }
 
 #[test]
+fn the_showcase_reaches_the_finisher_and_returns_to_rowan() {
+    use rainharp::{quest::Action, traveller::motion};
+    let mut strokes = 0;
+    replay(include_str!("showcase.input"), 4100, |t, s| {
+        if t >= 1600 {
+            assert!(s.quest.hidden && s.quest.life > 0 && s.quest.retry == 0);
+        }
+        let (_, clip, _, frame) = motion(&s);
+        if clip == "stroke-right" && frame == 1. {
+            strokes += 1;
+        }
+        match t {
+            1660 => assert!(s.riding() && s.realm.flight > 0),
+            2040 => assert!(s.rowan.seat > 0 && !s.rowan.mounted),
+            2235 => assert!(s.quest.parry > 0),
+            2461 => assert!(s.quest.action == Action::Spin && s.pack.xp == 50),
+            3840 => assert!(clip == "stroke-right" && s.quest.equip == 0 && s.portrait == 1.),
+            3990 => assert!(clip == "hero-gait" && s.gait < 0.03),
+            _ => {}
+        }
+    });
+    assert_eq!(strokes, 1);
+}
+
+#[test]
 fn the_native_keys_and_mouse_play_the_entire_encounter() {
     use rainharp::{
         quest::{Action, Stage},
