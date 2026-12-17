@@ -939,7 +939,7 @@ def build(file):
         silver_fir(j)
     margins()
     group("@spray")
-    orb("stone", (0, 0, 0), 1, (0.58, 0.81, 0.82), 5)
+    orb("droplet", (0, 0, 0), 1, (0.62, 0.83, 0.93), 6)
     grass()
     # Individual groups pivot around a buried crown at close range.
     group("@tuft")

@@ -34,23 +34,40 @@ pub fn parts(s: &Walk, mut add: impl FnMut(&'static str, usize, Pose)) {
     let t = s.ticks as f32 / 60.;
     s.tack(&mut add);
     for (i, [x, z, age, power]) in s.realm.rings.into_iter().enumerate() {
-        if power == 0. || age >= 0.41 {
+        let hoof = power > 0.9;
+        if power == 0. || age >= if hoof { 0.72 } else { 0.4 } {
             continue;
         }
         let Some(y) = crate::realm::waterline(Vec3::new(x, 0., z)) else {
             continue;
         };
-        for j in 0..13 {
-            let k = (i * 13 + j) as f32;
-            let h = age * ((1.5 + 0.58 * sin(k * 7.37)) * power - 4.9 * age);
+        let count = if hoof { 48 } else { 15 };
+        for j in 0..count {
+            let k = (i * 48 + j) as f32;
+            let a = k * 2.3999;
+            let vertical = if hoof {
+                2.65 + 0.86 * sin(k * 7.37)
+            } else {
+                1.33 + 0.57 * sin(k * 7.37)
+            };
+            let h = age * (vertical - 4.9 * age);
             if h < 0. {
                 continue;
             }
-            let a = k * 2.3999;
-            let r = 0.052 + age * (1.02 + 0.46 * cos(k * 8.34));
-            let mut drop = at(Vec3::new(x + r * cos(a), y + h, z + r * sin(a)), yaw(a));
-            drop.scale = Vec3::new(0.013, 0.023, 0.013) * power * (1. - age * 1.65);
-            add("@spray", i * 13 + j, drop);
+            let radial = if hoof { 2.27 } else { 1.12 } + 0.58 * cos(k * 8.34);
+            let dir = Vec3::new(cos(a), 0., sin(a));
+            let outward = dir * (0.035 + radial * age);
+            let mut drop = at(
+                Vec3::new(x, y + h, z) + outward,
+                Quat::from_axis_angle(
+                    Vec3::Y.cross(dir),
+                    exact_game_core::math::atan2(radial, vertical - 9.8 * age),
+                ),
+            );
+            let size =
+                (0.017 + 0.009 * cos(34.56 * k)) * power * ease((vertical / 4.9 - age) / 0.28);
+            drop.scale = Vec3::new(1., 1.4 + 2.7 * ease(1. - age * 4.), 1.) * size;
+            add("@spray", i * 48 + j, drop);
         }
     }
     if s.position.x < 55. && s.position.z < -17. {

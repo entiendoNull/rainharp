@@ -222,6 +222,19 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         c=mix(c,vec3f(.49,.42,.34),haze*Smoke*.46);
     }
     }
+    // A fan of broken light between the dark trunks at the exit.
+    if(eye.x>128. && eye.x<205. && ray.x>.07){
+        let pasture=smoothstep(128.,162.,eye.x)*(1.-smoothstep(179.,202.,eye.x));
+        var haze=0.;
+        for(var i=0;i<8;i++){
+            let at=eye+ray*(3.+3.45*f32(i));
+            let canopy=at.zy+vec2f(.44,.55)*(at.x-180.);
+            let beam=sin(.96*canopy.x-.47*canopy.y+.17*t)+.56*cos(2.1*canopy.x+.38*canopy.y-.23*t);
+            haze+=smoothstep(.2,1.42,beam)*smoothstep(163.,177.,at.x)
+                *(1.-smoothstep(181.,189.,at.x))*smoothstep(0.,2.8,dist-(3.+3.45*f32(i)));
+        }
+        c+=vec3f(.048,.038,.023)*haze*pasture*pow(max(0.,ray.x),3.);
+    }
     if(eye.x>165.){
         let outside=smoothstep(165.,207.,eye.x);
         let sunward=max(0.,dot(ray,normalize(vec3f(.89,.41,-.24))));

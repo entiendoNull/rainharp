@@ -394,6 +394,11 @@ fn material(kind: &str) -> Material {
             .rim(0.19),
         "bud" => m.casts(false).emissive([10200., 110000., 21000.]),
         "vein" => m.casts(false).emissive([102000., 27800., 5400.]),
+        "droplet" => m
+            .casts(false)
+            .roughness(0.13)
+            .rim(0.5)
+            .emissive([8900., 15800., 18300.]),
         "spray" => m.casts(false).emissive([20600., 86400., 115000.]),
         "silk" => m
             .translucency(0.48)
@@ -886,8 +891,8 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
         }
         view.post(
             ContactShadows::sun([d.x, d.y, d.z])
-                .strength(0.48)
-                .max_distance(0.55),
+                .strength(0.61)
+                .max_distance(0.66),
         );
     }
     view.post(look.grade);

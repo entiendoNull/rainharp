@@ -256,6 +256,14 @@ impl Walk {
         self.portrait += (inspect - self.portrait).clamp(-0.035, 0.035);
         self.arm_length = self.camera_arm().4.min(self.arm_length + 0.036);
     }
+    // Settle nearer the saddle on approach, then open out into daylight.
+    fn ford(&self) -> f32 {
+        if self.quest.steady || !self.rowan.mounted {
+            return 0.;
+        }
+        let d = (self.position.x - quest::COURT.x).abs();
+        self.seated() * ward::ease((22. - d) / 15.) * ward::ease(self.gait / 8.)
+    }
     fn camera_arm(&self) -> (Vec3, Vec3, Vec3, Vec3, f32) {
         let q = self.quest;
         let close = q.focus * (1. - self.portrait);
@@ -322,13 +330,14 @@ impl Walk {
         let hands = overhead
             * ward::ease((q.pose_frame() - 23.) / 13.)
             * ward::ease((48. - q.pose_frame()) / 10.);
-        let height = 1.95 + 0.35 * seat - 0.574 * close - 0.08 * a - 0.15 * finish;
+        let height =
+            1.95 + 0.35 * seat - 0.31 * self.ford() - 0.574 * close - 0.08 * a - 0.15 * finish;
         let pivot =
             self.position + Vec3::Y * (height + 0.39 * push + 0.21 * overhead + 0.28 * hands);
         let shoulder = 0.80 + 0.17 * close - 0.95 * a - turn - 0.10 * overhead;
         let arm = side * shoulder + relative * (0.49 * a)
             - line
-                * (4.5 + 2.7 * seat - 0.94 * close
+                * (4.5 + 2.7 * seat - 1.28 * self.ford() - 0.94 * close
                     + 0.32 * dodge
                     + 0.37 * recoil
                     + 0.28 * a

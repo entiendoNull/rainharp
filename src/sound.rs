@@ -73,7 +73,8 @@ impl Walk {
                 (true, "grass") => 0.65,
                 (true, "dirt") => 0.82,
                 (_, "ice") => 0.79,
-                (_, "water") => 1.14,
+                (true, "water") => 1.68,
+                (false, "water") => 1.14,
                 _ => 1.,
             };
         let leg = if hoof { "hoof" } else { "boot" };

@@ -25,7 +25,9 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let v=r-(.065+age*(1.71-.41*age))*step.w;
         let life=step.w*(1.-smoothstep(.19,1.19,age));
         rings+=life*cos(61.*v)*exp(-abs(v)*12.);
-        spray+=life*smoothstep(.28,.79,fine)*exp(-abs(v+.04)*15.-age*4.7);
+        let crown=abs(v+.04+.066*(fine-.5));
+        let froth=smoothstep(.23,.72,fine)*exp(-age*3.8);
+        spray+=life*froth*(1.54*exp(-crown*9.)+.52*exp(-r*1.6));
     }
     let sun=normalize(vec3f(.68,.82,-.56));
     let water=rh_puddle(normalize(ray),sun,hit+vec3f(0.,.042,.029)*rings,t,d,colour.rgb,m,size,eye);
