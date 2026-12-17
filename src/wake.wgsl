@@ -54,6 +54,8 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
         let bent=textureLoad(post_colour,src,0).rgb;
         c=mix(c,bent,clamp(wind+.68*dust,0.,.88));
         c=mix(c,vec3f(.7,.74,.72),.115*wind+.23*rim);
+        let glint=exp(-abs(age)*.35)*smoothstep(.54,1.22,rim);
+        c+=vec3f(.41,.84,1.12)*glint;
         c=mix(c,vec3f(.42,.287,.145),dust*.33);
     }
     return vec4f(c,colour.a);

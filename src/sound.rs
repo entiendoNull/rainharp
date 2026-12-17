@@ -2,6 +2,15 @@ use crate::Walk;
 use exact_game_audio::{Gain, Pitch, SoundId, Voice};
 use exact_game_core::{GlobalOut, World};
 
+// Leave the beat running and clear a short space for the descending blade.
+fn drum_level(q: crate::quest::Quest) -> f32 {
+    if !q.finishing() {
+        return 1.;
+    }
+    let left = q.contact_frame() as f32 - q.pose_frame();
+    1. - 0.62 * crate::ward::ease((24. - left) / 10.) * crate::ward::ease(left / 4.)
+}
+
 pub fn ambience(s: &Walk, out: &mut GlobalOut) {
     let d = (s.position - exact_game_core::math::Vec3::new(-2.55, 0., -3.35)).length();
     let q = s.quest;
@@ -18,7 +27,7 @@ pub fn ambience(s: &Walk, out: &mut GlobalOut) {
         out.instance(name)
             .look(Voice::new(SoundId::named(name)).gain(
                 gain * (if name == "combat" {
-                    1.04 + 0.20 * space
+                    (1.04 + 0.20 * space) * drum_level(q)
                 } else {
                     space
                 }) * (s.ticks as f32 / 96.).min(1.),
@@ -112,12 +121,22 @@ pub fn bank() -> exact_game_audio::Audio {
     while !bank_data.is_empty() {
         let name = std::str::from_utf8(&bank_data[..12]).unwrap().trim_end();
         let size = u32::from_le_bytes(bank_data[12..16].try_into().unwrap()) as usize * 2;
-        let samples: Vec<_> = bank_data[16..16 + size]
+        let mut samples: Vec<_> = bank_data[16..16 + size]
             .as_chunks::<2>()
             .0
             .iter()
             .map(|p| i16::from_le_bytes(*p))
             .collect();
+        if name.starts_with("crush") {
+            // Reinforce the existing contact, including harmonics audible on small speakers.
+            for (i, sample) in samples.iter_mut().take(9600).enumerate() {
+                let t = i as f32 / 24000.;
+                let phase = TAU * 52. * t + 8.6 * (1. - (-63. * t).exp());
+                let body = phase.sin() + 0.52 * (phase * 2.).sin() + 0.31 * (phase * 3.03).sin();
+                let pulse = body * (1. - (-1100. * t).exp()) * (-13. * t).exp();
+                *sample = (*sample as f32 * 0.89 + 10600. * pulse) as i16;
+            }
+        }
         bank = bank.sound(name, Source::Samples(Samples::mono(24000, samples)));
         bank_data = &bank_data[16 + size..];
     }
@@ -198,4 +217,19 @@ pub fn bank() -> exact_game_audio::Audio {
         bank = bank.sound(name, Source::Samples(Samples::stereo(hz, samples)));
     }
     bank
+}
+
+#[test]
+fn the_drums_return_on_the_damage_frame() {
+    for action in [crate::quest::Action::Spin, crate::quest::Action::Finish] {
+        let mut q = crate::quest::Quest {
+            action,
+            ..Default::default()
+        };
+        assert_eq!(drum_level(q), 1.);
+        q.frame = q.contact_frame() - 9;
+        assert!(drum_level(q) < 0.5);
+        q.frame = q.contact_frame();
+        assert_eq!(drum_level(q), 1.);
+    }
 }

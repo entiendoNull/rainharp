@@ -439,9 +439,19 @@ impl Walk {
         if kick > 0. {
             let time = (quest::KICK - self.quest.jolt) as f32;
             let up = side.cross(line);
-            let lateral = self.quest.direction * 0.012 * cos(time * 0.91);
-            line = (line + (side * lateral + up * (0.018 * cos(time * 1.35))) * kick * kick)
-                .normalize_or_zero();
+            let struck = self.quest.hurt > 30;
+            let lateral = self.quest.direction
+                * if struck {
+                    0.027 * cos(time * 0.35)
+                } else {
+                    0.012 * cos(time * 0.91)
+                };
+            let pitch = if struck {
+                0.029 * cos(time * 0.39)
+            } else {
+                0.018 * cos(time * 1.35)
+            };
+            line = (line + (side * lateral + up * pitch) * kick * kick).normalize_or_zero();
             side = line.cross(Vec3::Y).normalize_or_zero();
         }
         let len = self.arm_length.min(limit);

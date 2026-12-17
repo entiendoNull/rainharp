@@ -276,11 +276,16 @@ impl Hunter {
                     .life
                     .saturating_sub(if rush || mountain(id) { 3 } else { 2 });
                 q.hurt = 47;
-                q.impact(
-                    if rush { 1. } else { 0.79 },
-                    if self.reverse { -1. } else { 1. },
-                );
-                self.pause = if rush { 3 } else { 2 };
+                // Push along the rushing shoulder, or across the arc of the claw.
+                let side = if rush {
+                    forward(self.facing).dot(crate::right(q.facing))
+                } else if self.reverse {
+                    -1.
+                } else {
+                    1.
+                };
+                q.impact(if rush { 1.18 } else { 0.96 }, side);
+                self.pause = if rush { 4 } else { 3 };
                 cues.push("crush");
             }
         }
