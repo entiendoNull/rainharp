@@ -57,6 +57,60 @@ fn the_mouse_pitch_is_reversed_and_the_arrow_keys_are_unchanged() {
     assert!(state(&s).pitch > 0.15);
 }
 #[test]
+fn hiding_prompts_keeps_the_split_hud_through_the_ride() {
+    use exact_game_2d::{HudSprite, Region};
+    use exact_game_core::{Settings, Size, View, ViewId};
+    let mut view = View::new(
+        ViewId(0),
+        Size {
+            width: 1920.,
+            height: 1080.,
+        },
+        1.,
+    )
+    .lit();
+    let mut check = |sim: &Sim, prompts| {
+        sim.view(&mut view, &Settings::default());
+        let visible = |u: u32, v: u32| {
+            view.looks().instances::<HudSprite>().any(|(_, sprite)| {
+                matches!(sprite.region, Region::Rect { x, y, .. } if x == 1024 + u && y == v)
+                    && sprite.tint[3] > 0
+            })
+        };
+        assert!(visible(0, 224), "XP at {:?}", sim.tick());
+        assert!(visible(0, 0) && visible(384, 0), "life and mana");
+        for i in 0..4 {
+            assert!(
+                visible(88 * i, 336) && visible(527 + 59 * i, 230),
+                "spell and key {i}"
+            );
+        }
+        assert_eq!(visible(360, 231), prompts);
+    };
+    let mut sim = begin();
+    check(&sim, true);
+    hold(&mut sim, "right", 522);
+    sim.step(30);
+    assert!(state(&sim).can_mount());
+    hold(&mut sim, "hide", 1);
+    check(&sim, false);
+    hold(&mut sim, "use", 2);
+    sim.step(70);
+    assert!(state(&sim).riding());
+    check(&sim, false);
+    sim.step(94);
+    hold(&mut sim, "right", 110);
+    assert_eq!(state(&sim).seated(), 1.);
+    check(&sim, false);
+    hold(&mut sim, "hide", 1);
+    check(&sim, true);
+    hold(&mut sim, "use", 2);
+    sim.step(150);
+    assert!(!state(&sim).riding());
+    check(&sim, true);
+}
+
+#[test]
 fn the_market_is_peaceful_and_has_room_to_explore_both_sides() {
     let mut s = begin();
     hold(&mut s, "right", 586);

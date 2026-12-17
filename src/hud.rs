@@ -187,16 +187,6 @@ fn split(s: &Walk, p: &mut Page, w: f32, h: f32) {
         true,
     );
     meter(p, 0, 121., 69., s.pack.xp as f32 / total as f32);
-    p.art([360, 231, 168, 67], [w - 201., 24.], 1., WHITE, 1);
-    if !q.controls && (s.can_mount() || s.rowan.seat == crate::ride::SWING) {
-        let prompt = if s.can_mount() {
-            "E   Mount Rowan"
-        } else {
-            "E   Dismount"
-        };
-        p.shade(w - 138., 113., 285., 70.);
-        p.text(prompt, w - 138., 121., 23., IVORY, true, true);
-    }
     let top = h - 276.;
     for i in 0..2 {
         let left = i == 0;
@@ -298,6 +288,19 @@ fn split(s: &Walk, p: &mut Page, w: f32, h: f32) {
     }
 }
 
+fn prompts(s: &Walk, p: &mut Page, w: f32) {
+    p.art([360, 231, 168, 67], [w - 201., 24.], 1., WHITE, 1);
+    let prompt = if s.can_mount() {
+        "E   Mount Rowan"
+    } else if s.rowan.seat == crate::ride::SWING {
+        "E   Dismount"
+    } else {
+        return;
+    };
+    p.shade(w - 138., 113., 285., 70.);
+    p.text(prompt, w - 138., 121., 23., IVORY, true, true);
+}
+
 const SPELLS: [&str; 4] = ["Upwell", "Veil", "Sunburst", "Renewal"];
 fn combat_feedback(s: &Walk, p: &mut Page, w: f32, h: f32) {
     let cam = s.camera().pose;
@@ -372,9 +375,6 @@ fn combat_feedback(s: &Walk, p: &mut Page, w: f32, h: f32) {
 }
 pub fn draw(s: &Walk, view: &mut ViewTick) {
     let q = &s.quest;
-    if q.hidden {
-        return;
-    }
     let dims = view.size_points();
     let scale = (dims.width / 1024.).min(dims.height / 575.);
     let w = dims.width / scale;
@@ -384,6 +384,9 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
     let factor = 1024. / 1920.;
     p.scale = scale * factor;
     split(s, &mut p, w / factor, h / factor);
+    if !q.hidden && !q.controls {
+        prompts(s, &mut p, w / factor);
+    }
     p.scale = scale;
     let base = h - 104.;
     if !q.controls {
@@ -484,10 +487,14 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         } else {
             "Left click to cast"
         };
-        format!(
-            "{}     {hint}     Right click to cancel",
-            SPELLS[q.selected.max(1) as usize - 1]
-        )
+        let spell = SPELLS[q.selected.max(1) as usize - 1];
+        if !q.hidden {
+            format!("{spell}     {hint}     Right click to cancel")
+        } else if q.pending > 0 {
+            format!("{spell}     {hint}")
+        } else {
+            String::new()
+        }
     } else if q.retry > 0 {
         "You return to the last safe crossing".into()
     } else if q.miss > 0 {
@@ -515,7 +522,6 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             ("2    Renewal", "Recover up to three health"),
             ("3    Upwell", "Stagger a target within 20 m"),
             ("4    Sunburst", "Blast a group within 15 m"),
-            ("P    V    H", "Hide HUD     Steady camera     Close help"),
         ]
         .into_iter()
         .enumerate()
@@ -523,6 +529,15 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
             let ty = y + 66. + i as f32 * 23.4;
             p.text(a, x - 205., ty, 13., GOLD, false, true);
             p.text(b, x - 75., ty, 12., IVORY, false, true);
+        }
+        p.rect(x - 205., y + 267., 410., 1., [138, 106, 65, 190], 2);
+        for (offset, key, label) in [
+            (-205., "P", "Toggle hints"),
+            (-75., "V", "Steady camera"),
+            (94., "H", "Close help"),
+        ] {
+            p.text(key, x + offset, y + 293., 13., GOLD, false, true);
+            p.text(label, x + offset + 20., y + 293., 12., IVORY, false, true);
         }
     }
 }
