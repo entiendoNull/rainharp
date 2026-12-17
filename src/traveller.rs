@@ -742,8 +742,39 @@ mod tests {
         assert!(checked >= 5, "only {checked} samples");
     }
 
+    // Sample the final blended rig, including the independent spell and
+    // stride clocks. These are the braid centres at the collar, lower gold
+    // band and tip in Braid.2 bind space (art/traveller.py).
+    fn braid_clearance() -> impl Fn(&dyn Fn(u32, Vec3) -> Vec3, u32) {
+        let braid = joint("Braid.2");
+        let chest = joint("Chest");
+        let panel = joint("Cape.L.0");
+        let blade = joint("Dawn");
+        move |at, tick| {
+            let collar = at(braid, Vec3::new(0.013, 0.004, 0.027));
+            let band = at(braid, Vec3::new(0.019, -0.145, -0.021));
+            let tip = at(braid, Vec3::new(0.023, -0.224, -0.044));
+            let depth = |node, p: Vec3| {
+                let origin = at(node, Vec3::ZERO);
+                let back = origin - at(node, Vec3::Z);
+                (p - origin).dot(back) / back.dot(back)
+            };
+            assert!(depth(chest, collar) > 0.21, "braid in collar at {tick}");
+            let grip = at(blade, Vec3::ZERO);
+            let axis = at(blade, Vec3::Z) - grip;
+            for (p, clearance) in [(band, 0.065), (tip, 0.05)] {
+                assert!(depth(panel, p) > 0.06, "braid in cape at {tick}");
+                let along = -depth(blade, p);
+                let nearest = grip + axis * along.clamp(0.19, 1.14);
+                let gap = (p - nearest).length() / axis.length();
+                assert!(gap > clearance, "braid to blade {gap} m at {tick}");
+            }
+        }
+    }
+
     #[test]
     fn the_rider_keeps_contact_while_the_free_hem_catches_the_wind() {
+        let check_braid = braid_clearance();
         let fold = joint("Cape.R.3");
         let corner = joint("Corner.R");
         let mut previous = Vec3::ZERO;
@@ -807,6 +838,7 @@ mod tests {
                         .point(v),
                 )
             };
+            check_braid(&at, s.ticks);
             // Compare the embroidered corner with the same point carried
             // by the parent alone. Subtract the horse and rider motion.
             let shift = at(corner, Vec3::new(-0.051, -0.129, 0.011))
@@ -887,6 +919,7 @@ mod tests {
 
     #[test]
     fn dawn_tracks_the_catch_and_each_glove_and_only_casts_emit_water() {
+        let check_braid = braid_clearance();
         let mut sim = Sim::new::<TheGame>(
             Args {
                 fight_test: true,
@@ -932,6 +965,7 @@ mod tests {
                     .unwrap()
                     .point(p)
             };
+            check_braid(&at, s.ticks);
             let palm = at(wrist, Vec3::new(0., -0.064, 0.012));
             let grip = at(blade, Vec3::ZERO);
             if s.quest.shoving() && s.quest.shield > SHIELD - 14 {
@@ -1010,6 +1044,7 @@ mod tests {
 
     #[test]
     fn drawing_and_casting_keep_the_boot_track_and_the_spell_in_the_palm() {
+        let check_braid = braid_clearance();
         let boot = joint("Boot.R");
         let wrist = joint("Wrist.R");
         let blade = joint("Dawn");
@@ -1070,6 +1105,7 @@ mod tests {
                         .unwrap()
                         .point(p)
                 };
+                check_braid(&at, s.ticks);
                 if cast {
                     let grip = at(wrist, Vec3::new(0., -0.064, 0.012));
                     let prev = previous.replace(grip).unwrap_or(grip);

@@ -214,6 +214,18 @@ def moving_cast(bare, held, draw_keys, strides):
             for i, frame in enumerate(take):
                 w = smooth(i / 9) * smooth((38 - i) / 10)
                 frame[1:15] = mix(start, R.from_quat(frame[1:15]), w).as_quat()
+                # Once the glove takes the sword, follow the draw around
+                # the head before blending into the cast. A direct blend
+                # sweeps the blade across the nape. Retrace on recovery.
+                t = min(i, 38 - i)
+                if 22 <= key < 43 and t < 16:
+                    phase = key + (43 - key) * smooth(t / 14)
+                    k = int(phase)
+                    arms = R.from_quat(draw_keys[k : k + 2, 6:9].reshape(-1, 4))
+                    reach = mix(arms[:3], arms[3:], phase - k)
+                    frame[6:9] = mix(
+                        reach, R.from_quat(frame[6:9]), smooth((t - 10) / 6)
+                    ).as_quat()
         grip, _ = palm(roots, take)
         tracks.append(R.from_quat(take[:, 0]).inv().apply(grip - roots))
         blade = stowed(roots, take, "hero-jog") if key < 22 else held_keys(len(take))
@@ -476,6 +488,10 @@ def draw(start, end):
         rot[1] = rot[1] * angles(14 * turn, -5 * turn)
         rot[2] = rot[2] * angles(-11 * turn, 4 * turn)
         rot[6:9] = R.from_rotvec(curve(i))
+        # Open the shoulder after releasing the catch. The blade must clear
+        # the plait even when the running cape lifts it away from the back.
+        arc = smooth((i - 24) / 6) * smooth((36 - i) / 5)
+        rot[6] = angles(20 * arc, 0) * rot[6]
         roots.append(root)
         q.append(rot.as_quat())
     roots, q = map(np.array, (roots, q))

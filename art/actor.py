@@ -4,6 +4,7 @@ import json
 import struct
 from pathlib import Path
 
+import braid
 import hem
 import numpy as np
 from dawn import GRIP, takes
@@ -143,6 +144,8 @@ def write(parts, path, clips=None, rig=None):
         upper = name.startswith(("unsling-", "cast-"))
         lower = name.startswith(("legs-", "stride-"))
         casting = name.startswith(("cast-", "stride-"))
+        if fingers and not lower:
+            rotations = braid.drape(name, rotations)
         if not upper:
             keys(0, "translation", roots, "VEC3")
         if name in ("rest", "dawn-rest"):
@@ -158,8 +161,8 @@ def write(parts, path, clips=None, rig=None):
                     "VEC3",
                 )
         for node, values in enumerate(rotations.transpose(1, 0, 2)):
-            # Keep the hem and braid in phase with each moving spell's footfalls.
-            stride = node in (0, 3, 4, 5, 9, 10, 11) or (casting and node >= 15)
+            # The cape follows the stride. The braid follows the head and sword.
+            stride = node in (0, 3, 4, 5, 9, 10, 11) or (casting and 15 <= node < 23)
             if (upper and stride) or (lower and not stride):
                 continue
             keys(node, "rotation", values, "VEC4")

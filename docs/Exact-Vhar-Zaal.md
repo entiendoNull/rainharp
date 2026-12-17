@@ -77,6 +77,8 @@ Two additions to Exact’s inspection tools would help here.
 - Show the active foot contact, the selected material and the playing sound in the same frame. The old pass played the stone sample anywhere above 51 metres, including the dirt trail. `./game test basin_footsteps` checks the same points with boots and hooves.
 - Draw a socket’s path between ticks over a gameplay frame, with markers where playback pauses. The tip travels about 60 cm in a single tick near the centre of a cut. Rainharp samples four intervals along that motion and checks the edge from the collar to the tip. `./game test guards_cut` covers both cuts, three lengths, dodges, blocks and misses.
 
+**Show which clip drives each joint.** Run `./game test drawing_and_casting` to interrupt a moving draw. The stride and the spell advance on separate clocks. The braid used to follow the stride while its parent followed the spell. Both clips looked plausible alone. A joint inspector showing the contributing clips and their sample times along the parent chain would have exposed the mismatch. Rainharp now samples the blended pose with `AnimationState::node` and checks the braid against the collar, the cape panel and the blade segment.
+
 ## Verify the next Exact revision
 
 Moving the revised region from `b83ce64a37` to `d3f470726c` preserved all 1,350,400 stereo sample frames byte for byte. Of 844 decoded H.264 frames, 843 matched exactly. At zero-based frame 152 the mean absolute RGB difference was 0.113 on a 0–255 scale. Direct, uncompressed 1920×1080 captures at the corresponding tick 306 and at tick 738 matched pixel for pixel. Compare raw captures before attributing an encoded difference to the renderer.
