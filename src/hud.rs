@@ -393,7 +393,7 @@ pub fn draw(s: &Walk, view: &mut ViewTick) {
         combat_feedback(s, &mut p, w, h);
     }
     let stamp = s.realm.banner;
-    if stamp > 0 && !q.controls && !q.aimed {
+    if stamp > 0 && !q.hidden && !q.controls && !q.aimed {
         let age = 246 - stamp;
         let (id, caption, t, span) = if age < 94 {
             (s.realm.from, "L E A V I N G", age, 94)

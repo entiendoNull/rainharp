@@ -86,6 +86,9 @@ fn hiding_prompts_keeps_the_split_hud_through_the_ride() {
             );
         }
         assert_eq!(visible(360, 231), prompts);
+        if (171..220).contains(&state(sim).realm.banner) {
+            assert_eq!(visible(0, 464), prompts, "departure banner");
+        }
     };
     let mut sim = begin();
     check(&sim, true);
@@ -99,7 +102,12 @@ fn hiding_prompts_keeps_the_split_hud_through_the_ride() {
     assert!(state(&sim).riding());
     check(&sim, false);
     sim.step(94);
-    hold(&mut sim, "right", 110);
+    hold(&mut sim, "right", 1665);
+    assert!(
+        (171..220).contains(&state(&sim).realm.banner),
+        "{:?}",
+        state(&sim).realm.banner
+    );
     assert_eq!(state(&sim).seated(), 1.);
     check(&sim, false);
     hold(&mut sim, "hide", 1);
