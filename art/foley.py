@@ -142,6 +142,43 @@ def creature(name, j):
     return a.print(0.15, 0.16)
 
 
+def tack(name, j):
+    a = Take(0.52, 740 + j)
+    t = a.t
+    if name == "stirrup":
+        a.air(110, 475, 0.21, 0.012, 0.004, 0.031)
+        a.air(1200, 6700, 0.09, 0.007, 0.001, 0.017)
+        for hz, decay in [(852, 0.061), (1735, 0.043), (3492, 0.021)]:
+            a.mix += (
+                0.096
+                * np.sin(t * np.pi * 2 * hz * (1 + j * 0.027))
+                * np.exp(-t / decay)
+            )
+    elif name == "saddle":
+        # Stick and slip in the loaded leather. The pitch falls as the
+        # strap stretches and the individual pulses spread out.
+        a.air(100, 403, 0.096, 0.073, 0.028, 0.095)
+        a.air(540, 1470, 0.041, 0.16, 0.067, 0.067)
+        for start, span in [(0.01, 0.114), (0.157, 0.153)]:
+            at = start
+            while at < start + span:
+                u = (at - start) / span
+                a.air(
+                    270 - u * 105,
+                    694 + j * 41,
+                    0.31 * np.sin(u * np.pi),
+                    at,
+                    0.001,
+                    0.005,
+                )
+                at += (0.004 + u * 0.008) * a.rng.uniform(0.76, 1.28)
+    else:
+        a.air(390, 1810, 0.14, 0.103, 0.041, 0.074)
+        a.air(1600, 4700, 0.074, 0.208 + j * 0.014, 0.06, 0.05)
+        a.grit(38, 0.074, 0.29)
+    return a.print(0.104)
+
+
 def blow(name, j):
     if name in ("snarl", "lunge", "tread"):
         return creature(name, j)
@@ -218,6 +255,9 @@ if __name__ == "__main__":
             "armor",
             "block",
             "clash",
+            "stirrup",
+            "saddle",
+            "rustle",
         ] + [
             leg + surface
             for leg in ("boot", "hoof")
@@ -227,6 +267,8 @@ if __name__ == "__main__":
                 take = (
                     step(name[:4], name[4:], j)
                     if name.startswith(("hoof", "boot"))
+                    else tack(name, j)
+                    if name in ("stirrup", "saddle", "rustle")
                     else blow(name, j)
                 )
                 file.write((name + str(j)).encode().ljust(12, b" "))

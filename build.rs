@@ -29,6 +29,10 @@ fn main() {
         "folk1.glb",
         "folk2.glb",
         "folk3.glb",
+        "folk4.glb",
+        "folk5.glb",
+        "folk6.glb",
+        "folk7.glb",
     ] {
         let path = format!("assets/{name}");
         println!("cargo:rerun-if-changed={path}");

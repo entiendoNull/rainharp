@@ -654,6 +654,8 @@ impl Walk {
             }
         }
         if q.life == 0 {
+            self.realm.hold = 0;
+            self.realm.tension = 0.;
             self.position = point(if p.x > 437. { 436. } else { 204. }, -1.);
             self.rowan = crate::ride::Rowan::default();
             self.rowan.at = point(self.position.x + 1.6, 1.);

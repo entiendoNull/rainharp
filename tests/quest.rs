@@ -250,7 +250,7 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
     let mut swings = 0;
     let mut spins = 0;
     let mut returns = 0;
-    replay(include_str!("steel.input"), 2620, |t, s| {
+    replay(include_str!("steel.input"), 3000, |t, s| {
         check_finisher(&s, 2461 - t as i64);
         let q = s.quest;
         assert!(q.action != Action::Draw && q.resonance == 0 && q.shield == 0);
@@ -288,6 +288,16 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
         if t == 2481 {
             let recoil = (h[1].at - q.hart).length();
             assert!((0.55..1.1).contains(&recoil), "spin recoil {recoil}");
+        }
+        if t >= 2461 && rainharp::sound::music(&s)[4] > 0. {
+            assert_eq!(
+                q.equip,
+                rainharp::quest::EQUIPPED,
+                "stowed during drums at {t}"
+            );
+        }
+        if t == 2999 {
+            assert_eq!(q.equip, 0);
         }
         if t == 2619 {
             assert_eq!(q.stage, Stage::Explore);

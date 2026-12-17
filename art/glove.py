@@ -1,4 +1,4 @@
-"""Uncurl the left glove from its grip pose as the Veil takes shape."""
+"""Finger hinges for bracing, balancing and casting."""
 
 from math import cos, sin
 
@@ -27,15 +27,19 @@ def digits():
             for a in arc
         ]
         yield name, path, [(2, (spread, 0, base)), (5, (0, 0, mid)), (8, (0, 0, tip))]
-    yield "Thumb", [
-        (0.012, 0.052, 0.018),
-        (-0.009, 0.042, 0.03),
-        (-0.026, 0.028, 0.04),
-        (-0.039, 0.014, 0.035),
-        (-0.042, 0.002, 0.023),
-        (-0.042, -0.009, 0.012),
-        (-0.04, -0.013, 0.009),
-    ], [(0, (-21, 14, 43)), (2, (-51, 7, 0))]
+    yield (
+        "Thumb",
+        [
+            (0.012, 0.052, 0.018),
+            (-0.009, 0.042, 0.03),
+            (-0.026, 0.028, 0.04),
+            (-0.039, 0.014, 0.035),
+            (-0.042, 0.002, 0.023),
+            (-0.042, -0.009, 0.012),
+            (-0.04, -0.013, 0.009),
+        ],
+        [(0, (-21, 14, 43)), (2, (-51, 7, 0))],
+    )
 
 
 DIGITS = list(digits())
@@ -43,25 +47,33 @@ FIRST = len(JOINTS) + 1  # Dawn follows the body joints in the exported skin.
 
 
 def hinges():
-    wrist = 14
-    pivot = np.add(JOINTS[wrist][2], GRIP)
     node = FIRST
-    for name, path, bends in DIGITS:
-        parent = wrist
-        for i, (ring, turn) in enumerate(bends):
-            yield f"{name}.L.{i}", parent, pivot + path[ring], turn
-            parent = node
-            node += 1
+    for wrist, side, suffix in [(14, 1, "L"), (8, -1, "R")]:
+        pivot = np.add(JOINTS[wrist][2], GRIP)
+        for name, path, bends in DIGITS:
+            parent = wrist
+            for i, (ring, turn) in enumerate(bends):
+                point = pivot + np.multiply(path[ring], [side, 1, 1])
+                yield (
+                    f"{name}.{suffix}.{i}",
+                    parent,
+                    point,
+                    np.multiply(turn, [1, side, side]),
+                )
+                parent = node
+                node += 1
 
 
 HINGES = list(hinges())
 
 
-def bind_digit(index, weights):
+def bind_digit(index, wrist, weights):
     _, path, bends = DIGITS[index]
     first = FIRST + sum(len(d[2]) for d in DIGITS[:index])
+    if wrist == 8:
+        first += len(HINGES) // 2
     rings = weights.reshape(len(path), -1, weights.shape[1])
-    rings[:, :, 14] = 1
+    rings[:, :, wrist] = 1
     for i, (ring, _) in enumerate(bends):
         rings[ring] *= 0.5
         rings[ring, :, first + i] = 0.5
@@ -70,12 +82,33 @@ def bind_digit(index, weights):
 
 
 def opening(clip, count):
-    if clip not in ("brace", "shove", "dawn-shove"):
-        return
-    # Open through the push. The armed version ends in the held brace.
-    amount = [smooth(t / 11) if clip == "brace" else smooth((t - 2) / 8) for t in range(count)]
-    if clip == "shove":
-        amount = [v * (1 - smooth((t - 13) / 13)) for t, v in enumerate(amount)]
-    for i, (_, _, _, turn) in enumerate(HINGES):
-        rotation = Rotation.from_euler("XYZ", turn, degrees=True).as_rotvec()
-        yield FIRST + i, Rotation.from_rotvec(np.outer(amount, rotation)).as_quat()
+    for left in (True, False):
+        if clip.startswith("mount-"):
+            near = left == (clip == "mount-left")
+            end = 74 if near else 47
+            amount = [
+                0.64 * smooth(t / 14) * smooth((end + 9 - t) / 11) for t in range(count)
+            ]
+        elif not left:
+            continue
+        elif clip == "spin":
+            amount = [
+                0.79 * smooth((t - 3) / 19) * smooth((75 - t) / 21)
+                for t in range(count)
+            ]
+        elif clip in ("brace", "shove", "dawn-shove"):
+            amount = [
+                smooth(t / 11) if clip == "brace" else smooth((t - 2) / 8)
+                for t in range(count)
+            ]
+            if clip == "shove":
+                amount = [v * (1 - smooth((t - 13) / 13)) for t, v in enumerate(amount)]
+        else:
+            continue
+        for i, (_, _, _, turn) in enumerate(HINGES):
+            if (i < len(HINGES) // 2) == left:
+                rotation = Rotation.from_euler("XYZ", turn, degrees=True).as_rotvec()
+                yield (
+                    FIRST + i,
+                    Rotation.from_rotvec(np.outer(amount, rotation)).as_quat(),
+                )

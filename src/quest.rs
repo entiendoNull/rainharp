@@ -481,12 +481,19 @@ impl Walk {
             self.position + forward(self.yaw) * 12.
         }
     }
+    pub fn keep_drawn(&self) -> bool {
+        !self.riding()
+            && !self.rowan.approach
+            && (self.quest.fighting() || self.quest.equip > 0 && self.realm.tension > 0.)
+    }
+
     pub fn intents(&mut self, input: &Input, wish: Vec3, demo: &str, cues: &mut Cues) {
         let p = input.player(Player(0));
         let pos = self.position;
         let riding = self.riding() || self.rowan.approach;
         let pressed = |key| p.pressed(key) || demo == key;
         let primary = pressed("primary");
+        let keep_drawn = self.keep_drawn();
         let previous = self.quest.sight.hunter;
         let slot = BELT.into_iter().find(|&i| pressed(ABILITIES[i]));
         let defense = matches!(slot, Some(1 | 3)) || pressed("shield");
@@ -527,14 +534,10 @@ impl Walk {
         if p.pressed("help") {
             q.controls = !q.controls
         }
-        if q.action == Action::Free && !q.shoving() {
-            if q.fighting() && !riding {
-                q.equip = (q.equip + 1).min(EQUIPPED);
-                if q.equip == 23 {
-                    cues.push("unsling")
-                }
-            } else if !q.aftermath() || q.age > 58 {
-                q.equip = q.equip.saturating_sub(1);
+        if keep_drawn && q.action == Action::Free && !q.shoving() {
+            q.equip = (q.equip + 1).min(EQUIPPED);
+            if q.equip == 23 {
+                cues.push("unsling")
             }
         }
         let step = q.pose_step();

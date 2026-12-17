@@ -314,8 +314,7 @@ def gloves():
                 0.007,
                 0.002,
             ]
-            if j == 14:
-                group(("Digit", i))
+            group(("Digit", i, j))
             tube(
                 "Leather",
                 [at(*v) for v in path],
@@ -326,9 +325,8 @@ def gloves():
             group("Glove")
             orb("Leather", at(0.029, 0.006, KNUCKLES[i]), 0.014, hide, 10, 0.88, 1.16)
         # Opposing thumb folds over the index finger and the next pad.
-        if j == 14:
-            orb("Leather", at(0.004, 0.029, 0.031), 0.022, hide, 14, 1.01, 1.24)
-            group(("Digit", len(DIGITS) - 1))
+        orb("Leather", at(0.004, 0.029, 0.031), 0.022, hide, 14, 1.01, 1.24)
+        group(("Digit", len(DIGITS) - 1, j))
         tube(
             "Leather",
             [at(*v) for v in DIGITS[-1][1]],
@@ -360,7 +358,7 @@ def finery():
         n = n[:, [0, 2, 1]] * [-1, 1, 1]
         w = np.zeros((len(p), FIRST + len(HINGES) if mat == "Leather" else len(JOINTS)))
         if isinstance(part, tuple) and part[0] == "Digit":
-            bind_digit(part[1], w)
+            bind_digit(part[1], part[2], w)
         elif part == "Glove":
             w[np.arange(len(w)), np.where(p[:, 0] < 0, 8, 14)] = 1
         elif part in ("Braid", "Cape"):

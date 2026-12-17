@@ -248,6 +248,10 @@ def stowed(roots, q, name):
         if name == "mount":
             u = np.array([smooth((i - 22) / 47) for i in range(len(q))])
         lean = chest.as_euler("YXZ", degrees=True)[:, 1]
+        if name == "mount":
+            # The catch reaches its stop before the chest folds over the
+            # saddle. Further counter-rotation would put Dawn through the hem.
+            lean = np.minimum(lean, 19)
         pitch = R.from_euler(
             "XZ", np.column_stack((u * (8.5 - 0.52 * (lean - 4)), 8 * u)), degrees=True
         )
@@ -499,23 +503,69 @@ overhead_keys = {
 # Unwrapped angles keep the whole turn in the exported keys. The grip offsets
 # rotate with the arc, unlike the short cuts, which are in character space.
 spin_keys = {
-    0: rest,
-    6: [-0.06, 0.717, -0.02, -14, -34, 10, -5, -0.35, -0.24, 0.145, -62, 2],
-    11: [-0.09, 0.635, -0.071, -27, -58, 21, -12, -0.51, -0.116, 0.073, -116, 13],
-    16: [-0.054, 0.645, -0.091, 54, 18, 19, -11, -0.44, -0.088, 0.16, -64, 49],
-    19: [-0.024, 0.663, -0.058, 108, 72, 18, -10, -0.296, -0.03, 0.124, -2, 73],
-    22: [0.016, 0.666, -0.031, 161, 133, 16, -9, -0.51, -0.096, 0.237, 64, 48],
-    28: [0.038, 0.659, 0.065, 252, 235, 13, -7, -0.482, -0.089, 0.265, 171, 13],
-    32: [0.011, 0.62, 0.095, 323, 317, 14, -5, -0.378, -0.051, 0.335, 276, 12],
-    36: [0.038, 0.56, 0.144, 355, 374, 23, 8, -0.169, -0.06, 0.512, 359, 5],
-    41: [0.051, 0.46, 0.151, 370, 405, 33, 11, 0.021, -0.173, 0.426, 424, -10],
-    46: [0.04, 0.401, 0.111, 374, 417, 40, 13, 0.094, -0.242, 0.361, 459, -24],
-    51: [0.045, 0.41, 0.109, 372, 410, 38, 13, 0.096, -0.245, 0.362, 453, -23],
-    57: [0.086, 0.502, 0.183, 368, 395, 28, 8, 0.089, -0.214, 0.377, 428, -10],
-    64: [0.069, 0.674, 0.142, 359, 372, 18, 4, -0.043, -0.215, 0.345, 393, -10],
-    70: [0.014, 0.764, 0.04, 361, 349, 12, 2, -0.171, -0.32, 0.24, 360, -14],
-    76: rest[:3] + [363, 342] + rest[5:10] + [350, -22],
+    0: rest[:7],
+    6: [-0.06, 0.717, -0.02, -14, -34, 10, -5],
+    11: [-0.09, 0.635, -0.071, -27, -58, 21, -12],
+    16: [-0.054, 0.645, -0.091, 54, 18, 19, -11],
+    19: [-0.024, 0.663, -0.058, 108, 72, 18, -10],
+    22: [0.016, 0.666, -0.031, 161, 133, 16, -9],
+    28: [0.038, 0.659, 0.065, 252, 235, 13, -7],
+    32: [0.011, 0.62, 0.095, 323, 317, 14, -5],
+    36: [0.038, 0.56, 0.144, 355, 374, 23, 8],
+    41: [0.051, 0.46, 0.151, 370, 405, 33, 11],
+    46: [0.04, 0.401, 0.111, 374, 417, 40, 13],
+    51: [0.045, 0.41, 0.109, 372, 410, 38, 13],
+    57: [0.086, 0.502, 0.183, 368, 395, 28, 8],
+    64: [0.069, 0.674, 0.142, 359, 372, 18, 4],
+    70: [0.014, 0.764, 0.04, 361, 349, 12, 2],
+    76: rest[:3] + [363, 342] + rest[5:7],
 }
+
+
+# Local rotation vectors in degrees, shoulder through wrist. Solve for the
+# blade arc with the hilt fixed in the glove. Roll through the sleeve on
+# the way down and recover the same guard at both ends.
+def spin_arm(guard):
+    keys = np.array(
+        [
+            [4, -11.54, 1.94, -32.45, -27.93, -6.32, 40.53, 33.85, -15.53, 3.65],
+            [7, -12.75, -9.96, -53.97, -30.38, -18.66, 63.58, 17.65, -35.79, 6.69],
+            [11, -5.05, -30.72, -68.21, -38.26, -28.48, 78.7, 15.99, -50.67, 9.1],
+            [14, -6.16, -47.4, -60.57, -54.24, -28.59, 83.68, 9.97, -46.86, 6.83],
+            [17, -11.07, -59.09, -56.27, -69.24, -18.77, 84.71, 3.7, -34.34, 4.08],
+            [19, -19.92, -60.46, -59.57, -72.19, -13.06, 83.12, 3.64, -27.39, 4.65],
+            [21, -25.25, -56.23, -59.09, -56.69, -16.77, 80.07, 8.23, -36.3, 5.48],
+            [24, -36.53, -47.54, -64.2, -28.53, -23.33, 73.7, 15.54, -48.57, 8.31],
+            [28, -53.47, -37.44, -66.68, -0.33, -27.05, 69.02, 18.01, -53.95, 10.19],
+            [32, -80.28, -23.27, -58.0, 13.47, -29.34, 65.3, 19.75, -48.29, 10.67],
+            [34, -96.04, -12.84, -46.14, 17.89, -31.2, 62.44, 21.69, -45.05, 10.92],
+            [36, -107.74, -0.62, -32.8, 22.02, -32.05, 58.96, 24.31, -41.05, 10.99],
+            [39, -112.93, 15.23, -12.74, 29.18, -31.93, 48.76, 32.07, -36.09, 11.57],
+            [42, -108.85, 27.94, 0.96, 35.96, -26.87, 38.25, 40.06, -27.86, 11.5],
+            [46, -101.87, 42.4, 14.79, 40.17, -15.6, 20.56, 47.24, -22.08, 7.78],
+            [51, -100.18, 43.38, 17.59, 45.61, 1.7, 0.22, 47.72, 3.27, -0.24],
+            [55, -103.32, 41.76, 19.24, 50.7, 2.24, -0.18, 39.91, 0.73, -0.72],
+            [59, -103.59, 35.0, 16.23, 52.11, -5.18, 11.59, 35.52, -12.55, 3.77],
+            [64, -96.42, 22.14, -0.73, 50.55, -8.79, 28.62, 28.98, -16.2, 4.92],
+            [69, -60.41, 11.98, -12.72, 29.16, -5.86, 32.81, 22.97, -13.77, 2.87],
+            [72, -29.07, 7.42, -13.94, 0.02, -1.22, 24.01, 33.31, -8.71, 1.32],
+        ]
+    )
+    rest = R.from_quat(guard[6:9]).as_rotvec().ravel()
+    curve = CubicSpline(
+        np.r_[0, keys[:, 0], 76],
+        np.vstack([rest, np.deg2rad(keys[:, 1:]), rest]),
+        bc_type="clamped",
+    )
+    arm = curve(np.arange(77))
+    poses = R.from_rotvec(arm.reshape(-1, 3)).as_quat().reshape(-1, 3, 4)
+    forearm = np.subtract(JOINTS[8][2], JOINTS[7][2])
+    grip = R.from_quat(poses[6:71, 2]).apply(GRIP)
+    assert (grip @ forearm).min() > 0.70 * np.linalg.norm(GRIP) * np.linalg.norm(
+        forearm
+    )
+    assert abs((poses[1:] * poses[:-1]).sum(2)).min() > np.cos(np.deg2rad(10))
+    return poses
 
 
 def pivot(t, side):
@@ -608,12 +658,14 @@ def cut(end, name, keys):
     q = []
     frames = np.arange(77) if spin else np.interp(np.arange(timing[0][-1] + 1), *timing)
     track = values(frames)
+    if spin:
+        sleeve = spin_arm(end[1])
     for t, f in enumerate(frames):
-        x, y, z, twist, turn, bend, bank, gx, gy, gz, az, el = track[t]
+        x, y, z, twist, turn, bend, bank = track[t, :7]
         w = smooth(f / 4) * smooth((28 - f) / 5)
         if spin:
             w = smooth(t / 7) * smooth((76 - t) / 9)
-            gx, gy, gz = angles(turn, 0).apply([gx, gy, gz])
+
         root = np.array([x, y, z])
         hip = angles(twist, bend * 0.27, bank * 0.32)
         chest = angles(turn, bend, bank)
@@ -646,13 +698,18 @@ def cut(end, name, keys):
                 angles(-0.56 * (turn + 18), w * (10 - bend * 0.42), -bank * 0.69)
                 * rot[j]
             )
-        prop = angles(az, -el)
-        lift = smooth((gy - 0.03) / 0.41)
-        arch = smooth((el - 123) / 90)
-        centre = chest.apply([0, 0.293, 0]) + [gx, gy, gz]
+        if not spin:
+            gx, gy, gz, az, el = track[t, 7:]
+            prop = angles(az, -el)
+            lift = smooth((gy - 0.03) / 0.41)
+            arch = smooth((el - 123) / 90)
+            centre = chest.apply([0, 0.293, 0]) + [gx, gy, gz]
         hands = []
         for side, j in [(-1, 6), (1, 12)]:
-            if side > 0 and spin:
+            if spin and side < 0:
+                rot[6:9] = R.from_quat(sleeve[t])
+                continue
+            if spin:
                 # Lead the turn with the elbow. As the chest rolls forward,
                 # leave the hand high and behind until the front leg pushes up.
                 high = smooth((t - 21) / 15) * smooth((71 - t) / 15)
@@ -667,6 +724,7 @@ def cut(end, name, keys):
                 )
                 elbow = plane.apply([0.58, -0.64, -0.83])
                 chain = arm(12, chest, balance, None, elbow)
+                chain[2] = angles(-8 - 7 * high, -9 * high, 6 + 5 * high)
                 rot[12:15] = mix(rot[12:15], R.concatenate(chain), w)
                 continue
             if side > 0 and not heavy:

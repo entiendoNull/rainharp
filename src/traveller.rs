@@ -122,6 +122,21 @@ pub fn cast_pace(s: &Walk) -> Option<usize> {
 }
 
 pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
+    if s.rowan.approach && s.rowan.pivot > 0 {
+        let delta = s.rowan.turn;
+        let name = if delta > 0. {
+            "turn-right"
+        } else {
+            "turn-left"
+        };
+        let length = if delta.abs() < 0.5 { 12. } else { 16. };
+        return (
+            "rest",
+            name,
+            delta.abs() / 70_f32.to_radians(),
+            s.rowan.pivot as f32 * 16. / length,
+        );
+    }
     if s.riding() {
         let (moving, fast) = s.horse_gait();
         if s.rowan.seat < crate::ride::SWING {
@@ -130,10 +145,28 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
             } else {
                 "mount-right"
             };
-            return (clip, clip, 0., s.rowan.seat as f32);
+            return (clip, clip, 0., s.rowan.frame());
         }
         if moving < 1. {
             return ("seat-rest", "seat-trot", moving, s.stride * 60.);
+        }
+        // Wind has a longer period than a stride. The gust takes differ
+        // only below the yoke, so the hands stay fixed on the reins.
+        let wind = |period| {
+            exact_game_core::math::sin((s.ticks % period) as f32 * 2. * PI / period as f32)
+        };
+        let gust = 0.5 + 0.31 * wind(103) + 0.19 * wind(61);
+        if fast == 0. {
+            let w = ease(3., 4.5, s.gait) * (1. - ease(5.85, 6., s.gait));
+            return ("seat-trot", "seat-breeze", w * gust, s.stride * 60.);
+        }
+        if fast == 1. {
+            return (
+                "seat-fast",
+                "seat-gust",
+                ease(10., 11.4, s.gait) * gust,
+                s.stride * 60.,
+            );
         }
         return ("seat-trot", "seat-fast", fast, s.stride * 60.);
     }
@@ -220,13 +253,15 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
     let clip = |name| {
         if name == "mount-left" || name == "mount-right" {
             let mut action = Playing::new(ClipId::of(name), Mode::Once);
-            action.seek(s.rowan.seat * exact_game_clips::ONE as u32);
+            action.seek((tick * exact_game_clips::ONE as f32) as u32);
             action.set_rate(if s.rowan.mounted {
                 exact_game_clips::ONE
             } else {
                 -exact_game_clips::ONE
             });
             action
+        } else if name.starts_with("turn-") {
+            cycle(name, tick, 1.)
         } else if name == "seat-rest" {
             cycle(name, (s.ticks % 240) as f32 * 0.25, 0.25)
         } else if matches!(name, "rest" | "dawn-rest") {
@@ -238,7 +273,7 @@ pub fn show(out: &mut GlobalOut, s: &Walk) {
                 name,
                 tick,
                 if name.starts_with("unsling") {
-                    if s.quest.fighting() {
+                    if s.keep_drawn() {
                         1.
                     } else {
                         -1.
@@ -446,6 +481,108 @@ mod tests {
     }
 
     #[test]
+    fn the_baked_hands_match_the_saddle_and_both_reins() {
+        let wrists = [joint("Wrist.R"), joint("Wrist.L")];
+        let head = joint("Head");
+        let mut sim = Sim::new::<TheGame>(Args::default(), SEED, IDENTITY).unwrap();
+        let mut renderer = Renderer::for_post(Default::default(), 1, 1);
+        let mut view = View::new(
+            ViewId(0),
+            Size {
+                width: 960.,
+                height: 540.,
+            },
+            1.,
+        )
+        .lit();
+        let animation = crate::scene::register(&mut renderer);
+        for (tick, key, down) in [
+            (1, "right", true),
+            (523, "right", false),
+            (553, "use", true),
+            (555, "use", false),
+            (731, "right", true),
+            (760, "sprint", true),
+            (840, "right", false),
+            (850, "use", true),
+            (852, "use", false),
+        ] {
+            sim.input(InputEvent {
+                at: Tick(tick),
+                player: Player(0),
+                kind: if down {
+                    InputKind::Pressed(key.into())
+                } else {
+                    InputKind::Released(key.into())
+                },
+            })
+            .unwrap();
+        }
+        let mut last = None;
+        let mut held = 0;
+        let mut planted = 0;
+        sim.step(520);
+        for _ in 0..500 {
+            renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
+            let s = *sim.world().resource::<Walk>();
+            let (owner, _) = sim
+                .looks()
+                .instances::<ModelLook>()
+                .find(|(_, l)| l.model == Model::named("traveller.glb"))
+                .unwrap();
+            let at = |node, v| {
+                placement(&s).transform(
+                    animation
+                        .node(None, owner, (sim.tick(), 1.), node)
+                        .unwrap()
+                        .point(v),
+                )
+            };
+            let now = at(head, Vec3::ZERO);
+            if let Some(prev) = last {
+                let d: Vec3 = now - prev;
+                if s.rowan.seat < 90 && s.gait < 1. {
+                    assert!(d.length() < 0.13, "head at {} {d:?}", s.ticks);
+                }
+            }
+            last = Some(now);
+            let f = s.rowan.frame();
+            if (25.0..=72.).contains(&f) {
+                let side = if s.rowan.left { 1. } else { -1. };
+                let palm = at(wrists[s.rowan.left as usize], Vec3::new(0., -0.064, 0.012));
+                let brace = s
+                    .horse_pose()
+                    .transform(Vec3::new(side * 0.13, 1.509, 0.214) * (1.09 / 1.08));
+                assert!(
+                    (palm - brace).length() < 0.02,
+                    "brace at {} {:?} {:?}",
+                    s.ticks,
+                    palm,
+                    brace
+                );
+                planted += 1;
+            }
+            if f >= 88. {
+                s.tack(|name, id, pose| {
+                    if name == "@rein" && id % 8 == 0 {
+                        let end = pose.transform(-Vec3::Z);
+                        let palm = at(wrists[id / 8 - 1], Vec3::new(0., -0.064, 0.012));
+                        assert!(
+                            (palm - end).length() < 0.02,
+                            "rein at {} {:?} {:?}",
+                            s.ticks,
+                            palm,
+                            end
+                        );
+                        held += 1;
+                    }
+                });
+            }
+        }
+        assert!(held > 240 && planted > 78 && !sim.world().resource::<Walk>().riding());
+    }
+
+    #[test]
     fn dawn_tracks_the_catch_and_each_glove_and_only_casts_emit_water() {
         let mut sim = Sim::new::<TheGame>(
             Args {
@@ -562,9 +699,10 @@ mod tests {
             }
         }
         // The second cast now starts during sword recovery and hits both
-        // pursuers. The Veil interrupts its last recovery frame.
+        // pursuers. The Veil interrupts its last recovery frame. The next
+        // cast at tick 625 still has the sword out during the drum fade.
         assert_eq!(hits, 4);
-        assert_eq!(cast_ticks, 38 + 37);
+        assert_eq!(cast_ticks, 38 + 37 + 38);
         assert_eq!(shoves, 3 * 14);
     }
 

@@ -74,7 +74,8 @@ def snapshots(size):
         if shot["name"].startswith("graze"):
             assert any(row["on_screen"] and row["owner"].endswith(":Rowan") for row in report["seen"]),shot["name"]
         if shot["name"] in ("at2500","steel2520"):
-            assert not enemies,shot["name"]
+            # Only the clearing patrol remains in range after the road pair dissolves.
+            assert {row["owner"].split()[-1] for row in enemies} == {"12","13"},shot["name"]
         if shot["name"]=="road3180":
             assert visible>=3,shot["name"]
         assert shot["metrics"]["clipped_white_pct"]<5,shot["name"]

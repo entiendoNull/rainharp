@@ -196,8 +196,10 @@ fn climbing_into_an_ambush_and_retreating_returns_the_local_score() {
 fn defeat_keeps_felled_patrols_down_and_returns_rowan() {
     let mut s = field(490., 0.);
     s.pack.hunters[0].hp = 0;
+    s.realm.update(s.position.x, true);
     s.quest.life = 0;
     s.resolve(&mut vec![]);
+    assert_eq!(sound::music(&s)[4], 0.);
     assert_eq!(s.quest.life, MAX_LIFE);
     assert!(s.position.x < 440. && s.can_mount());
     assert_eq!(s.pack.hunters[0].hp, 0);
@@ -654,4 +656,47 @@ fn an_unreachable_patrol_cannot_steal_an_in_range_lock() {
     let near = point(270., -1.6);
     s.pack.hunters[1].at = near;
     assert_eq!(s.aim_for(3), (near, true, false));
+}
+
+#[test]
+fn the_stirrup_never_requires_turning_away_from_the_barrel() {
+    for sign in [-1., 1.] {
+        let mut s = field(39.9, 1.62 + sign * 0.72);
+        s.heading = if sign > 0. { 0. } else { std::f32::consts::PI };
+        let incoming = s.heading;
+        for i in 0..15 {
+            assert!(s.ride(i == 0, Vec3::ZERO, false, false));
+            if s.riding() {
+                break;
+            }
+            assert!(
+                (s.heading - incoming).abs() < 0.45,
+                "turned away on step {i}"
+            );
+        }
+        assert!(s.riding());
+    }
+}
+
+#[test]
+fn an_alert_renews_the_draw_through_the_entire_music_tail() {
+    let mut s = field(235., 0.);
+    s.quest.equip = quest::EQUIPPED;
+    for tick in 0..960 {
+        s.realm
+            .update(s.position.x, tick == 0 || tick == 378 || tick == 510);
+        assert_eq!(s.keep_drawn(), rainharp::sound::music(&s)[4] > 0.);
+        if tick < 930 {
+            assert!(s.keep_drawn());
+        } else if tick > 930 {
+            assert!(!s.keep_drawn());
+        }
+    }
+    assert!(!s.keep_drawn());
+    s.quest.equip = 29;
+    s.realm.update(s.position.x, true);
+    assert!(s.keep_drawn());
+    s.quest.equip = 0;
+    s.rowan.mounted = true;
+    assert!(!s.keep_drawn());
 }

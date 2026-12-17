@@ -20,7 +20,7 @@ pub fn ease(t: f32) -> f32 {
     let v = t.clamp(0., 1.);
     v * v * (3. - 2. * v)
 }
-fn sample(bytes: &[u8], frame: u32) -> Vec3 {
+pub(crate) fn sample(bytes: &[u8], frame: u32) -> Vec3 {
     let v = |index: usize| {
         let i = 12 * frame as usize + 4 * index;
         f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap())

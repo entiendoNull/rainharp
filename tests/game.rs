@@ -67,9 +67,22 @@ pub fn drive() -> Scenario {
             !wet(41.) && !wet(171.) && wet(177.) && !wet(183.)
         }))
         .step(key("right", 522))
+        .expect(check!("the market stays inside the walks", |w| {
+            let mut count = 0;
+            rainharp::market::residents(&w, |_, _, p, _| {
+                if p.translation.x > 23. && p.translation.x < 54. {
+                    count += 1;
+                }
+            });
+            count == 24
+        }))
         .step(Step::advance(30))
         .step(key("use", 2))
-        .step(Step::advance(164))
+        .step(Step::advance(70))
+        .expect(check!("a boot in the stirrup", |w| w.rowan.mounted
+            && w.rowan.seat > 0
+            && w.rowan.seat < 90))
+        .step(Step::advance(94))
         .expect(check!("in the saddle", |w| w.seated() == 1. && w.rowan.mounted))
         .expect(check!("mountain hunters have more endurance", |w| w
             .pack
@@ -77,7 +90,7 @@ pub fn drive() -> Scenario {
             .hp
             == 48
             && w.pack.hunters[5].hp == 84))
-        .expect(pin(0xfaef648a51b003b5, 0x803219cc98442185))
+        .expect(pin(0x21f70347656eb8b7, 0x516b8c8452de3b82))
         .step(key("right", 1810))
         .expect(check!("past the city", |w| w.realm.region == 1 && w.rowan.mounted))
         .expect(check!("meadow extends to the middle distance", |w| {
@@ -87,12 +100,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0x86cf8e91a1f57ee8, 0x42bc2bda526ff47f))
+        .expect(pin(0x65a9fbadf6fa6650, 0x284ae089de22ad87))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0x62cbd0ca014efd02, 0xbc9834a9307a2589))
+        .expect(pin(0xcc51de246887b332, 0x433b5b0d7e3bab0d))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -123,7 +136,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0x59a77a36962e7b76, 0xa4ea4bbc30640ef4))
+        .expect(pin(0xe459ebb2a49cc9e4, 0x9d1b32fe10f5b609))
 }
 #[test]
 fn the_walk_matches_its_pins() {

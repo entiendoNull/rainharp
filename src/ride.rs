@@ -23,11 +23,88 @@ pub struct Rowan {
     pub left: bool,
     pub approach: bool,
     pub braking: bool,
+    pub pivot: u32,
+    pub turn: f32,
     rein: f32,
     shelter: Vec3,
     pub trot: f32,
     phase: f32,
     idle: Idle,
+}
+impl Rowan {
+    fn inward(&self) -> f32 {
+        self.heading
+            + if self.left {
+                70_f32.to_radians()
+            } else {
+                -70_f32.to_radians()
+            }
+    }
+
+    pub(crate) fn transfer(
+        &self,
+        before: f32,
+        cues: &mut quest::Cues,
+    ) -> Option<(Vec3, bool, f32)> {
+        let now = self.frame();
+        if (before - now).abs() > 2. || now == before {
+            return None;
+        }
+        let passed = |frame| {
+            if self.mounted {
+                before < frame && now >= frame
+            } else {
+                before > frame && now <= frame
+            }
+        };
+        let contacts = if self.mounted {
+            [
+                (13., "rustle"),
+                (29., "stirrup"),
+                (33., "saddle"),
+                (51., "rustle"),
+                (73., "saddle"),
+                (83., "stirrup"),
+            ]
+        } else {
+            [
+                (82., "stirrup"),
+                (76., "saddle"),
+                (65., "rustle"),
+                (45., "saddle"),
+                (28., "stirrup"),
+                (20., "rustle"),
+            ]
+        };
+        for (frame, name) in contacts {
+            if passed(frame) {
+                cues.push(name);
+            }
+        }
+        if !self.mounted && (passed(31.) || passed(6.)) {
+            let side = if self.left { -1. } else { 1. };
+            let near = passed(6.);
+            let offset = right(self.inward()) * 0.072 * side - forward(self.inward()) * 0.049;
+            return Some((
+                self.foot + offset * if near { 1. } else { -1. },
+                false,
+                if near { 0.17 } else { 0.26 },
+            ));
+        }
+        None
+    }
+
+    pub fn frame(&self) -> f32 {
+        let t = self.seat as f32;
+        // Hold the saddle on the way out, descend under gravity and absorb
+        // the landing. The pose, root, hand sockets and foley share this clock.
+        if self.mounted {
+            t
+        } else {
+            t + 3. * ease((t - 47.) / 25.) * ease((90. - t) / 18.)
+                - 3. * ease(t / 28.) * ease((50. - t) / 22.)
+        }
+    }
 }
 impl Default for Rowan {
     fn default() -> Self {
@@ -40,6 +117,8 @@ impl Default for Rowan {
             left: true,
             approach: false,
             braking: false,
+            pivot: 0,
+            turn: 0.,
             rein: 0.,
             shelter: Vec3::ZERO,
             trot: 0.,
@@ -275,7 +354,7 @@ impl Walk {
         self.rowan.mounted || self.rowan.seat > 0
     }
     pub fn seated(&self) -> f32 {
-        ease((self.rowan.seat as f32 - 31.) / 23.)
+        ease((self.rowan.frame() - 31.) / 23.)
     }
     pub fn can_mount(&self) -> bool {
         !self.riding()
@@ -342,6 +421,7 @@ impl Walk {
                 self.rowan.foot = foot;
                 self.rowan.left = left;
                 self.rowan.approach = true;
+                self.rowan.pivot = 0;
             }
         } else if interact && self.rowan.seat == SWING {
             self.rowan.braking = true;
@@ -363,12 +443,34 @@ impl Walk {
             };
             let delta = goal - self.position;
             let dist = delta.length();
-            let turn = if dist > 0.38 {
+            if dist < 0.004 && (self.position - r.foot).length() < 0.004 {
+                self.velocity = Vec3::ZERO;
+                self.gait = 0.;
+                let remaining =
+                    quest::turn(self.heading, r.inward(), 70_f32.to_radians()) - self.heading;
+                if r.pivot == 0 && remaining.abs() < 0.03 {
+                    self.rowan.approach = false;
+                    self.rowan.mounted = true;
+                    self.stride = 0.;
+                    self.position = r.foot;
+                    self.heading = r.heading;
+                } else {
+                    if r.pivot == 0 {
+                        self.rowan.turn = remaining;
+                    }
+                    let duration = if self.rowan.turn.abs() < 0.5 { 12 } else { 16 };
+                    let phase = |i: u32| ease(i as f32 / duration as f32);
+                    self.heading += self.rowan.turn * (phase(r.pivot + 1) - phase(r.pivot));
+                    self.rowan.pivot = (r.pivot + 1) % duration;
+                }
+                return true;
+            }
+            let turn = if dist > 0.35 {
                 quest::angle(delta)
             } else {
-                r.heading
+                r.inward()
             };
-            self.heading = quest::turn(self.heading, turn, 0.153);
+            self.heading = quest::turn(self.heading, turn, 0.108);
             let speed = (self.gait + 0.19).min(2.35).min((10. * dist).sqrt());
             let step = delta.normalize_or_zero() * (speed / 60.).min(dist);
             let next = self.beside_rowan(quest::walkable(self.position, self.position + step));
@@ -381,18 +483,6 @@ impl Walk {
                 self.rowan.approach = false;
                 return false;
             }
-            if (r.foot - self.position).length() < 0.004
-                && dist < 0.004
-                && forward(self.heading).dot(forward(r.heading)) > 0.999
-            {
-                self.rowan.approach = false;
-                self.rowan.mounted = true;
-                self.position = r.foot;
-                self.heading = r.heading;
-                self.gait = 0.;
-                self.stride = 0.;
-                self.velocity = Vec3::ZERO;
-            }
             return true;
         }
         if !self.riding() {
@@ -404,12 +494,12 @@ impl Walk {
         let r = &mut self.rowan;
         if r.seat < SWING || !r.mounted {
             r.seat = if r.mounted { r.seat + 1 } else { r.seat - 1 };
-            let t = ease((r.seat as f32 - 29.) / 43.);
+            let t = ease((r.frame() - 29.) / 43.);
             self.position = r.foot + (r.at - r.foot) * t;
             if r.seat == 0 {
                 r.phase = self.stride;
             }
-            self.heading = r.heading;
+            self.heading = if r.seat == 0 { r.inward() } else { r.heading };
             return true;
         }
         // Centre Rowan on the path through either narrow gate.
@@ -553,37 +643,57 @@ impl Walk {
             scale: Vec3::splat(1.09),
         }
     }
+    fn hand(&self, i: u32) -> Vec3 {
+        // caravan.py writes the palm centres in actor space, including
+        // the loop's closing key. Sample the same clips as traveller::motion.
+        let sample = |start: u32, t: f32| {
+            let at = |j| crate::ward::sample(include_bytes!("../assets/reins.bin"), start + j);
+            let j = t as u32;
+            at(j).lerp(at(j + 1), t - j as f32)
+        };
+        let hand = if self.rowan.seat < SWING {
+            let start = 366 + if self.rowan.left { 0 } else { 182 };
+            sample(start + i * 91, self.rowan.frame())
+        } else {
+            let (moving, fast) = self.horse_gait();
+            let phase = self.stride * 60.;
+            let trot = sample(122 + i * 61, phase);
+            if moving < 1. {
+                sample(i * 61, (self.ticks % 240) as f32 * 0.25).lerp(trot, moving)
+            } else {
+                trot.lerp(sample(244 + i * 61, phase), fast)
+            }
+        };
+        self.rider_pose().transform(hand)
+    }
     pub fn tack(&self, mut add: impl FnMut(&'static str, usize, Pose)) {
         if (self.rowan.at - self.position).length() > 68. {
             return;
         }
         let p = self.horse_pose();
         add("@tack", 0, p);
-        let t = self.horse_phase() * TAU;
-        let (moving, fast) = self.horse_gait();
-        let nod = sin((2. - fast) * t - 0.9);
-        let slack = ease((self.rowan.seat as f32 - 63.) / 26.);
+        let slack = ease((self.rowan.frame() - 74.) / 14.);
         for i in 0..2 {
             let sign = i as f32 * 2. - 1.;
             let bit = self.bit(sign);
-            let held = Vec3::new(
-                sign * 0.144,
-                1.808 - 0.04 * moving * nod,
-                0.30 + moving * (0.02 + 0.05 * fast),
-            );
-            let grip = held * slack + Vec3::new(sign * 0.206, 1.428, 0.034) * (1. - slack);
+            let loose = p.transform(Vec3::new(sign * 0.206, 1.428, 0.034));
+            let grip = if slack > 0. {
+                loose.lerp(self.hand(i as u32), slack)
+            } else {
+                loose
+            };
             let lowered = ease((1.36 - bit.y) / 0.82);
             let mut a = p.transform(bit);
             for j in 1..=8 {
                 let v = j as f32 / 8.;
-                let b = p.transform(
-                    bit + (grip - bit) * v
-                        + Vec3::new(
+                let b = p.transform(bit).lerp(grip, v)
+                    + p.rotation.rotate(
+                        Vec3::new(
                             sign * (0.093 + 0.115 * lowered),
                             -0.095 + 0.07 * lowered,
                             0.29 * lowered,
-                        ) * sin(v * PI),
-                );
+                        ) * (1.08 * sin(v * PI)),
+                    );
                 let axis = (b - a).normalize_or_zero();
                 let side = axis.cross(Vec3::Y).normalize_or_zero();
                 add(
@@ -596,6 +706,50 @@ impl Walk {
                     },
                 );
                 a = b;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn saddle_cues_survive_held_frames_and_each_boot_lands_once() {
+        for mounted in [true, false] {
+            let mut r = Rowan {
+                mounted,
+                seat: if mounted { 0 } else { SWING },
+                ..Rowan::default()
+            };
+            let mut cues = Vec::new();
+            let mut steps = Vec::new();
+            for _ in 0..SWING {
+                let t = r.frame();
+                assert!(r.transfer(t, &mut cues).is_none());
+                if mounted {
+                    r.seat += 1;
+                } else {
+                    r.seat -= 1;
+                }
+                if let Some((at, hoof, _)) = r.transfer(t, &mut cues) {
+                    assert!(!hoof);
+                    steps.push(at);
+                }
+            }
+            if mounted {
+                assert!(steps.is_empty());
+                assert_eq!(
+                    cues,
+                    ["rustle", "stirrup", "saddle", "rustle", "saddle", "stirrup"]
+                );
+            } else {
+                assert_eq!(steps.len(), 2);
+                assert!((steps[1] - steps[0]).length() > 0.15);
+                assert_eq!(
+                    cues,
+                    ["stirrup", "saddle", "rustle", "saddle", "stirrup", "rustle"]
+                );
             }
         }
     }

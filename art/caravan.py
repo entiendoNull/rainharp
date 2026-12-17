@@ -6,15 +6,23 @@ from pathlib import Path
 
 import numpy as np
 from actor import write
-from dawn import GRIP, TIP, palm, stowed, takes
-from motion import JOINTS, angles, body_clips, solve
+from dawn import GRIP, TIP, arm, palm, stowed, takes
+from motion import JOINTS, angles, body_clips, smooth
 from scipy.spatial.transform import Rotation as R
 
 
 def mounted():
     from seat import pose
 
-    for pace, name in enumerate(("rest", "trot", "fast")):
+    for clip, pace in (
+        ("rest", 0),
+        ("trot", 1),
+        ("fast", 2),
+        ("breeze", 1),
+        ("gust", 2),
+    ):
+        name = ("rest", "trot", "fast")[pace]
+        gust = clip in ("breeze", "gust")
         roots, frames = [], []
         for phase in np.linspace(0, 1, 61):
             t = phase * tau
@@ -25,50 +33,53 @@ def mounted():
                 q[source - (1 if source < 4 else 2)] = tracks[source, "rotation"]
             chest = R.from_quat(q[1])
             for i, side in enumerate((-1, 1)):
-                # Retarget the closed hand on each rein to this coat's shorter shoulders.
-                wrist = 6 + 6 * i
-                hand = R.from_euler("xyz", [-67, -side * 20, side * 6], degrees=True)
-                anchor = tracks[29 + 10 * i, "translation"]
                 shoulder = hip + [0, 0.202, 0] + chest.apply([side * 0.195, 0.293, 0])
-                a, b = np.diff([JOINTS[k][2] for k in range(wrist, wrist + 3)], axis=0)
-                reach = anchor - shoulder - hand.apply([-side * 0.013, -0.066, 0.007])
-                upper, lower, _ = solve(a, b, reach, [side * 0.27, -0.32, -1])
-                for j, r in enumerate(
-                    [chest.inv() * upper, upper.inv() * lower, lower.inv() * hand]
-                ):
-                    q[wrist + j] = r.as_quat()
+                nod = sin((1 if pace == 2 else 2) * t - 0.9)
+                grip = np.array(
+                    [
+                        side * (0.117 + 0.005 * pace * sin(t)),
+                        0.971 + (0.006, 0.012, 0.031)[pace] * nod,
+                        (0.288, 0.32, 0.402)[pace] + (0.004, 0.017, 0.03)[pace] * nod,
+                    ]
+                )
+                hand = angles(-side * 17, -61 + 4 * nod, -side * 9)
+                j = 6 + 6 * i
+                chain = arm(
+                    j,
+                    chest,
+                    grip - shoulder - hand.apply(GRIP),
+                    hand,
+                    [side * 0.25, -0.39, -1],
+                )
+                q[j : j + 3] = R.concatenate(chain).as_quat()
                 # Set each panel's slope relative to gravity. The upper folds
                 # hang against the back, the last two clear the cantle and rump.
                 parent = chest
                 lift = hip[1] - 0.85
                 for j, slope in enumerate((3, 6, 28, 36)):
-                    # The blade pins the yoke. Let the travelling wave grow only
-                    # below the waist, delayed on the downwind panel.
-                    loose = (0.025, 0.07, 0.38, 1)[j]
-                    wind = t - j * 0.79 + side * 0.13
-                    wave = (
-                        loose
-                        * (1.15 + 1.93 * pace)
-                        * (sin(wind) + 0.29 * sin(2 * wind + 0.6))
-                    )
+                    loose = (0.015, 0.04, 0.36, 1)[j]
+                    wind = t - j * 0.79 + side * 0.33
+                    free = side < 0
+                    flap = sin(wind) + 0.37 * sin(2 * wind + 0.6)
+                    if free:
+                        flap += 0.39 * sin(3 * wind - 0.75) + 0.21 * cos(5 * wind)
+                    else:
+                        flap = 0.42 * sin(wind - 0.8) + 0.18 * cos(2 * wind + 1.5)
+                    ripple = loose * (1.3 + pace * 2.25) * flap
+                    drift = loose * (1.1 + pace) * sin(wind + side)
+                    if gust and free:
+                        ripple += loose * (4 + 3 * sin(2 * wind - 0.6))
+                        drift -= loose * (4 + 2 * cos(3 * wind))
                     world = angles(
-                        side * 3 + loose * (1.1 + pace) * sin(wind),
+                        side * 3 + drift,
                         slope
-                        + pace**2 * (2, 3.5, 4.2, -2)[j]
-                        + wave
+                        + pace**2 * (2, 3.5, 4.2, -0.5)[j]
+                        + ripple
                         - (90 * lift if j == 3 else 0),
-                        side * (1.5 + j) + loose * (1 + pace * 1.6) * sin(wind + 0.37),
+                        side * (1.5 + j)
+                        + loose * (1 + pace) * sin(wind + 0.37)
+                        + 0.5 * drift,
                     )
-                    # Dawn crosses the left panel. Let a gust travel down the
-                    # unweighted right hem, fading with the gallop blend.
-                    if name == "fast" and side < 0 and j >= 2:
-                        gust = wind - 0.6
-                        ripple = sin(gust) + 0.34 * sin(2 * gust + 0.7)
-                        world = world * angles(
-                            -4 * loose * ripple,
-                            loose * (4 + 2.5 * ripple),
-                            -loose * (2 + 3 * sin(gust - 0.6)),
-                        )
                     q[15 + 4 * i + j] = (parent.inv() * world).as_quat()
                     parent = world
             for j in range(3):
@@ -78,7 +89,7 @@ def mounted():
             roots.append(hip)
             frames.append(q)
         roots, frames = np.array(roots), np.array(frames)
-        yield "seat-" + name, roots, frames, stowed(roots, frames, "seat")
+        yield "seat-" + clip, roots, frames, stowed(roots, frames, "seat")
 
 
 def check_drape(wool, ride):
@@ -106,23 +117,34 @@ def check_drape(wool, ride):
             v = direction[frame]
             delta = cloth - sword[frame]
             along = delta @ v
-            across = np.cross(v, [0, 0, 1])
-            blade = (
-                (along > 0)
-                & (along < TIP)
-                & (abs(delta @ across) < 0.018 * np.linalg.norm(across))
-            )
-            clearance = delta[:, 2] - along * v[2]
-            assert blade.any() and clearance[blade].min() > 0.01, (
+            if name.startswith("mount-"):
+                # In a transfer the back can face either flank. Measure
+                # perpendicular distance to the blade in that moving frame.
+                blade = (along > 0) & (along < TIP)
+                clearance = np.linalg.norm(np.cross(delta[blade], v), axis=1)
+                side = 1 if name == "mount-left" else -1
+                step = 1 - smooth((frame - 29) / 43)
+                lift = smooth((frame - 31) / 23)
+                world = cloth * 1.09 + [side * 0.72 * step, 0.8075 * lift, -0.10 * step]
+            else:
+                across = np.cross(v, [0, 0, 1])
+                blade = (
+                    (along > 0)
+                    & (along < TIP)
+                    & (abs(delta @ across) < 0.018 * np.linalg.norm(across))
+                )
+                clearance = (delta[:, 2] - along * v[2])[blade]
+                world = cloth * 1.09 + [0, 0.8075, 0]
+                assert world[:, 1].min() < 1.67, (
+                    name,
+                    frame,
+                    "hem lifted above the saddle",
+                )
+            assert blade.any() and clearance.min() > 0.01, (
                 name,
                 frame,
                 "blade intersects cape",
-            )
-            world = cloth * 1.09 + [0, 0.8075, 0]
-            assert world[:, 1].min() < 1.67, (
-                name,
-                frame,
-                "hem lifted above the saddle",
+                clearance.min(),
             )
             for centre, radii in (
                 (
@@ -166,8 +188,6 @@ def reduce_part(part, cell):
 def exchange(rest, kind):
     # The clavicle leads the elbow. Fingers turn out as the palm opens, then
     # settle last. Both ends are exactly the idle pose, including the boots.
-    from motion import smooth
-
     roots, rotations = rest
     for name in ("speak", "reply", "listen"):
         q = rotations.copy()
@@ -235,6 +255,36 @@ def exchange(rest, kind):
         yield name, roots, q
 
 
+def details(outfit, mat, joint, centre, radii, dye):
+    # Small fitted pieces share the existing skin and material.
+    p, n, c, w, tri = outfit[mat]
+    unit = np.array(
+        [
+            [cos(u) * sin(v), cos(v), sin(u) * sin(v)]
+            for v in np.linspace(0, tau / 2, 8)
+            for u in np.arange(12) * tau / 12
+        ]
+    )
+    faces = []
+    for i in range(84):
+        j = i + 1 if i % 12 != 11 else i - 11
+        if i >= 12:
+            faces.append([i, j, i + 12])
+        if i < 72:
+            faces.append([j, j + 12, i + 12])
+    normal = unit / radii
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    weights = np.zeros((len(unit), w.shape[1]))
+    weights[:, joint] = 1
+    outfit[mat] = (
+        np.vstack((p, centre + unit * radii)),
+        np.vstack((n, normal)),
+        np.vstack((c, np.multiply(dye, 0.81 + 0.25 * unit[:, 1:2]))),
+        np.vstack((w, weights)),
+        np.vstack((tri.reshape(-1, 3), np.array(faces) + len(p))),
+    )
+
+
 def citizens(parts):
     small = {
         k: reduce_part(v, 0.025 if k == "Traveller" else 0.033)
@@ -248,6 +298,10 @@ def citizens(parts):
             ((0.52, 0.245, 0.064), (0.26, 0.061, 0.022), (0.08, 0.14, 0.29)),
             ((0.105, 0.09, 0.241), (0.71, 0.64, 0.48), (0.26, 0.114, 0.24)),
             ((0.53, 0.39, 0.255), (0.039, 0.03, 0.021), (0.022, 0.18, 0.195)),
+            ((0.26, 0.052, 0.069), (0.46, 0.22, 0.071), (0.58, 0.33, 0.147)),
+            ((0.043, 0.24, 0.28), (0.021, 0.015, 0.026), (0.43, 0.164, 0.102)),
+            ((0.32, 0.19, 0.39), (0.46, 0.42, 0.36), (0.31, 0.41, 0.49)),
+            ((0.133, 0.236, 0.091), (0.155, 0.053, 0.019), (0.39, 0.41, 0.18)),
         )
     ):
         outfit = {}
@@ -261,25 +315,93 @@ def citizens(parts):
                 )
                 if i % 2:
                     skirt = (y > 0.56) & (y < 0.93) & (abs(p[:, 0]) < 0.24)
-                    p[skirt, 1] -= 0.16 * np.clip((0.93 - y[skirt]) / 0.36, 0, 1)
-                c[(y > 1.39) | (w[:, 8] + w[:, 14] > 0.3)] *= [1, 0.77, 1.06, 0.65][i]
+                    p[skirt, 1] -= (0.12 + 0.016 * i) * np.clip(
+                        (0.93 - y[skirt]) / 0.36, 0, 1
+                    )
+                c[(y > 1.39) | (w[:, 8] + w[:, 14] > 0.3)] *= [
+                    1,
+                    0.77,
+                    1.06,
+                    0.65,
+                    0.9,
+                    0.49,
+                    0.74,
+                    0.92,
+                ][i]
+                x, _, z = p.T
+                locks = (y > 1.417) & (
+                    (y > 1.648)
+                    | (z < -0.024)
+                    | ((abs(x) > 0.062) & (abs(x) < 0.092) & (y > 1.536))
+                )
+                c[locks] = np.array(hair) * (
+                    0.54 + 1.6 * c[locks].mean(1, keepdims=True)
+                )
+                jaw = np.exp(-(((y - 1.511) / 0.045) ** 2)) * np.clip(z / 0.04, 0, 1)
+                cheek = np.exp(-(((y - 1.559) / 0.045) ** 2)) * np.clip(z / 0.06, 0, 1)
+                p[:, 0] *= (
+                    1 + jaw * ((i % 4) - 1.5) * 0.12 + cheek * ((i * 3 % 5) - 2) * 0.04
+                )
+                p[:, 1] += jaw * ((i * 5 % 7) - 3) * 0.004
+                p[:, 2] += (
+                    cheek * np.exp(-((x / 0.018) ** 2)) * ((i * 3 % 7) - 3) * 0.003
+                )
             elif mat == "Hair":
                 c = np.array(hair) * (0.3 + 1.4 * c.mean(1, keepdims=True))
-                if i % 2:
-                    tri = tri[(y[tri] > 1.405).all(1)]
+                if i in (1, 3, 5, 6):
+                    tri = tri[(y[tri] > 1.535).all(1)]
+                elif i in (2, 7):
+                    tri = tri[(y[tri] > 1.355).all(1)]
             elif mat == "Wool":
                 c = np.array(sash) * (0.5 + 2 * c.mean(1, keepdims=True))
-                if i in (0, 3):
+                if i in (0, 3, 4, 6):
                     tri = tri[(y[tri] > 1.18).all(1)]
                 else:
-                    p[:, 1] += 0.2 * np.maximum(1.2 - y, 0)
+                    p[:, 1] += (0.05 + i * 0.06) * np.maximum(1.2 - y, 0)
             outfit[mat] = p, n, c, w, tri
+        if i in (1, 5, 6):
+            y = {1: 1.663, 5: 1.709, 6: 1.583}[i]
+            z = -0.10 if i == 6 else -0.06
+            details(outfit, "Hair", 2, [0, y, z], [0.067, 0.062, 0.065], hair)
+            details(outfit, "Hair", 2, [0, y - 0.032, z], [0.069, 0.012, 0.066], sash)
+        if i in (0, 2, 4, 7):
+            details(
+                outfit,
+                "Wool",
+                1,
+                [0, 1.284, 0.165],
+                [0.033, 0.042, 0.018],
+                [0.99, 0.57, 0.15],
+            )
+        if i in (2, 3, 5):
+            for side in (-1, 1):
+                details(
+                    outfit,
+                    "Hair",
+                    2,
+                    [0.094 * side, 1.534, 0.013],
+                    [0.011, 0.031, 0.01],
+                    [0.82, 0.56, 0.21],
+                )
+        walk = clips[1][2].copy()
+        for t, frame in enumerate(walk):
+            phase = t * tau / 60
+            frame[1] = (
+                R.from_quat(frame[1]) * angles(1.7 * sin(phase + i), (i % 4 - 1) * 1.6)
+            ).as_quat()
+            frame[2] = (
+                R.from_quat(frame[2]) * angles((i % 3 - 1) * 5, 2 * sin(phase + i))
+            ).as_quat()
         write(
             outfit,
             f"assets/folk{i}.glb",
             [
                 (f"{i}-{n}", r, q, None)
-                for n, r, q in [*clips, *exchange(clips[0][1:], i)]
+                for n, r, q in [
+                    clips[0],
+                    (*clips[1][:2], walk),
+                    *exchange(clips[0][1:], i),
+                ]
             ],
         )
 
@@ -309,13 +431,18 @@ if __name__ == "__main__":
     parts["Dawn"] = blade(
         source / "fantasy-sword.glb", source / "fantasy-sword.npz", len(JOINTS)
     )
-    from mount import transitions
+    from mount import pivots, transitions
 
     ride = list(mounted())
-    check_drape(parts["Wool"], ride)
+    mounts = list(transitions(next(body_clips())[1:], ride[0][1:3]))
+    check_drape(parts["Wool"], ride + mounts)
+    with open("assets/reins.bin", "wb") as file:
+        for _, roots, frames, _ in ride[:3] + mounts:
+            for j in (6, 12):
+                palm(roots, frames, j)[0].astype("<f4").tofile(file)
     write(
         parts,
         "assets/traveller.glb",
-        chain(takes(), ride, transitions(next(body_clips())[1:], ride[0][1:3])),
+        chain(takes(), ride, mounts, pivots(next(body_clips())[1:])),
     )
     alert(rime / "assets/rowan.glb", Path("assets/rowan.glb"))

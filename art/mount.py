@@ -1,8 +1,8 @@
-"""Mount from either side. Play the contact constraints backwards to step down."""
+"""Both flanks share the stirrup, ground and saddle constraints."""
 
 import numpy as np
 from dawn import GRIP, mix, stowed
-from motion import JOINTS, SHIN, THIGH, angles, smooth, solve
+from motion import JOINTS, SHIN, THIGH, angles, smooth, solve, rotate
 from scipy.interpolate import PchipInterpolator
 from scipy.spatial.transform import Rotation as R
 
@@ -35,15 +35,16 @@ def transitions(rest, seat):
 def swing(s, rest, seat):
     start = np.array([s * 0.72, 0, -0.10]) / 1.09
     mirror = np.array([s, 1, 1])
+    facing = angles(-s * 70, 0)
     root = keys(
-        (0, *(mirror * (rest[0][0] + start))),
+        (0, *(mirror * (facing.apply(rest[0][0]) + start))),
         (9, 0.637, 0.792, -0.100),
         (20, 0.597, 0.815, -0.092),
         (28, 0.572, 0.780, -0.100),
         (32, 0.560, 0.800, -0.103),
         (40, 0.488, 1.173, -0.084),
-        (49, 0.344, 1.562, -0.070),
-        (56, 0.249, 1.673, -0.043),
+        (49, 0.325, 1.562, -0.070),
+        (56, 0.205, 1.673, -0.043),
         (62, 0.126, 1.677, -0.022),
         (70, 0.032, 1.647, -0.013),
         (80, 0, 1.578, -0.012),
@@ -51,8 +52,8 @@ def swing(s, rest, seat):
     )
     # Turn into the saddle, load the standing leg, then lift the outside hip.
     pelvis = keys(
-        (0, s * 3.2, 0, -s * 0.8),
-        (1, s * 3.2, 0, -s * 0.8),
+        (0, s * 3.2 - 70, 0, -s * 0.8),
+        (1, s * 3.2 - 70, 0, -s * 0.8),
         (16, -49, 5, 0),
         (31, -62, 9, 3),
         (46, -41, 13, -2),
@@ -62,18 +63,19 @@ def swing(s, rest, seat):
         (90, 0, 0, 0),
     )
     chest = keys(
-        (0, -2 * s, 0.8, 0.55 * s),
-        (1, -2 * s, 0.8, 0.55 * s),
+        (0, -2 * s - 70, 0.8, 0.55 * s),
+        (1, -2 * s - 70, 0.8, 0.55 * s),
         (15, -59, 18, 3),
         (30, -72, 31, 2),
         (42, -36, 38, 7),
-        (56, -18, 41, 8),
-        (63, -15, 37, 8),
-        (77, 2, 11, -4),
+        (56, -22, 65, -12),
+        (63, -15, 61, -9),
+        (71, -6, 48, -5),
+        (79, 2, 19, -4),
         (90, 0, 4, 0),
     )
-    lead = start * mirror + [0.066, 0.092, s * 0.045]
-    push = start * mirror + [-0.066, 0.092, -s * 0.045]
+    lead = mirror * (start + facing.apply([s * 0.066, 0.092, s * 0.045]))
+    push = mirror * (start + facing.apply([-s * 0.066, 0.092, -s * 0.045]))
     near = keys(
         (0, *lead),
         (6, *lead),
@@ -98,9 +100,9 @@ def swing(s, rest, seat):
         (90, -IRON[0], *IRON[1:]),
     )
     boot = keys(
-        (0, -6, 0, 0),
-        (31, -6, 0, 0),
-        (40, -31, 30, 0),
+        (0, -76, 0, 0),
+        (31, -76, 0, 0),
+        (40, -52, 30, 0),
         (53, -41, 54, 10),
         (61, -19, 43, 23),
         (72, -13, 7, 10),
@@ -126,9 +128,8 @@ def swing(s, rest, seat):
         (14, 0.47, 1.30, 0.324),
         (21, 0.249, 1.512, 0.293),
         (25, 0.13, 1.509, 0.214),
-        (44, 0.13, 1.509, 0.214),
-        (51, 0.172, 1.62, 0.29),
-        (67, 0.19, 1.717, 0.345),
+        (72, 0.13, 1.509, 0.214),
+        (81, 0.16, 1.645, 0.31),
         (90, 0.112, 1.788, 0.378),
     )
     cantle = keys(
@@ -144,6 +145,7 @@ def swing(s, rest, seat):
     roots = root(np.arange(91)) * mirror
     frames = []
     first = R.from_quat(rest[1][0])
+    first[0] = facing * first[0]
     last = R.from_quat(seat[1][0, : len(first)])
     for t, hip in enumerate(roots):
 
@@ -163,35 +165,59 @@ def swing(s, rest, seat):
             if planted:
                 ankle = mirror * near(t)
                 turn = smooth((t - 6) / 24)
-                foot = angles(sign * (6 + 3 * turn), -5 * turn)
+                foot = angles(sign * (-64 + 73 * turn), -5 * turn)
                 pole = [sign * (0.008 + 0.372 * turn), 0, 1]
             else:
                 ankle = mirror * far(t)
                 foot = mirrored(boot)
                 pole = arc(t) * mirror
+            pivot = angles(-s * 70 * (1 - smooth((t - (6 if planted else 31)) / 19)), 0)
+            pole = pivot.apply(pole)
             thigh = hip + hips.apply([sign * 0.117, -0.027, 0])
-            a, b, reached = solve(THIGH, SHIN, ankle - thigh, pole)
+            a, b, reached = solve(
+                THIGH, SHIN, pivot.inv().apply(ankle - thigh), pivot.inv().apply(pole)
+            )
+            a, b, reached = pivot * a, pivot * b, pivot.apply(reached)
             if planted or t <= 31 or t >= 83:
-                assert np.linalg.norm(thigh + reached - ankle) < 0.001
+                assert np.linalg.norm(thigh + reached - ankle) < 0.001, (
+                    t,
+                    sign,
+                    ankle,
+                    thigh,
+                    reached,
+                )
             q[leg : leg + 3] = [hips.inv() * a, a.inv() * b, b.inv() * foot]
 
             arm = leg + 3
             shoulder = (
                 hip + hips.apply([0, 0.202, 0]) + back.apply([sign * 0.195, 0.293, 0])
             )
-            hand = angles(-36 * s, -27 if planted else -18, -s * 12)
             goal = mirror * (pommel(t) if planted else cantle(t))
             a, b = np.diff([JOINTS[j][2] for j in range(arm, arm + 3)], axis=0)
             if planted:
-                pole = [s * 0.6, -0.36, 1]
-                reach = smooth(t / 10) * smooth((79 - t) / 19)
+                pole = [s * 0.6, -0.65, 1]
+                reach = smooth(t / 10) * smooth((88 - t) / 16)
             else:
                 pole = [s * (0.92 + 0.8 * smooth((t - 26) / 12)), -0.24, -1]
                 reach = smooth(t / 7) * smooth((76 - t) / 19)
-            target = goal - shoulder - hand.apply(GRIP)
-            upper, lower, reached = solve(a, b, target, pole)
-            if (planted and 25 <= t <= 44) or (not planted and 18 <= t <= 43):
-                assert np.linalg.norm(reached - target) < 0.001
+            # Solve to the palm, including the glove in the forearm
+            # length. Carry its roll from the sleeve through the brace.
+            wrist = angles(sign * 23, -8 if planted else 7, sign * 11)
+            target = goal - shoulder
+            lever = b + wrist.apply(GRIP)
+            upper, lower, reached = solve(a, lever, target, pole)
+            upper = rotate(back.apply(a), upper.apply(a)) * back
+            lower = rotate(upper.apply(lever), lower.apply(lever)) * upper
+            hand = lower * wrist
+            if (planted and 25 <= t <= 72) or (not planted and 18 <= t <= 43):
+                assert np.linalg.norm(reached - target) < 0.001, (
+                    s,
+                    t,
+                    sign,
+                    np.linalg.norm(target),
+                    shoulder,
+                    goal,
+                )
             hold = [back.inv() * upper, upper.inv() * lower, lower.inv() * hand]
             for j in range(3):
                 q[arm + j] = mix(q[arm + j], hold[j], reach)
@@ -208,6 +234,39 @@ def swing(s, rest, seat):
             data[1:-1] = (
                 mix(mid, mix(left, right, 0.5), 0.5).as_quat().reshape(-1, 3, 4)
             )
-    assert np.abs((q[1:] * q[:-1]).sum(2)).min() > np.cos(np.deg2rad(12))
+    for j in (8, 14):
+        axis = np.subtract(JOINTS[j][2], JOINTS[j - 1][2])
+        glove = R.from_quat(q[:, j]).apply(GRIP)
+        assert (glove @ axis).min() > 0.92 * np.linalg.norm(axis) * np.linalg.norm(GRIP)
+    jumps = np.abs((q[1:] * q[:-1]).sum(2))
+    assert jumps.min() > np.cos(np.deg2rad(12)), (
+        np.unravel_index(jumps.argmin(), jumps.shape),
+        np.degrees(2 * np.arccos(jumps.min())),
+    )
     assert np.allclose(q[0], first.as_quat()) and np.allclose(q[-1], last.as_quat())
     return roots, q
+
+
+def pivots(rest):
+    # The actor supplies the yaw. During each half step the supporting
+    # ankle stays fixed in the street while the opposite foot lifts.
+    for sign, name in [(1, "turn-right"), (-1, "turn-left")]:
+        roots = np.repeat(rest[0][:1], 17, axis=0)
+        q = np.repeat(rest[1][:1], 17, axis=0)
+        for t in range(1, 16):
+            yaw = sign * 70 * smooth(t / 16)
+            hip = R.from_quat(q[t, 0])
+            roots[t, 1] -= 0.016 * np.sin(np.pi * t / 16)
+            for leg, side in ((3, -1), (9, 1)):
+                u = smooth((t - (8 if side == sign else 0)) / 8)
+                foot = angles(yaw - sign * 70 * u, 0)
+                ankle = foot.apply([side * 0.066, 0.092, side * 0.045])
+                ankle[1] += 0.073 * np.sin(np.pi * u)
+                thigh = roots[t] + hip.apply([side * 0.117, -0.027, 0])
+                a, b, _ = solve(
+                    THIGH, SHIN, ankle - thigh, foot.apply([side * 0.008, 0, 1])
+                )
+                q[t, leg : leg + 3] = R.concatenate(
+                    [hip.inv() * a, a.inv() * b, b.inv() * foot * angles(side * 6, 0)]
+                ).as_quat()
+        yield name, roots, q, stowed(roots, q, "mount")

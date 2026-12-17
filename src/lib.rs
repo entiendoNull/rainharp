@@ -16,7 +16,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x62da_7702_891b_133d,
+    logic: 0x64ca_81b3_d6c0_bdaf,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -46,6 +46,7 @@ pub struct Walk {
     pub rowan: ride::Rowan,
     pub realm: realm::Realm,
     pub pack: hunt::Pack,
+    pub market: market::Market,
 }
 pub struct TheGame;
 components! {resources:[Walk]}
@@ -167,12 +168,6 @@ impl Walk {
             p.held("walk"),
         );
         self.intents(input, wish, demo, cues);
-        if self.rowan.seat == 1 {
-            cues.push("slip");
-        }
-        if self.rowan.seat == 30 || self.rowan.seat == 82 {
-            cues.push("leather");
-        }
         if riding {
             self.resolve(cues);
             self.arm_length = self.camera_arm().4.min(self.arm_length + 0.036);
@@ -517,15 +512,21 @@ impl Game for TheGame {
         {
             let mut s = w.resource_mut::<Walk>();
             let before = s.stride;
+            let prior = s.rowan.frame();
             s.advance(input, args, &mut cues);
             s.make_room(&mut cues);
             s.idle_horse(&mut cues);
+            s.walk_market();
             let x = s.position.x;
             let danger = s.quest.fighting() || s.pack.focus != hunt::NONE;
             if danger && s.realm.hold == 0 && s.realm.tension < 0.25 {
                 cues.push("downbeat");
             }
             s.realm.update(x, danger);
+            // Resolve this tick’s alerts before letting the hand leave the grip.
+            if !s.keep_drawn() && s.quest.action == Action::Free && !s.quest.shoving() {
+                s.quest.equip = s.quest.equip.saturating_sub(1);
+            }
             ticks = s.ticks;
             let crossed = |phase| {
                 if before > s.stride {
@@ -534,7 +535,7 @@ impl Game for TheGame {
                     phase > before && phase <= s.stride
                 }
             };
-            let mut footprint = None;
+            let mut footprint = s.rowan.transfer(prior, &mut cues);
             if s.rowan.mounted && s.rowan.seat == ride::SWING && s.gait > 0.4 {
                 // In the gallop the hind pair land first. The trot is diagonal.
                 let phases = if s.gait > 7.5 {
@@ -585,7 +586,15 @@ impl Game for TheGame {
                 "deflect" => 0.32,
                 "stone" => 0.32,
                 "downbeat" => 0.41,
-                "leather" => 0.18,
+                "saddle" | "stirrup" | "rustle" => {
+                    let level = match name {
+                        "saddle" => 0.32,
+                        "rustle" => 0.14,
+                        _ => 0.22,
+                    };
+                    sound::variant(w, name, level, ticks);
+                    continue;
+                }
                 "flesh" | "armor" | "wood" | "rock" | "clash" | "block" | "crush" | "rake"
                 | "slash" | "cleave" | "tread" | "snarl" | "lunge" => {
                     let level = match name {
@@ -603,7 +612,7 @@ impl Game for TheGame {
                 }
                 _ => 0.48,
             };
-            sound::cue(w, if name == "leather" { "slip" } else { name }, gain, 1.);
+            sound::cue(w, name, gain, 1.);
         }
         if let Some((name, gain, n)) = step {
             sound::variant(w, &name, gain, n);

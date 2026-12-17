@@ -165,7 +165,8 @@ fn the_market_has_walking_routes_and_seven_neighbours_who_stop_to_talk() {
     walk.position.x = 29.;
     let mut first = [None; 24];
     let mut moves = [false; 24];
-    for tick in (0..1350).step_by(30) {
+    for tick in 0..1350 {
+        walk.walk_market();
         walk.ticks = tick;
         rainharp::market::residents(&walk, |i, _, p, _| {
             let at = first[i].get_or_insert(p.translation);
@@ -311,5 +312,91 @@ fn the_live_high_walk_reaches_both_landings_in_peace() {
     assert!(
         top && east && p.x < -4. && p.z > -8.,
         "{p:?} top {top} east {east}"
+    );
+}
+
+#[test]
+fn every_market_step_is_continuous_even_with_a_blocked_lane() {
+    use exact_game_core::Sim;
+    use rainharp::{market::residents, Args, TheGame, IDENTITY, SEED};
+    let mut sim = Sim::new::<TheGame>(
+        Args {
+            market_test: true,
+            ..Args::default()
+        },
+        SEED,
+        IDENTITY,
+    )
+    .unwrap();
+    let mut previous = [None; 24];
+    let mut walked = [0f32; 24];
+    for tick in 1..=3600 {
+        sim.step(1);
+        let s = sim.world().resource::<rainharp::Walk>();
+        let mut seen = 0;
+        residents(&s, |id, kind, pose, _| {
+            let at = pose.translation;
+            if let Some((before, look)) = previous[id] {
+                assert_eq!(kind, look);
+                let delta: exact_game_core::math::Vec3 = at - before;
+                walked[id] += delta.length();
+                assert!(
+                    delta.length() < 0.05,
+                    "citizen {id} jumped {delta:?} at {tick}"
+                );
+            }
+            for &(other, look) in previous[..id].iter().flatten() {
+                let gap = (at - other).length();
+                assert!(
+                    gap >= 0.65 && (look != kind || gap > 2.),
+                    "crowd at {at:?} on {tick}"
+                );
+            }
+            previous[id] = Some((at, kind));
+            seen += 1;
+        });
+        assert_eq!(seen, 24);
+    }
+    assert!(
+        walked[7..].iter().all(|d| *d > 35.),
+        "blocked route {walked:?}"
+    );
+}
+
+#[test]
+fn a_stationary_player_can_block_a_lane_then_leave_the_market_unseen() {
+    let mut walk = rainharp::Walk::default();
+    let blocker = exact_game_core::math::Vec3::new(35., 0., 0.15);
+    walk.position = blocker;
+    let mut last = [None; 24];
+    let mut distance = [0.; 24];
+    for tick in 1..=3600 {
+        walk.ticks = tick;
+        if tick == 1350 {
+            walk.position.x = 235.;
+        }
+        walk.walk_market();
+        // Inspect the same town after moving the camera back, without
+        // changing any of the routes or clocks in the simulation.
+        let mut visible = walk;
+        visible.position = blocker;
+        rainharp::market::residents(&visible, |id, _, pose, _| {
+            let at = pose.translation;
+            if id >= 7 && tick < 1350 {
+                assert!((at - blocker).length() > 0.64, "walker {id} tick {tick}");
+            }
+            if let Some(old) = last[id] {
+                let step: exact_game_core::math::Vec3 = at - old;
+                assert!(step.length() < 0.05);
+                if tick >= 1350 {
+                    distance[id] += step.length();
+                }
+            }
+            last[id] = Some(at);
+        });
+    }
+    assert!(
+        distance[7..].iter().all(|d| *d > 12.),
+        "stalled after leaving {distance:?}"
     );
 }

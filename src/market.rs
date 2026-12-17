@@ -1,4 +1,4 @@
-//! Routes use the town clock, so a save needs no crowd history.
+//! A market route guides each walker. Only accepted steps advance the gait.
 use crate::{
     quest::{angle, turn},
     ward::ease,
@@ -13,19 +13,19 @@ const ROUTES: &[(f32, f32, f32, f32)] = &[
     (26.4, 0.11, 35., 0.11),
     (30.9, -8.7, 30.9, 6.6),
     (32.4, 6.9, 32.4, -9.6),
-    (46., -7.9, 46., 7.6),
+    (43.51, -7.9, 43.51, 7.6),
     (31.7, -10.61, 42.6, -10.61),
     (52., -9.34, 40.5, -9.34),
     (45., 8.32, 31.8, 8.32),
     (42.8, 7.46, 52., 7.46),
-    (32.2, -4.68, 49., -4.68),
+    (32.2, -5.34, 49., -5.34),
     (52.5, -2.24, 32.8, -2.24),
-    (32.4, 0.15, 53., 0.15),
+    (53., 0.15, 35.9, 0.15),
     (34., 2.58, 37., 2.58),
     (43.2, 2.38, 51., 2.38),
     (52.6, 7.23, 52.6, -8.61),
     (51.4, -9.68, 51.4, 8.3),
-    (41.9, -8.15, 41.9, -3.82),
+    (41.9, -7.63, 41.9, -3.82),
 ];
 // Each group looks into its own circle, leaving the gate, stables and
 // walkway open. Their feet stay planted throughout an exchange.
@@ -118,65 +118,177 @@ pub fn residents(s: &Walk, mut visit: impl FnMut(usize, usize, Pose, Motion)) {
         let at = Vec3::new(x, 0., z);
         if (at - s.position).length() <= 47. {
             let (face, motion) = exchange(s.ticks, i);
-            visit(i, [1, 2, 3, 0, 1, 2, 0][i], place(i, at, face), motion);
+            visit(i, i, place(i, at, face), motion);
         }
     }
-    let mut previous = [Vec3::ZERO; ROUTES.len()];
-    for (i, &(x, z, u, v)) in ROUTES.iter().enumerate() {
-        let a = Vec3::new(x, 0., z);
-        let b = Vec3::new(u, 0., v);
-        let pace = 1.09 + (i * 7 % 11) as f32 * 0.041;
-        let length = (b - a).length();
-        let travel = length / pace + 0.42;
-        let period = travel + 1.93 + (i % 4) as f32 * 0.8;
-        let time = (s.ticks as f32 / 60. + i as f32 * 6.459 + 0.9) % (2. * period);
-        let (from, to) = if time < period { (a, b) } else { (b, a) };
-        let t = time % period;
-        let ramp = |v: f32| {
-            let w = v.clamp(0., 0.42);
-            w * w / 0.84 + (v - 0.42).max(0.)
-        };
-        let dist = pace * (ramp(t) - ramp(t - travel + 0.42));
-        let axis = (to - from).normalize_or_zero();
-        let face = turn(
-            angle(axis),
-            angle(-axis),
-            PI * ease((t - travel - 0.32) / 1.33),
-        );
-        let mut at = from + axis * dist;
-        let mut avoid = |p: Vec3, r: f32| {
-            let away = at - p;
-            let f = away.length();
-            if f < r {
-                at += away.normalize_or_zero() * (r - f);
-            }
-        };
-        avoid(s.position, if s.riding() { 1.68 } else { 0.87 });
-        avoid(s.rowan.at, 1.56);
-        for &p in &previous[..i] {
-            avoid(p, 0.68);
-        }
-        let at = crate::quest::walkable(from, at);
-        previous[i] = at;
-        if (at - s.position).length() > 47. {
+    // Reuse a costume on distant routes, never swap one during a crossing.
+    const LOOK: [usize; ROUTES.len()] = [7, 3, 4, 2, 7, 3, 4, 5, 6, 5, 6, 5, 1, 0, 1, 7, 2];
+    for (i, w) in s.market.0.iter().enumerate() {
+        if (w.at - s.position).length() > 47. {
             continue;
         }
         let id = i + NEIGHBOURS.len();
-        let pose = place(id, at, face);
-        let stride = 1.54 * pose.scale.y / 1.09;
+        let pose = place(id, w.at, w.face);
         visit(
             id,
-            (i + i / 4) % 4,
+            LOOK[i],
             pose,
             Motion {
                 clip: "hero-gait",
-                frame: (dist / stride % 1.) * 60.,
-                rate: pace / stride,
-                weight: ease(t / 0.42) * ease((travel - t) / 0.42),
+                frame: w.stride * 60.,
+                rate: w.speed / (1.54 * pose.scale.y / 1.09),
+                weight: ease(w.speed / pace(i)),
             },
         );
     }
 }
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, exact_game_core::Data)]
+struct Walker {
+    at: Vec3,
+    face: f32,
+    stride: f32,
+    speed: f32,
+    pause: u32,
+    waiting: u32,
+    back: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, exact_game_core::Data)]
+pub struct Market([Walker; ROUTES.len()]);
+
+fn lane(i: usize) -> (Vec3, Vec3) {
+    let (x, z, u, v) = ROUTES[i];
+    (Vec3::new(x, 0., z), Vec3::new(u, 0., v))
+}
+
+fn pace(i: usize) -> f32 {
+    1.09 + (i * 7 % 11) as f32 * 0.041
+}
+
+impl Default for Market {
+    fn default() -> Self {
+        let mut walkers = [Walker::default(); ROUTES.len()];
+        for i in 0..ROUTES.len() {
+            let (a, b) = lane(i);
+            let back = i % 2 == 1;
+            let face = angle(if back { a - b } else { b - a });
+            for j in 0..20 {
+                let t = ((i * 13 + j * 7 + 3) % 20) as f32 * 0.05;
+                let at = a + (b - a) * t;
+                if walkers[..i].iter().all(|w| (w.at - at).length() > 0.86)
+                    && (at - Vec3::new(40., 0., 1.62)).length() > 1.62
+                {
+                    walkers[i] = Walker {
+                        at,
+                        face,
+                        back,
+                        stride: t,
+                        ..Walker::default()
+                    };
+                    break;
+                }
+            }
+        }
+        Self(walkers)
+    }
+}
+
+impl Walk {
+    pub fn walk_market(&mut self) {
+        for i in 0..ROUTES.len() {
+            let mut w = self.market.0[i];
+            let (a, b) = lane(i);
+            let goal = if w.back { a } else { b };
+            let delta = goal - w.at;
+            let dist = delta.length();
+            if dist < 0.042 && w.pause == 0 {
+                w.pause = 115 + (i % 4) as u32 * 47;
+                w.back = !w.back;
+            }
+            if w.pause > 0 {
+                w.pause -= 1;
+                if w.pause < 80 {
+                    w.face = turn(w.face, angle(delta), 0.047);
+                }
+                w.speed = 0.;
+                self.market.0[i] = w;
+                continue;
+            }
+            // Look ahead along the lane. Two people meeting head-on both
+            // keep right. Yield to crossing traffic inside the final stride.
+            let lane = if w.back { a - b } else { b - a }.normalize_or_zero();
+            let right = Vec3::new(-lane.z, 0., lane.x);
+            let mut wish =
+                lane * delta.dot(lane).clamp(0., 1.) + right * delta.dot(right).clamp(-1., 1.);
+            let mut obstacles = [(Vec3::ZERO, 0.); ROUTES.len() + 2];
+            obstacles[0] = (self.position, if self.riding() { 1.68 } else { 0.87 });
+            obstacles[1] = (self.rowan.at, 1.56);
+            for (j, p) in self.market.0.iter().enumerate() {
+                if j != i {
+                    obstacles[2 + j] = (p.at, 0.68);
+                }
+            }
+            for (p, r) in obstacles {
+                let d = p - w.at;
+                if r == 0. || d.length_squared() > (r + 1.4) * (r + 1.4) {
+                    continue;
+                }
+                let across = d.dot(right);
+                let along = d.dot(lane);
+                if along > -0.12 && across.abs() < r + 0.14 {
+                    let side = if across > 0.15 { -1. } else { 1. };
+                    wish += right
+                        * side
+                        * (r + 0.14 - across.abs())
+                        * ease((r + 1.4 - along) / 1.15)
+                        * 2.8;
+                }
+            }
+            let mut step = wish.normalize_or_zero()
+                * (w.speed + 0.077).min(pace(i)).min((7. * dist).sqrt())
+                / 60.;
+            for (p, r) in obstacles {
+                let away = w.at - p;
+                if r == 0. || away.length_squared() > (r + 0.04) * (r + 0.04) {
+                    continue;
+                }
+                let n = away.normalize_or_zero();
+                let limit = (r - away.length()).clamp(-0.04, 0.024);
+                step += n * (limit - step.dot(n)).max(0.);
+            }
+            let clear = |next: Vec3| {
+                obstacles.iter().all(|&(p, r)| {
+                    r == 0. || (next - p).length() + 0.00001 >= r.min((w.at - p).length())
+                })
+            };
+            let next = crate::quest::walkable(w.at, w.at + step);
+            let travel = next - w.at;
+            let length = travel.length();
+            w.speed = 0.;
+            if length > 0.00005 && length <= 0.038 && clear(next) {
+                w.waiting = 0;
+                w.at = next;
+                w.speed = length * 60.;
+                w.face = turn(w.face, angle(travel), 0.092);
+                w.stride = (w.stride
+                    + length * 1.09 / (1.54 * place(i + NEIGHBOURS.len(), next, w.face).scale.y))
+                    % 1.;
+            } else {
+                // In a narrow doorway a pair can run out of room on both
+                // sides. Let one walker turn back just as at a stall.
+                w.waiting += 1;
+                if w.waiting >= 36 + 9 * (i % 5) as u32 {
+                    w.waiting = 0;
+                    w.back = !w.back;
+                    w.pause = 80;
+                }
+            }
+            self.market.0[i] = w;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
