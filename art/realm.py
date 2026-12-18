@@ -859,7 +859,7 @@ def build(file):
         pillar((x, y, h - 2), 0.59, 10 + 3.1 * sin(3 * a))
         blocks.append((x, -y, 0.81, 12))
         orb("window", (x, y, h + 8 + 3.1 * sin(3 * a)), 0.257, light, 8, 1, 1.83)
-    for x, z, r, h in [(257, -8, 2.3, 4.3), (485, 7, 3.1, 5.6), (586, -9, 3.3, 6.9)]:
+    for x, z, r, h in [(257, -8, 2.3, 4.3), (485, 7, 3.1, 5.6), (586, -9, 3.3, 6.9), (285, -8, 2.3, 4.3)]:
         rock((x, -z, altitude(x, -z) - 1.4), r, h + 1.4, 1, slate)
         blocks.append((x, z, r, h))
     seed(804)

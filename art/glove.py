@@ -126,7 +126,7 @@ def finger_keys(clip, count):
             near = left == (clip == "mount-left")
             end = 74 if near else 47
             amount = [
-                0.64 * smooth(t / 14) * smooth((end + 9 - t) / 11) for t in range(count)
+                0.88 * smooth(t / 14) * smooth((end + 9 - t) / 11) for t in range(count)
             ]
         elif not left:
             continue

@@ -1,9 +1,10 @@
-"""Rig the tips of Rowan's ears under the existing poll. Keep the approved skin and takes."""
+"""Fit Rowan’s bridle and rig the tips of the ears under the existing poll."""
 
 import json
 import struct
 
 import numpy as np
+from bridle import bridle
 from scipy.spatial.transform import Rotation
 
 
@@ -22,12 +23,14 @@ def alert(source, output):
             blob, dtype, a["count"] * columns, view["byteOffset"]
         ).reshape(-1, columns)
 
-    def store(values, kind):
-        block = values.astype("<f4").tobytes()
+    def store(values, kind, component=5126):
+        block = values.astype(
+            {5126: "<f4", 5123: "<u2", 5125: "<u4"}[component]
+        ).tobytes()
         doc["accessors"].append(
             {
                 "bufferView": len(doc["bufferViews"]),
-                "componentType": 5126,
+                "componentType": component,
                 "count": len(values),
                 "type": kind,
             }
@@ -108,6 +111,31 @@ def alert(source, output):
                     "interpolation": "LINEAR",
                 }
             )
+    positions, normals, colours, indices = bridle()
+    position = store(positions, "VEC3")
+    for key, bound in (("min", np.min), ("max", np.max)):
+        doc["accessors"][position][key] = bound(
+            positions.astype("<f4"), axis=0
+        ).tolist()
+    count = len(positions)
+    doc["meshes"][0]["primitives"].append(
+        {
+            "material": 0,
+            "indices": store(indices, "SCALAR", 5125),
+            "attributes": {
+                "POSITION": position,
+                "NORMAL": store(normals, "VEC3"),
+                "COLOR_0": store(colours, "VEC3"),
+                "TEXCOORD_0": store(np.zeros((count, 2)), "VEC2"),
+                "JOINTS_0": store(
+                    np.tile([skin["joints"].index(poll), 0, 0, 0], (count, 1)),
+                    "VEC4",
+                    5123,
+                ),
+                "WEIGHTS_0": store(np.tile([1, 0, 0, 0], (count, 1)), "VEC4"),
+            },
+        }
+    )
     skin["inverseBindMatrices"] = store(binds, "MAT4")
     doc["buffers"][0]["byteLength"] = len(blob)
     header = json.dumps(doc, separators=(",", ":")).encode()

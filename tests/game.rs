@@ -58,12 +58,16 @@ pub fn drive() -> Scenario {
             dry
         }))
         .expect(check!(
+            "the meadow beyond the gate is clear of both plains patrols",
+            |w| w.pack.hunters.iter().all(|h| h.at.x >= 280.)
+        ))
+        .expect(check!(
             "two plains hunters in the clearing off the road",
             |w| w
                 .pack
                 .hunters
                 .iter()
-                .filter(|h| (245.0..270.0).contains(&h.at.x)
+                .filter(|h| (280.0..300.0).contains(&h.at.x)
                     && (-45.0..-25.0).contains(&h.at.z)
                     && h.hp == 48)
                 .count()
@@ -108,13 +112,20 @@ pub fn drive() -> Scenario {
             |_w| (26..=32).contains(&rainharp::quest::WINDUP)
                 && (18..=22).contains(&rainharp::quest::SWEEP)
         ))
+        .expect(check!("the charge lengthens the stride at speed", |w| {
+            let mut h = w.pack.hunters[0];
+            h.beat = rainharp::quest::Beat::Rush;
+            let (_, motion) = rainharp::traveller::performance(&w, &h);
+            let (clip, _, rate) = motion.second;
+            clip == "ash-charge" && (4.0..5.0).contains(&(rate * 120. / 36.))
+        }))
         .expect(check!("mountain hunters have more endurance", |w| w
             .pack
             .hunters[0]
             .hp
             == 48
             && w.pack.hunters[5].hp == 84))
-        .expect(pin(0xf45c61f52ea64eb9, 0x6fdf2c02c2f034e4))
+        .expect(pin(0xd67b0dad4d8d9039, 0x787b3fd59f6e462b))
         .step(key("right", 1810))
         .expect(check!("past the city", |w| w.realm.region == 1 && w.rowan.mounted))
         .expect(check!("the flock has cleared the ford", |w| w.realm.flight > 120))
@@ -125,12 +136,12 @@ pub fn drive() -> Scenario {
             });
             furthest > 70.
         }))
-        .expect(pin(0x78787c8660ef6b41, 0xc3ebf99341790a7b))
+        .expect(pin(0x4515d2086b277352, 0x1b30f1b7dfc10bb1))
         .step(key("right", 2630))
         .expect(check!("ride into Veyrath", |w| w.position.y > 3.
             && w.realm.region == 2
             && w.rowan.mounted))
-        .expect(pin(0x941462341262463e, 0x95a5d56a11b41d06))
+        .expect(pin(0x776558ce0b4095db, 0x52a770051ec866db))
         .step(key("use", 2))
         .step(Step::advance(145))
         .step(key("sunburst", 2))
@@ -161,7 +172,7 @@ pub fn drive() -> Scenario {
             && w.quest.reuse[0] > 0
             && w.quest.shield > 0
             && w.quest.reuse[2] == 0))
-        .expect(pin(0x71da962ee4ad2451, 0xd78225106956ed0c))
+        .expect(pin(0x115a3e29c944a977, 0x3a5e53c3c74b8d5d))
 }
 #[test]
 fn the_walk_matches_its_pins() {

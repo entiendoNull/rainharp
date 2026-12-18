@@ -966,7 +966,7 @@ pub fn moving(out: &mut GlobalOut, s: &Walk) {
             4.8,
         ));
 }
-pub fn grade(view: &mut ViewTick, s: &Walk) {
+pub fn grade(view: &mut ViewTick, s: &Walk, blade_trail: bool) {
     let look = LookPreset::daylight(-14.36);
     let d = sun(s.position.x);
     if !LOW {
@@ -1048,8 +1048,10 @@ pub fn grade(view: &mut ViewTick, s: &Walk) {
             });
         }
     }
-    if let Some(air) = wake(s) {
-        view.post(air);
+    if blade_trail {
+        if let Some(air) = wake(s) {
+            view.post(air);
+        }
     }
     if let Some(spell) = magic(s) {
         view.post(spell);

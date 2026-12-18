@@ -63,9 +63,9 @@ impl Rowan {
         let contacts: &[_] = if self.mounted {
             &[
                 (10., "rustle"),
-                (29., "stirrup"),
-                (33., "strap"),
-                (50., "rustle"),
+                (48., "stirrup"),
+                (52., "strap"),
+                (56., "rustle"),
                 (75., "saddle"),
                 (82., "stirrup"),
             ]
@@ -134,6 +134,8 @@ pub(crate) struct Greeting {
     release: u32,
 }
 impl Greeting {
+    const COOLDOWN: u32 = 180 * 60;
+    const DURATION: u32 = 156;
     pub fn weight(self) -> f32 {
         if self.release == 0 {
             1.
@@ -191,6 +193,8 @@ impl Walk {
                 183
             } else if r.at.x < 184. {
                 932
+            } else if r.greeting.cooldown >= Greeting::COOLDOWN - Greeting::DURATION {
+                28
             } else {
                 127
             };
@@ -373,7 +377,8 @@ impl Walk {
         let poll = b.lerp(d, perf.weight);
         let base = Vec3::new(0., 1.32, 0.48);
         let head = Vec3::new(0., 1.80, 1.09);
-        let bit = Vec3::new(side * 0.112, 1.486, 1.311);
+        // Rear edge of the bit ring in Rowan’s bind pose (art/bridle.py).
+        let bit = Vec3::new(side * 0.079, 1.49, 1.28);
         base + shift + neck.rotate(head - base + poll.rotate(bit - head))
     }
 
@@ -519,7 +524,7 @@ impl Walk {
             return false;
         }
         if g.frame > 0 {
-            g.frame = (g.frame + 1) % 156;
+            g.frame = (g.frame + 1) % Greeting::DURATION;
             if g.frame == 53 {
                 cues.push("rustle");
             }
@@ -542,7 +547,13 @@ impl Walk {
                 return false;
             }
             g.wait += 1;
-            if g.wait < 540 || r.idle.graze > 0. {
+            // At the stirrup, leave time to walk away before the first grazing pause.
+            let delay = if (self.position - r.foot).length() < 0.04 && crate::realm::pasture(r.at) {
+                42
+            } else {
+                540
+            };
+            if g.wait < delay || r.idle.graze > 0. {
                 return false;
             }
             // Only step up on clear, nearly level ground on the current flank.
@@ -572,7 +583,7 @@ impl Walk {
             g.stepping = false;
             g.wait = 0;
             g.frame = 1;
-            g.cooldown = 180 * 60;
+            g.cooldown = Greeting::COOLDOWN;
         }
         true
     }
@@ -792,7 +803,9 @@ impl Walk {
             let phase = self.stride * 60.;
             let trot = sample(122 + i * 61, phase);
             if moving < 1. {
-                sample(i * 61, (self.ticks % 240) as f32 * 0.25).lerp(trot, moving)
+                let rest = sample(i * 61, (self.ticks % 240) as f32 * 0.25);
+                let arc = sample(730 + i * 61, phase);
+                rest.lerp(trot, moving) + arc * (4. * moving * (1. - moving))
             } else {
                 trot.lerp(sample(244 + i * 61, phase), fast)
             }
@@ -805,13 +818,15 @@ impl Walk {
         }
         let p = self.horse_pose();
         add("@tack", 0, p);
-        let slack = ease((self.rowan.frame() - 74.) / 14.);
+        let held = ease((self.rowan.frame() - 74.) / 14.);
+        // Let the loop hang lower beside the neck until the rider takes up contact.
+        let slack = held * (1. - self.horse_gait().0);
         for i in 0..2 {
             let sign = i as f32 * 2. - 1.;
             let bit = self.bit(sign);
             let loose = p.transform(Vec3::new(sign * 0.206, 1.428, 0.034));
-            let grip = if slack > 0. {
-                loose.lerp(self.hand(i as u32), slack)
+            let grip = if held > 0. {
+                loose.lerp(self.hand(i as u32), held)
             } else {
                 loose
             };
@@ -830,8 +845,8 @@ impl Walk {
                 let b = p.transform(bit).lerp(grip, v)
                     + p.rotation.rotate(
                         Vec3::new(
-                            sign * (0.093 + 0.115 * lowered - 0.054 * press),
-                            -0.095 + 0.07 * lowered - 0.135 * press,
+                            sign * (0.093 + 0.028 * slack + 0.115 * lowered - 0.054 * press),
+                            -0.095 - 0.078 * slack + 0.07 * lowered - 0.135 * press,
                             0.29 * lowered,
                         ) * (1.08 * sin(v * PI)),
                     );
@@ -855,6 +870,28 @@ impl Walk {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_quiet_dismount_in_the_meadow_precedes_grazing() {
+        let mut s = Walk::default();
+        s.rowan.at = crate::realm::point(236., 10.);
+        s.position = s.rowan.at;
+        s.rowan.mounted = true;
+        s.rowan.seat = SWING;
+        let mut cues = Vec::new();
+        for t in 0..425 {
+            s.ticks += 1;
+            let riding = s.ride(t == 0, Vec3::ZERO, false, false);
+            s.greet(riding, &mut cues);
+            s.idle_horse(&mut cues);
+            if s.rowan.idle.graze > 0. {
+                assert_eq!(s.rowan.greeting.frame, 0);
+                assert_eq!(cues, ["rustle", "exhale"]);
+                return;
+            }
+        }
+        panic!("Rowan never lowered his head");
+    }
+
     #[test]
     fn one_stroke_per_visit_from_either_flank() {
         for side in [-1., 1.] {

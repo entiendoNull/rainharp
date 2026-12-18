@@ -195,6 +195,33 @@ impl Default for Market {
 }
 
 impl Walk {
+    pub(crate) fn around_residents(&self, mut next: Vec3) -> Vec3 {
+        if !(24.0..55.0).contains(&next.x) && !(next.x < 15. && next.z < -44.) {
+            return next;
+        }
+        let original = next;
+        let mut avoid = |at: Vec3| {
+            let away = next - at;
+            if away.length_squared() < 0.72 * 0.72 {
+                next = at + away.normalize_or_zero() * 0.72;
+            }
+        };
+        for w in &self.market.0 {
+            avoid(w.at);
+        }
+        for &(x, z) in NEIGHBOURS {
+            avoid(Vec3::new(x, 0., z));
+        }
+        for at in GARDEN_PAIR {
+            avoid(at);
+        }
+        if next == original {
+            next
+        } else {
+            crate::quest::walkable(self.position, next)
+        }
+    }
+
     pub fn walk_market(&mut self) {
         for i in 0..ROUTES.len() {
             let mut w = self.market.0[i];

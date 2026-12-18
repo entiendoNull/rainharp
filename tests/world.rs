@@ -43,6 +43,35 @@ fn arrival_needs_no_lesson_and_the_target_can_be_cancelled() {
     assert!(!read(&s).quest.aimed && read(&s).quest.shield == 0);
 }
 #[test]
+fn the_market_crossing_leaves_room_for_people() {
+    for delay in [0, 60, 120, 180, 240, 300, 360] {
+        let mut s = begin();
+        s.step(delay);
+        s.input(InputEvent {
+            at: Tick(delay + 1),
+            player: Player(0),
+            kind: InputKind::Pressed("right".into()),
+        })
+        .unwrap();
+        for _ in 0..522 {
+            s.step(1);
+            let w = read(&s);
+            rainharp::market::residents(&w, |id, _, p, _| {
+                assert!(
+                    (p.translation - w.position).length() >= 0.69,
+                    "walker {id} at {}",
+                    w.ticks
+                );
+            });
+        }
+        assert!(
+            read(&s).can_mount(),
+            "delay {delay} pos {:?}",
+            read(&s).position
+        );
+    }
+}
+#[test]
 fn approaching_rowan_keeps_the_rider_on_foot_until_the_stirrup() {
     let mut s = begin();
     key(&mut s, "right", 522);
@@ -374,9 +403,23 @@ fn the_ashbound_loads_the_lead_leg_and_launches_on_the_same_foot() {
             assert!(motion.second.1 > prev);
             prev = motion.second.1;
         } else {
-            assert_eq!(motion.second.0, "ash-rush");
-            assert_eq!(motion.second.1, 30.);
+            assert_eq!(motion.second.0, "ash-charge");
+            assert_eq!(motion.second.1, 18.);
         }
+    }
+    let mut cues = vec![];
+    let start = s.pack.hunters[0].at;
+    for _ in 0..14 {
+        s.resolve(&mut cues);
+        let h = s.pack.hunters[0];
+        let (_, motion) = rainharp::traveller::performance(&s, &h);
+        let distance = (h.at - start).length();
+        let phase = (0.5 + distance / 8.1) % 1.;
+        assert!((motion.second.1 / 36. - phase).abs() < 0.002);
+        assert_eq!(
+            cues.iter().filter(|&&c| c == "tread").count(),
+            usize::from(distance >= 4.05)
+        );
     }
 }
 
@@ -418,7 +461,7 @@ fn a_charge_commits_to_its_line_and_costs_half_a_life_bar() {
 
 #[test]
 fn a_close_hunter_gives_warning_then_chains_another_attack() {
-    let mut s = field(257., -1.);
+    let mut s = field(rainharp::hunt::POSTS[0].0 - 2., -1.);
     for h in &mut s.pack.hunters[1..] {
         h.hp = 0;
     }
@@ -736,8 +779,13 @@ fn the_blade_crosses_the_target_and_keeps_moving_after_contact() {
         assert!(tip(hit).z > 1.9 && tip(hit).x.abs() < 0.18);
         assert!(tip(hit + 6).y < tip(hit).y - 0.60);
         if action == Action::Spin {
-            assert!(tip(hit - 8).z < -1.45 && tip(hit + 9).x > 1.5);
-            assert!((0.08..0.17).contains(&tip(hit + 10).y));
+            // Load on the sword side, then cross the target once. A full
+            // turn used to send the point past the enemy during the plant.
+            for f in 0..hit {
+                assert!(tip(f).x < 0., "blade already crossed at key {f}");
+            }
+            assert!(tip(hit - 8).x < -1.4 && tip(hit + 8).x > 1.5);
+            assert!((0.08..0.17).contains(&tip(hit + 8).y));
         } else {
             assert!(tip(hit - 4).y > 2.8);
         }

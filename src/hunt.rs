@@ -13,8 +13,8 @@ use exact_game_core::{
 pub const VANISH: u32 = 34;
 pub const SMOKE: u32 = 98;
 pub const POSTS: [(f32, f32); 22] = [
-    (259., -3.),
-    (264., 4.),
+    (287., -3.),
+    (292., 4.),
     (333., -51.),
     (343., -44.),
     (401., 26.),
@@ -25,8 +25,8 @@ pub const POSTS: [(f32, f32); 22] = [
     (578., -49.),
     (668., -4.),
     (674., 4.),
-    (254., -31.),
-    (263., -37.),
+    (282., -30.),
+    (298., -34.),
     (844., -2.),
     (852., 4.),
     (866., 38.),
@@ -87,6 +87,8 @@ pub struct Hunter {
 // travel to the scale of the Ashbound before advancing either foot.
 pub(crate) const SCALE: f32 = 1.53;
 pub(crate) const RUN: f32 = 4.38 * SCALE / 1.36;
+pub(crate) const CHARGE: f32 = 8.1;
+pub(crate) const BOUND: f32 = 2.8;
 pub(crate) const WALK: f32 = 2.85 * SCALE / 1.36;
 
 impl Hunter {
@@ -816,10 +818,12 @@ impl Walk {
                     if h.beat == Beat::Roam {
                         1.36
                     } else {
-                        2.28
+                        BOUND
                     }
                 } else if h.beat == Beat::Roam {
                     WALK
+                } else if h.beat == Beat::Rush {
+                    CHARGE
                 } else {
                     RUN
                 };

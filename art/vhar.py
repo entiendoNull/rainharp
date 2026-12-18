@@ -29,7 +29,10 @@ def height(x, y, old):
     h = 49.72 + 0.064 * sin(x * 0.32) * cos(y * 0.44) + 0.12 * sin(y * 0.16) ** 2
     h += ramp(0.72, 0.97, shore) * 1.6 + ramp(0.92, 1.53, r) * 36
     h += ramp(0.86, 1.5, r) * (4 * sin(x * 0.18) + 6 * cos(y * 0.107))
-    h = max(h, 49.71 + 16 * ramp(829, 776, x))
+    # A level shelf at the mouth of the pass before the road descends to the lake.
+    shelf = ramp(778, 788, x) * ramp(794, 792, x) * ramp(6, 2, abs(y))
+    road = 49.71 + 16 * ramp(829, 776, x)
+    h = max(h, road + (62.4 - road) * shelf)
     wall = ramp(5, 18, abs(y)) * ramp(799, 775, x)
     h += wall * (13 + 5 * sin(x * 0.68) + 6 * cos(y * 0.22))
     h = max(h, islands(x, y))

@@ -263,7 +263,7 @@ impl Quest {
         }
         let left = self.contact_frame() as i32 - self.frame as i32;
         if self.action == Action::Spin && left >= 7 {
-            // Cross the plant at full speed. The hips pass 180° at key 23.
+            // Load the rear leg at full speed. Slow the lead step into the cut.
             // From key 27 the last eight ticks also drive the air sound.
             return match left {
                 16 if !self.steady => 2,

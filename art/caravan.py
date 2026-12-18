@@ -8,11 +8,12 @@ import hem
 import numpy as np
 from actor import write
 from dawn import GRIP, TIP, arm, palm, stowed, takes
-from motion import JOINTS, angles, body_clips, smooth
+from motion import JOINTS, SHIN, THIGH, angles, body_clips, smooth, solve
 from scipy.spatial.transform import Rotation as R
 
 
 def mounted():
+    from mount import HEIGHT, IRON
     from seat import pose
     from stride import bit_position
 
@@ -24,8 +25,7 @@ def mounted():
             tracks = pose(name, "", phase)
             hip = tracks[1, "translation"]
             q = np.tile([0.0, 0.0, 0.0, 1.0], (len(JOINTS), 1))
-            for source in (2, 3, 5, 6, 7, 11, 12, 13):
-                q[source - (1 if source < 4 else 2)] = tracks[source, "rotation"]
+            q[1:3] = tracks[2, "rotation"], tracks[3, "rotation"]
             chest = R.from_quat(q[1])
             nod = sin((1 if gallop else 2) * t - 0.9)
             if pace:
@@ -35,13 +35,23 @@ def mounted():
                 height = 0.992 + (0.22 if gallop else 0.30) * (bit[1] - 1.486)
                 reach = 0.402 + 0.031 * sin(t - 1.22) if gallop else 0.32 + 0.017 * nod
             else:
-                height = 0.971 + 0.006 * nod
-                reach = 0.288 + 0.004 * nod
+                # Rest just above the pommel with a soft bend at the elbow.
+                height = 0.865 + 0.004 * nod
+                reach = 0.219 + 0.004 * nod
             for i, side in enumerate((-1, 1)):
+                leg = 3 + 6 * i
+                ankle = IRON * [side, 1, 1] - [0, HEIGHT, 0]
+                thigh = hip + [side * 0.117, -0.027, 0]
+                a, b, _ = solve(THIGH, SHIN, ankle - thigh, [side * 0.38, 0, 1])
+                q[leg : leg + 3] = R.concatenate(
+                    [a, a.inv() * b, b.inv() * angles(side * 9, -5)]
+                ).as_quat()
                 shoulder = hip + [0, 0.202, 0] + chest.apply([side * 0.195, 0.293, 0])
                 grip = np.array([side * (0.117 + 0.005 * pace * sin(t)), height, reach])
                 # Follow the forearm as the shoulder moves above the grip.
-                pitch = -58 + 165 * (shoulder[1] - height - 0.38) if pace else -61 + 4 * nod
+                pitch = (
+                    -58 + 165 * (shoulder[1] - height - 0.38) if pace else -39 + 2 * nod
+                )
                 hand = angles(-side * 17, pitch, -side * 9)
                 j = 6 + 6 * i
                 chain = arm(
@@ -94,10 +104,11 @@ def check_drape(wool, ride):
     # the cantle in district.tack and an ellipsoid over Rowan's back.
     points, _, _, weights, _ = wool
     loose = hem.bind(points, weights)
-    waves = list(hem.wind())
+    gusts = np.stack(list(hem.wind()), axis=1)
     panel = weights[:, 15:23].sum(1) > 0.98
     points, weights, loose = points[panel], weights[panel], loose[panel]
     for name, roots, frames, (offset, rotation) in ride:
+        stride = np.stack(list(hem.wind(name)), axis=1) if name.startswith("seat-") else None
         grip, wrist = palm(roots, frames)
         sword = grip + wrist.apply(offset - GRIP)
         direction = (wrist * R.from_quat(rotation)).apply([0, 0, 1])
@@ -115,16 +126,28 @@ def check_drape(wool, ride):
             )
 
             check_clearance(name, frame, cloth, sword[frame], direction[frame])
-            if name in ("seat-fast", "seat-trot"):
-                # Sample the entire wind loop at full amplitude, cycling
-                # through the underlying stride on each pass.
-                for phase in range(frame, hem.PERIOD, 60):
+            if stride is not None:
+                # Check the moving hem at every stride key and the full
+                # independent gust cycle over the gallop.
+                samples = [stride[frame]]
+                if name == "seat-fast":
+                    samples.extend(gusts[frame:hem.PERIOD:60])
+                for waves in samples:
                     moving = cloth.copy()
+                    # A curled edge inherits the motion of the fold above it.
+                    delta = {}
                     for i, (_, parent, pivot) in enumerate(hem.FOLDS):
+                        node = hem.START + i
                         v = points - pivot
-                        wave = R.from_quat(waves[i][phase])
-                        shift = rotations[parent].apply(wave.apply(v) - v)
-                        moving += shift * loose[:, hem.START + i, None]
+                        wave = R.from_quat(waves[i])
+                        shift = wave.apply(v) - v
+                        if parent >= hem.START:
+                            fold = parent - hem.START
+                            shift = R.from_quat(waves[fold]).apply(shift)
+                            shift += delta[parent]
+                            parent = hem.FOLDS[fold][1]
+                        delta[node] = shift
+                        moving += rotations[parent].apply(shift) * loose[:, node, None]
                     check_clearance(name, frame, moving, sword[frame], direction[frame])
 
 
@@ -459,6 +482,15 @@ if __name__ == "__main__":
         for _, roots, frames, _ in ride[:3] + mounts:
             for j in (6, 12):
                 palm(roots, frames, j)[0].astype("<f4").tofile(file)
+        # Joint rotations put the palm on an arc during the idle/trot blend.
+        # Sample its midpoint once per stride key. Breathing adds under 2 mm.
+        rest, trot = ride[0][2][:1], ride[1][2]
+        aligned = np.where(np.sum(rest * trot, axis=2, keepdims=True) < 0, -trot, trot)
+        roots = np.zeros((len(trot), 3))
+        for j in (6, 12):
+            mid = palm(roots, (rest + aligned) / 2, j)[0]
+            line = (palm(roots[:1], rest, j)[0] + palm(roots, trot, j)[0]) / 2
+            (mid - line).astype("<f4").tofile(file)
     write(
         parts,
         "assets/traveller.glb",

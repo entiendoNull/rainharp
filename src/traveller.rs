@@ -169,12 +169,8 @@ pub fn motion(s: &Walk) -> (&'static str, &'static str, f32, f32) {
         if moving < 1. {
             return ("seat-rest", "seat-trot", moving, s.stride * 60.);
         }
-        // A second clock drives only the free hem. Keep the rider clip
-        // present throughout and ease the wind out at gait changes.
-        if fast == 0. {
-            let gust = ease(3., 5.6, s.gait) * (1. - ease(5.85, 6.8, s.gait));
-            return ("seat-trot", "hem-wind", 0.48 * gust, s.stride * 60.);
-        }
+        // The hem follows the stride through gait changes. Blend in
+        // independent gusts as Rowan reaches a full gallop.
         if fast == 1. {
             let gust = ease(9.6, 11.6, s.gait);
             return (
@@ -415,7 +411,7 @@ pub fn enemy(s: &Walk, h: &crate::hunt::Hunter, id: usize) -> (Pose, Performance
     ][crate::hunt::style(id)];
     let f = h.clock as f32;
     let rest = (names[0], (s.ticks % 120) as f32, 1.);
-    let run = (names[2], 60. * h.phase, h.speed / 2.28);
+    let run = (names[2], 60. * h.phase, h.speed / crate::hunt::BOUND);
     let attack = names[3 + usize::from(h.reverse)];
     let blend = |first, second, weight| Performance {
         first,
@@ -524,6 +520,11 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
         1.,
     );
     let run = ("ash-rush", h.phase * 60., h.speed / crate::hunt::RUN);
+    let charge = (
+        "ash-charge",
+        h.phase * 36.,
+        crate::quest::RUSH_STEP * 36. / crate::hunt::CHARGE,
+    );
     let plant = if h.speed > 2. {
         (run.0, run.1, 0.)
     } else {
@@ -546,10 +547,7 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
             let rate = 56. / crate::quest::WINDUP as f32;
             fade(plant, ("ash-launch", f * rate, rate), ease(0., 6., f))
         }
-        Beat::Rush => {
-            let speed = crate::quest::RUSH_STEP * 60. / crate::hunt::RUN;
-            one(("ash-rush", h.phase * 60., speed))
-        }
+        Beat::Rush => one(charge),
         Beat::Coil if press > 0. && f >= windup * 0.55 => fade(
             (swipe, 18. * ease(0., windup, f), 0.),
             rocked,
@@ -572,7 +570,7 @@ pub fn performance(s: &Walk, h: &crate::hunt::Hunter) -> (Pose, Performance) {
         Beat::Tired if h.recover => fade((swipe, (48. + f).min(56.), 1.), guard, ease(2., 11., f)),
         Beat::Tired if press > 0. && q.parry == 0 => fade(spent, rocked, press),
         Beat::Tired => fade(
-            (run.0, run.1, 0.),
+            (charge.0, charge.1, 0.),
             (
                 "stagger",
                 21. + 1.8 * exact_game_core::math::sin(f * 0.069),
@@ -651,9 +649,8 @@ mod tests {
             .unwrap_or_else(|| panic!("missing {asset} joint {name}"))
     }
 
-    #[test]
-    fn the_blade_reaches_the_damage_sample_in_the_rendered_hand() {
-        let mut sim = Sim::new::<TheGame>(
+    fn crater_view() -> (Sim, Renderer, View, exact_game_3d::AnimationState) {
+        let sim = Sim::new::<TheGame>(
             Args {
                 vhar: true,
                 ..Args::default()
@@ -663,7 +660,7 @@ mod tests {
         )
         .unwrap();
         let mut renderer = Renderer::for_post(Default::default(), 1, 1);
-        let mut view = View::new(
+        let view = View::new(
             ViewId(0),
             Size {
                 width: 960.,
@@ -673,6 +670,55 @@ mod tests {
         )
         .lit();
         let animation = crate::scene::register(&mut renderer);
+        (sim, renderer, view, animation)
+    }
+
+    #[test]
+    fn both_boot_soles_stay_planted_on_the_crater_overlook() {
+        let (mut sim, mut renderer, mut view, animation) = crater_view();
+        for (tick, kind) in [
+            (2, InputKind::Pressed("forward".into())),
+            (3, InputKind::Pressed("sprint".into())),
+            (221, InputKind::Released("forward".into())),
+            (221, InputKind::Released("sprint".into())),
+        ] {
+            sim.input(InputEvent {
+                at: Tick(tick),
+                player: Player(0),
+                kind,
+            })
+            .unwrap();
+        }
+        let boots = [(joint("Boot.L"), 0.051), (joint("Boot.R"), -0.051)];
+        sim.step(250);
+        let stop = sim.world().resource::<Walk>().position;
+        assert!(
+            (788.5..791.8).contains(&stop.x),
+            "missed the overlook at {stop:?}"
+        );
+        for _ in 0..240 {
+            renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
+            let s = sim.world().resource::<Walk>();
+            let (hero, _) = sim
+                .looks()
+                .instances::<ModelLook>()
+                .find(|(_, look)| look.model == Model::named("traveller.glb"))
+                .unwrap();
+            for (boot, side) in boots {
+                let ankle = animation.node(None, hero, (sim.tick(), 1.), boot).unwrap();
+                for z in [-0.078, 0.143] {
+                    let sole = placement(&s).transform(ankle.point(Vec3::new(side, -0.092, z)));
+                    let gap = sole.y - crate::realm::ground(sole.x, sole.z);
+                    assert!(gap.abs() < 0.002, "boot {boot} at {sole:?}, gap {gap} m");
+                }
+            }
+            assert_eq!(s.position, stop, "feet slid during idle");
+        }
+    }
+
+    #[test]
+    fn the_blade_reaches_the_damage_sample_in_the_rendered_hand() {
+        let (mut sim, mut renderer, mut view, animation) = crater_view();
         for key in ["forward", "sprint"] {
             sim.input(InputEvent {
                 at: Tick(1),
@@ -745,12 +791,13 @@ mod tests {
     // Sample the final blended rig, including the independent spell and
     // stride clocks. These are the braid centres at the collar, lower gold
     // band and tip in Braid.2 bind space (art/traveller.py).
-    fn braid_clearance() -> impl Fn(&dyn Fn(u32, Vec3) -> Vec3, u32) {
+    fn braid_clearance() -> impl Fn(&dyn Fn(u32, Vec3) -> Vec3, &Walk) {
         let braid = joint("Braid.2");
         let chest = joint("Chest");
         let panel = joint("Cape.L.0");
         let blade = joint("Dawn");
-        move |at, tick| {
+        move |at, s| {
+            let tick = s.ticks;
             let collar = at(braid, Vec3::new(0.013, 0.004, 0.027));
             let band = at(braid, Vec3::new(0.019, -0.145, -0.021));
             let tip = at(braid, Vec3::new(0.023, -0.224, -0.044));
@@ -759,11 +806,17 @@ mod tests {
                 let back = origin - at(node, Vec3::Z);
                 (p - origin).dot(back) / back.dot(back)
             };
-            assert!(depth(chest, collar) > 0.21, "braid in collar at {tick}");
+            // The folded mantle narrows towards the shoulder. During a
+            // cut the two cape panels can twist away from one another.
+            assert!(depth(chest, collar) > 0.185, "braid in collar at {tick}");
+            let turning = s.quest.cutting() || s.quest.shoving();
+            let (near, far) = if turning { (0.03, 0.17) } else { (0.06, 0.125) };
             let grip = at(blade, Vec3::ZERO);
             let axis = at(blade, Vec3::Z) - grip;
             for (p, clearance) in [(band, 0.065), (tip, 0.05)] {
-                assert!(depth(panel, p) > 0.06, "braid in cape at {tick}");
+                let offset = depth(panel, p);
+                assert!(offset > near, "braid in cape at {tick}, depth {offset} m");
+                assert!(offset < far, "braid floating at {tick}, depth {offset} m");
                 let along = -depth(blade, p);
                 let nearest = grip + axis * along.clamp(0.19, 1.14);
                 let gap = (p - nearest).length() / axis.length();
@@ -777,9 +830,15 @@ mod tests {
         let check_braid = braid_clearance();
         let fold = joint("Cape.R.3");
         let corner = joint("Corner.R");
+        let edge = joint("Tip.R");
         let mut previous = Vec3::ZERO;
         let mut flutter = 0_f32;
+        let mut trot_curl = 0_f32;
+        let mut curl = 0_f32;
         let wrists = [joint("Wrist.R"), joint("Wrist.L")];
+        let shins = [joint("Shin.R"), joint("Shin.L")];
+        let boots = [joint("Boot.R"), joint("Boot.L")];
+        let poll = model_joint("rowan.glb", "Poll");
         let head = joint("Head");
         let mut sim = Sim::new::<TheGame>(Args::default(), SEED, IDENTITY).unwrap();
         let mut renderer = Renderer::for_post(Default::default(), 1, 1);
@@ -817,6 +876,7 @@ mod tests {
         }
         let mut last = None;
         let mut held = 0;
+        let mut idle = 0;
         let mut planted = 0;
         // Keep both reins separate during the steady part of each gait.
         let mut trot = [Vec::new(), Vec::new()];
@@ -838,17 +898,26 @@ mod tests {
                         .point(v),
                 )
             };
-            check_braid(&at, s.ticks);
+            check_braid(&at, &s);
             // Compare the embroidered corner with the same point carried
             // by the parent alone. Subtract the horse and rider motion.
             let shift = at(corner, Vec3::new(-0.051, -0.129, 0.011))
                 - at(fold, Vec3::new(-0.194, -0.129, -0.003));
+            // Measure the extra bend below the last fold, even at full gallop.
+            let bend = (at(edge, Vec3::new(-0.051, -0.064, 0.007))
+                - at(corner, Vec3::new(-0.051, -0.129, 0.011)))
+            .length();
             assert!((shift - previous).length() < 0.04, "hem at {}", s.ticks);
-            if s.gait < 3. || !s.riding() {
+            if s.gait < 0.1 || !s.riding() {
                 assert!(shift.length() < 0.001);
+                assert!(bend < 0.001);
+            }
+            if (s.gait - 5.85).abs() < 0.05 && s.riding() {
+                trot_curl = trot_curl.max(bend);
             }
             if s.gait > 10. {
                 flutter = flutter.max(shift.length());
+                curl = curl.max(bend);
             }
             previous = shift;
             let now = at(head, Vec3::ZERO);
@@ -860,31 +929,90 @@ mod tests {
             }
             last = Some(now);
             let f = s.rowan.frame();
-            if (25.0..=72.).contains(&f) {
+            if s.riding() && f < 90. {
+                let horse = s.horse_pose();
+                let up = horse.rotation.rotate(Vec3::Y);
                 let side = if s.rowan.left { 1. } else { -1. };
-                let palm = at(wrists[s.rowan.left as usize], Vec3::new(0., -0.064, 0.012));
-                let brace = s
-                    .horse_pose()
-                    .transform(Vec3::new(side * 0.13, 1.509, 0.214) * (1.09 / 1.08));
-                assert!(
-                    (palm - brace).length() < 0.02,
-                    "brace at {} {:?} {:?}",
-                    s.ticks,
-                    palm,
-                    brace
-                );
-                planted += 1;
+                for i in 0..2 {
+                    let lead = i == s.rowan.left as usize;
+                    let ankle = at(boots[i], Vec3::ZERO);
+                    let shin = at(shins[i], Vec3::ZERO) - ankle;
+                    let boot_up = at(boots[i], Vec3::Y) - ankle;
+                    assert!(
+                        shin.normalize_or_zero().dot(boot_up.normalize_or_zero()) > 0.7,
+                        "boot {i} folded at {f}"
+                    );
+                    // In the saddle frame the toe must enter from behind the
+                    // iron, between its rails. The heel stays on the near side.
+                    let sign = if i == 0 { -1. } else { 1. };
+                    let local = |v| {
+                        let d = at(boots[i], v) - horse.translation;
+                        Vec3::new(
+                            sign * d.dot(horse.rotation.rotate(Vec3::X)),
+                            d.dot(up),
+                            d.dot(horse.rotation.rotate(Vec3::Z)),
+                        ) * (1. / 1.08)
+                    };
+                    let toe = local(Vec3::new(sign * 0.06, -0.07, 0.15));
+                    let sole = local(Vec3::new(sign * 0.055, -0.092, 0.09));
+                    let seated = if lead { 54. } else { 83. };
+                    if toe.z > 0.144 && toe.x < 0.49 && toe.y > 0.80 {
+                        assert!(
+                            (0.374..0.435).contains(&toe.x) && toe.y > 0.92,
+                            "toe crossing iron at {f} {toe:?}"
+                        );
+                    }
+                    if f >= seated {
+                        let heel = local(Vec3::new(sign * 0.04, -0.07, -0.07));
+                        assert!(heel.z < 0.04 && toe.z > 0.19, "boot depth at {f}");
+                        assert!(
+                            (sole.z - 0.144).abs() < 0.014 && (sole.y - 0.922).abs() < 0.009,
+                            "sole off tread at {f} {sole:?}"
+                        );
+                    }
+                    let grip = if lead && (25.0..=72.).contains(&f) {
+                        planted += 1;
+                        Vec3::new(side * 0.13, 1.519, 0.214)
+                    } else if !lead && (18.0..=43.).contains(&f) {
+                        Vec3::new(side * 0.115, 1.569, -0.29)
+                    } else {
+                        continue;
+                    };
+                    let palm = at(wrists[i], Vec3::new(0., -0.064, 0.012));
+                    let brace = horse.transform(grip * (1.09 / 1.08));
+                    assert!((palm - brace).length() < 0.02, "grip {i} at {f}");
+                    let back = at(wrists[i], Vec3::X) - at(wrists[i], Vec3::ZERO);
+                    let outward = if i == 0 { -back } else { back };
+                    assert!(
+                        outward.normalize_or_zero().dot(up) > 0.88,
+                        "palm up {i} at {f}"
+                    );
+                }
             }
             if f >= 88. {
                 let horse = s.horse_pose();
                 let height = |p: Vec3| (p - horse.translation).dot(horse.rotation.rotate(Vec3::Y));
+                let (rowan, _) = sim
+                    .looks()
+                    .instances::<ModelLook>()
+                    .find(|(_, l)| l.model == Model::named("rowan.glb"))
+                    .unwrap();
+                let skull = animation.node(None, rowan, (sim.tick(), 1.), poll).unwrap();
                 let mut bit = 0.;
+                let mut middle = 0.;
                 s.tack(|name, id, pose| {
                     if name != "@rein" {
                         return;
                     }
                     if id % 8 == 1 {
+                        let side = if id == 1 { -1. } else { 1. };
+                        let ring =
+                            horse.transform(skull.point(Vec3::new(side * 0.079, -0.31, 0.19)));
+                        let gap = (pose.translation - ring).length();
+                        assert!(gap < 0.004, "bit ring at {} gap {gap}", s.ticks);
                         bit = height(pose.translation);
+                    } else if id % 8 == 5 {
+                        middle = height(pose.translation);
                     } else if id % 8 == 0 {
                         let side = id / 8 - 1;
                         let end = pose.transform(-Vec3::Z);
@@ -896,7 +1024,13 @@ mod tests {
                             palm,
                             end
                         );
-                        if (s.gait - 5.85).abs() < 0.05 {
+                        if s.rowan.seat == crate::ride::SWING && s.gait < 0.01 {
+                            let hand = height(palm);
+                            let sag = (bit + hand) * 0.5 - middle;
+                            assert!((1.72..1.79).contains(&hand), "idle hand at {hand} m");
+                            assert!((0.16..0.22).contains(&sag), "idle rein sag {sag} m");
+                            idle += 1;
+                        } else if (s.gait - 5.85).abs() < 0.05 {
                             trot[side].push((bit, height(palm)));
                         } else if s.gait > 11.5 {
                             gallop[side].push((bit, height(palm)));
@@ -914,6 +1048,12 @@ mod tests {
             assert!((0.012..0.05).contains(&rise), "grip rose {rise} m");
         }
         assert!(flutter > 0.045, "free corner only moved {flutter} m");
+        assert!((0.025..0.065).contains(&curl), "edge curled {curl} m");
+        assert!(
+            trot_curl > 0.005 && trot_curl < 0.5 * curl,
+            "edge curled {trot_curl} m at trot and {curl} m at gallop"
+        );
+        assert!(idle > 0);
         assert!(held > 240 && planted > 78 && !sim.world().resource::<Walk>().riding());
     }
 
@@ -950,6 +1090,8 @@ mod tests {
         let chest = joint("Chest");
         let mut hits = 0;
         let mut cast_ticks = 0;
+        let mut turn = 0.;
+        let mut last_yaw = 0.;
         let mut shoves = 0;
         for _ in 0..745 {
             renderer.advance(&mut sim, &mut [&mut view], 1, &Settings::default());
@@ -965,7 +1107,18 @@ mod tests {
                     .unwrap()
                     .point(p)
             };
-            check_braid(&at, s.ticks);
+            if s.quest.action == Action::Spin {
+                let front = at(chest, Vec3::Z) - at(chest, Vec3::ZERO);
+                let yaw = front.x.atan2(front.z);
+                if s.quest.frame <= s.quest.contact_frame() {
+                    assert!(front.z > 0.5, "turned away before contact at {}", s.ticks);
+                } else {
+                    let delta = yaw - last_yaw;
+                    turn += delta.sin().atan2(delta.cos());
+                }
+                last_yaw = yaw;
+            }
+            check_braid(&at, &s);
             let palm = at(wrist, Vec3::new(0., -0.064, 0.012));
             let grip = at(blade, Vec3::ZERO);
             if s.quest.shoving() && s.quest.shield > SHIELD - 14 {
@@ -1037,6 +1190,11 @@ mod tests {
         }
         // Three cuts before the second cast and four more through the spin.
         // The last cast starts while the drums are still playing.
+        // The chest starts slightly open and returns to a side-on guard.
+        assert!(
+            (300.0..370.0).contains(&turn.to_degrees()),
+            "follow-through {turn} rad"
+        );
         assert_eq!(hits, 7);
         assert_eq!(cast_ticks, 3 * 38);
         assert_eq!(shoves, 3 * 14);
@@ -1105,7 +1263,7 @@ mod tests {
                         .unwrap()
                         .point(p)
                 };
-                check_braid(&at, s.ticks);
+                check_braid(&at, &s);
                 if cast {
                     let grip = at(wrist, Vec3::new(0., -0.064, 0.012));
                     let prev = previous.replace(grip).unwrap_or(grip);

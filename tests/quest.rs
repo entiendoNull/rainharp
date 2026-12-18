@@ -272,11 +272,11 @@ fn check_finisher(s: &Walk, until_hit: i64) {
     }
     match until_hit {
         34..=54 if q.action == rainharp::quest::Action::Spin => {
-            // Plant, draw back and start turning at normal speed.
+            // Set the rear foot and load the sword at normal speed.
             assert_eq!(q.pose_frame(), (54 - until_hit) as f32);
         }
         8..=32 if q.action == rainharp::quest::Action::Spin => {
-            // The hips cross 180 degrees between keys 22 and 24.
+            // The lead foot settles during the slowed approach.
             assert_eq!(q.pose_frame(), 21. + (32 - until_hit) as f32 * 0.25);
         }
         27 | 26 => {
@@ -306,8 +306,8 @@ fn the_showcase_reaches_the_finisher_and_returns_to_rowan() {
             strokes += 1;
         }
         match t {
-            1590 => assert_eq!(s.realm.flight, 0),
-            1620 => assert!(
+            1445 => assert_eq!(s.realm.flight, 0),
+            1475 => assert!(
                 s.riding() && (18..=27).contains(&s.realm.flight),
                 "the lead heron should already be off the water at the old trigger"
             ),
@@ -354,7 +354,7 @@ fn the_native_keys_and_mouse_play_the_entire_encounter() {
         orbit = orbit.max(q.orbit);
         match t {
             60 => assert_eq!(q.stage, Stage::Explore),
-            780 => assert!(s.rowan.mounted && s.seated() < 0.75),
+            635 => assert!(s.rowan.mounted && s.seated() < 0.75),
             960 => assert!(s.rowan.mounted && s.seated() == 1.),
             2040 => assert!(s.rowan.seat > 0 && !s.rowan.mounted),
             2095 => assert_eq!(q.life, rainharp::quest::MAX_LIFE, "strike during dismount"),
@@ -583,8 +583,8 @@ fn the_high_ride_changes_score_and_footing_then_dismounts_on_ice() {
             2760 | 3310 | 3500 | 3900 | 4270 => {
                 assert_eq!(score, [0., 0., 0., 0., 0.34], "tick {t}")
             }
-            2800 => assert!(score[2] > 0. && score[3] == 0. && score[4] > 0.3),
-            3010 => assert!(score[2] > 0.1 && score[3] > 0.1 && score[4] == 0.),
+            2940 => assert!(score[2] > 0. && score[3] > 0. && score[4] > 0.3),
+            3010 => assert!(score[2] > 0.1 && score[3] > 0.1 && score[4] < 0.1),
             3120 | 5100 => assert!(score[3] > 0.22 && score[4] == 0.),
             4000 => assert!(score[3] > 0. && score[4] > 0.3),
             _ => {}

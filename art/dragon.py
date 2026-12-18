@@ -12,6 +12,7 @@ import mesh
 import numpy as np
 from motion import angles, check_contacts, smooth, solve, rotate
 from PIL import Image
+from pursuit import BOUND
 from scipy.interpolate import PchipInterpolator
 from scipy.spatial.transform import Rotation as R
 
@@ -259,6 +260,10 @@ def stroke(rising):
 cuts = {"cleave": stroke(False), "rise": stroke(True)}
 
 
+def sole(j):
+    return P[j + 2, 1], -0.07, 0.182
+
+
 def pose(name, f, length):
     run = name == "bound"
     move = name == "wade" or run
@@ -274,6 +279,9 @@ def pose(name, f, length):
     recoil = smooth(f / 10) * smooth((36 - f) / 21) if name == "reel" else 0
     fall = smooth(f / 29) if name == "sink" else 0
     step = wave if move else 0
+    if run:
+        step = -cos(tau * phase + 0.42)
+        hip_yaw = 7 * step
     root = P[0] + [
         0.036 * step,
         0.008 * sin(tau * f / 120)
@@ -283,21 +291,27 @@ def pose(name, f, length):
     ]
     root += [
         -0.052 * load + 0.049 * hit,
-        -0.073 - 0.08 * load - 0.063 * hit - 0.056 * run - 0.52 * fall,
+        -0.073 - 0.08 * load - 0.063 * hit - 0.52 * fall,
         0.162 * hit - 0.098 * load - 0.087 * recoil,
     ]
+    if run:
+        root[0] = 0.017 * cos(tau * phase - 0.62)
+        root[1] = P[0, 1] - 0.095 - 0.032 * cos(tau * (2 * phase - BOUND.support))
     rot = [R.identity() for _ in P]
     rot[0] = angles(hip_yaw, 0, 2 * step + 3 * load - 3 * hit)
     for j, side in [(1, 1), (5, -1)]:
         k = (phase + (0 if side == 1 else 0.5)) % 1
-        span = 0.34 if run else 0.497
-        travel = 2.28 if run else 1.36
-        z = travel * (span * 0.5 - k + smooth((k - span) / (1 - span)))
-        lift = sin(pi * max(0, (k - span) / (1 - span))) ** 2
-        target = P[j + 2].copy()
-        target[0] = side * (0.174 if move else 0.247)
-        target[1] += (0.235 if run else 0.135) * lift if move else 0
-        target[2] += z if move else side * 0.114
+        if run:
+            target, foot_roll = BOUND.foot(k, side * 0.112, sole(j))
+        else:
+            span = 0.497
+            z = 1.36 * (span * 0.5 - k + smooth((k - span) / (1 - span)))
+            lift = sin(pi * max(0, (k - span) / (1 - span))) ** 2 if move else 0
+            target = P[j + 2].copy()
+            target[0] = side * (0.174 if move else 0.247)
+            target[1] += 0.135 * lift
+            target[2] += z if move else side * 0.114
+            foot_roll = angles(0, 24 * lift)
         hip = root + rot[0].apply(P[j] - P[0])
         a, b, delta = solve(
             P[j + 1] - P[j],
@@ -305,7 +319,7 @@ def pose(name, f, length):
             target - hip,
             np.array([side * 0.16, 0, 1]),
         )
-        assert np.linalg.norm(delta + hip - target) < (0.002 if strike else 0.018), (
+        assert np.linalg.norm(delta + hip - target) < (0.002 if strike or run else 0.018), (
             name,
             f,
             j,
@@ -313,14 +327,18 @@ def pose(name, f, length):
         )
         rot[j] = rot[0].inv() * a
         rot[j + 1] = a.inv() * b
-        rot[j + 2] = b.inv() * angles(0, 24 * lift if move else 0)
+        rot[j + 2] = b.inv() * foot_roll
     yaw = chest_yaw - hip_yaw if strike else -8 * step
-    lean = 9 + 11 * run + 9 * hit - 24 * recoil + 66 * fall
+    if run:
+        yaw = -16 * step
+    lean = 9 + 7 * run + 9 * hit - 24 * recoil + 66 * fall
     for i in [9, 10, 11]:
         rot[i] = angles(yaw / 3, lean / 3)
     rot[16] = angles(
         -chest_yaw * 0.80 if strike else -yaw * 0.54 + 6 * sin(phase * pi), -lean * 0.55
     )
+    if run:
+        rot[16] = angles(7 * step, -lean * 0.75)
     if strike:
         rot[20] = angles(-8 * load + 9 * hit, 0, 4 * load)
         rot[12] = angles(7 * load - 8 * hit, 0, -4 * hit)
@@ -349,7 +367,16 @@ def pose(name, f, length):
                 0.265 + 0.126 * step * side,
             ]
         )
-        if strike and side < 0:
+        if run:
+            # Give the free hand the longer arc. Keep the heavy haft clear
+            # of the lead knee, with a small delayed roll at the wrist.
+            pump = side * step
+            wrist = root + [
+                side * (0.37 - 0.055 * pump),
+                0.11 + 0.105 * pump + 0.064 * pump**2,
+                0.255 + (0.236 if side > 0 else 0.147) * pump,
+            ]
+        elif strike and side < 0:
             wrist = root + [wx, wy, wz]
         elif side > 0:
             wrist[1] -= 0.118
@@ -371,6 +398,8 @@ def pose(name, f, length):
         rot[j + 1] = forearm
         if side < 0:
             goal = angles(swing, pitch, roll) if strike else angles(6, -39, 12)
+            if run:
+                goal = angles(-3 + 4 * step, -37 + 6 * cos(tau * phase + 0.1), 10)
             base = basis * a * forearm
             local = base.inv() * goal * tool.inv()
             # Share pronation with the forearm about its own long axis.
@@ -408,12 +437,13 @@ for style in range(3):
         )
         # Check both planted claws in travelling space with the hero's sole test.
         # The two ankle bind heights differ slightly on the imported mesh.
-        if name in ("bound", "wade"):
-            stride, support = (2.28, 0.34) if name == "bound" else (1.36, 0.497)
+        if name == "bound":
+            BOUND.check(roots, q, P, (1, 5), sole)
+        elif name == "wade":
             for start, j in [(0, 1), (30, 5)]:
                 leg = (start, j, P[j] - P[0], P[j + 1] - P[j], P[j + 2] - P[j + 1])
                 check_contacts(
-                    roots, q, [leg], stride, support, (P[j + 2, 1], -0.07, 0.182)
+                    roots, q, [leg], 1.36, 0.497, sole(j)
                 )
         # Local rotations relative to the imported A pose, including wind-up and recoil.
         for joint, limit in [

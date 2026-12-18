@@ -147,7 +147,9 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                 let cracks=1.-smoothstep(.0,.034,abs(joints-.53));
                 c*=.89+.26*fleck-.16*cracks;
             }
-            if(abs(world.y)<.035){
+            // The basin walls also cross plaza height. Only paving catches this sheen.
+            if(abs(world.y)<.035 && floor_mask>0.){
+                let stone=c;
                 let uv=world.xz;
                 let seams=rh_variation(uv*6.+4.*detail);
                 let cracks=1.-smoothstep(.0,.032,abs(seams-.47));
@@ -157,6 +159,7 @@ fn effect(colour:vec4f,depth:vec4f,size:vec2f,point:vec2f,p:array<vec4f,8>)->vec
                 let r=reflect(ray,vec3f(0.,1.,0.));
                 c=mix(c,c*.61+vec3f(.22,.31,.38)*pow(1.-abs(ray.y),2.2),wet);
                 c+=vec3f(.12,.083,.045)*wet*pow(dark,5.);
+                c=mix(stone,c,floor_mask);
             }
             if(world.z< -28. && world.z> -39. && abs(world.x-7.)<10. && world.y<10.6 && world.y> -1.65){
                 let flow=rh_fbm(vec2f(world.x*1.32+world.z*.7,world.y*.21));

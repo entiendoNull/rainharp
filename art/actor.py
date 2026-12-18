@@ -144,8 +144,10 @@ def write(parts, path, clips=None, rig=None):
         upper = name.startswith(("unsling-", "cast-"))
         lower = name.startswith(("legs-", "stride-"))
         casting = name.startswith(("cast-", "stride-"))
-        if fingers and not lower:
-            rotations = braid.drape(name, rotations)
+        if fingers and name.startswith("stride-"):
+            rotations = braid.casting_stride(rotations, parts["Wool"])
+        elif fingers and not lower:
+            rotations = braid.drape(name, rotations, parts["Wool"])
         if not upper:
             keys(0, "translation", roots, "VEC3")
         if name in ("rest", "dawn-rest"):
@@ -161,8 +163,8 @@ def write(parts, path, clips=None, rig=None):
                     "VEC3",
                 )
         for node, values in enumerate(rotations.transpose(1, 0, 2)):
-            # The cape follows the stride. The braid follows the head and sword.
-            stride = node in (0, 3, 4, 5, 9, 10, 11) or (casting and 15 <= node < 23)
+            # The free end rests on the cape even when its clock differs from the head.
+            stride = node in (0, 3, 4, 5, 9, 10, 11) or (casting and (15 <= node < 23 or node == 25))
             if (upper and stride) or (lower and not stride):
                 continue
             keys(node, "rotation", values, "VEC4")
@@ -172,9 +174,9 @@ def write(parts, path, clips=None, rig=None):
         if fingers:
             for node, values in finger_keys(name, len(roots)):
                 keys(node, "rotation", values, "VEC4")
-        if fingers and name in ("seat-fast", "seat-trot"):
-            for node in range(hem.START, mesh_index):
-                keys(node, "rotation", np.tile([0, 0, 0, 1], (len(roots), 1)), "VEC4")
+        if fingers and name.startswith("seat-"):
+            for node, values in enumerate(hem.wind(name), hem.START):
+                keys(node, "rotation", values, "VEC4")
     if fingers:
         keys = animation("hem-wind", hem.PERIOD + 1)
         for node, values in enumerate(hem.wind(), hem.START):

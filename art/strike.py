@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from pursuit import CHARGE, CHASE, ash_run
 from scipy.spatial.transform import Rotation
 
 BASE = Path(__file__).resolve().parents[1]
@@ -63,7 +64,7 @@ def preparation(name, f):
     finally:
         a.strike = original
     if charging and f > 44:
-        end, push = a.pose("ash-rush", 30)
+        end, push = ash_run(a, CHARGE, 0.5)
         t = a.ramp(f, 44, 56)
         root += (end - root) * t
         start = Rotation.from_quat(q)
@@ -114,16 +115,24 @@ def export():
     glb = bytearray((SOURCE / "assets/warden.glb").read_bytes())
     size = struct.unpack_from("<I", glb, 12)[0]
     doc = json.loads(glb[20 : 20 + size])
-    # Reuse the two unused 57-key tracks in the approved file.
+    # Reuse unused tracks of matching length in the approved file.
     replacements = {"strike": "ash-launch", "ash-reverse": "ash-ready"}
+    runs = {"ash-rush": ("ash-rush", CHASE, 60), "ash-right": ("ash-charge", CHARGE, 36)}
     for clip in doc["animations"]:
         source = clip["name"]
-        if source not in (*replacements, "ash-low", "ash-low-reverse"):
+        if source in runs:
+            name, stride, period = runs[source]
+            frames = [ash_run(a, stride, f / period) for f in range(period + 1)]
+        elif source in (*replacements, "ash-low", "ash-low-reverse"):
+            name = replacements.get(source, source)
+            sample = preparation if source in replacements else rake
+            frames = [sample(name, f) for f in range(57)]
+        else:
             continue
-        name = clip["name"] = replacements.get(source, source)
-        sample = preparation if source in replacements else rake
-        frames = [sample(name, f) for f in range(57)]
+        clip["name"] = name
         roots, q = map(np.array, zip(*frames))
+        if source in runs:
+            stride.check(roots / a.SCALE, q, a.P, (4, 10), lambda _: a.CLAW)
         if name == "ash-low":
             table = np.array([sweep(*pose) for pose in frames])
             # Measure the actual tip on both sides of the planted lead foot.

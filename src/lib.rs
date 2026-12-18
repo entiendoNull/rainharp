@@ -9,6 +9,7 @@ pub mod quest;
 pub mod realm;
 pub mod ride;
 mod scene;
+pub use scene::grade;
 pub mod score;
 mod skywalk;
 use quest::{Action, Quest};
@@ -16,7 +17,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x7668_6172_7a61_6102,
+    logic: 0x7668_6172_7a61_6103,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -137,7 +138,7 @@ impl Walk {
                     mana: 100.,
                     ..Quest::default()
                 };
-                self.position = realm::point(246., -1.);
+                self.position = realm::point(hunt::POSTS[0].0 - 13., -1.);
                 self.heading = std::f32::consts::FRAC_PI_2;
                 self.yaw = self.heading;
             }
@@ -145,7 +146,7 @@ impl Walk {
                 131 | 337 => "shield",
                 248 => "renewal",
                 75 | 298 => "cast",
-                149 | 202 | 259 | 362 | 397 | 433 | 468 => "primary",
+                168 | 202 | 259 | 362 | 397 | 433 | 468 => "primary",
                 _ => "",
             };
         }
@@ -217,6 +218,7 @@ impl Walk {
             }
         }
         next = quest::walkable(prev, next);
+        next = self.around_residents(next);
         next = self.beside_rowan(next);
         next = self.pack.separate(prev, next, &self.quest);
         self.velocity = (next - prev) * 60.;
@@ -226,6 +228,8 @@ impl Walk {
         self.gait += (moved * 60. - self.gait) * 0.24;
         if moved < 0.0001 && self.gait < 0.03 {
             self.gait = 0.;
+            // Far from the origin, a one-ULP step survives damping indefinitely.
+            self.velocity = Vec3::ZERO;
         }
         if moved > 0.0001 {
             let facing = if wish.length_squared() > 0.05 {
@@ -701,7 +705,7 @@ impl Game for TheGame {
                     let level = match name {
                         "saddle" => 0.23,
                         "strap" => 0.16,
-                        "rustle" => 0.12,
+                        "rustle" => 0.08,
                         _ => 0.15,
                     };
                     sound::variant(w, name, level, ticks);
@@ -741,7 +745,7 @@ impl Game for TheGame {
     fn view(read: &Read, view: &mut ViewTick) {
         let s = read.resource::<Walk>();
         view.camera(s.camera());
-        scene::grade(view, &s);
+        grade(view, &s, true);
         hud::draw(&s, view);
     }
 }

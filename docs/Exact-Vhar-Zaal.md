@@ -2,6 +2,14 @@
 
 Rainharp on an Apple M5 Pro, native wgpu on Metal, high quality. The game moved from Exact `dcc01cf613` to `b83ce64a37` and then `d3f470726c` on 17 December 2026. The engine checkout stayed clean.
 
+## Where I would start
+
+1. **Inspect an animated attachment through a blend.** Show the actor, contributing clips, sample times and a trail of the attachment in the gameplay camera. The rider, braid and blade tests below exercise three different failures.
+2. **Replay combat at live speed.** Feed a saved input script to the timed host. Report frame intervals and tick debt alongside the drawable size so we can compare the court with the stationary pass.
+3. **Flag clipping in the capture report.** Identify the loudest second, overlapping voices and number of samples near full scale. The courtyard replay below has before and after measurements.
+
+The remaining proposals include examples and mesh diagnostics. The game already handles the particular poses, rein shape, impact priorities and sound mix.
+
 ## Reproduce the route
 
 Run from the Rainharp directory after sourcing `mac/toolchain.sh`.
@@ -78,6 +86,34 @@ Two additions to Exact’s inspection tools would help here.
 - Draw a socket’s path between ticks over a gameplay frame, with markers where playback pauses. The tip travels about 60 cm in a single tick near the centre of a cut. Rainharp samples four intervals along that motion and checks the edge from the collar to the tip. `./game test guards_cut` covers both cuts, three lengths, dodges, blocks and misses.
 
 **Show which clip drives each joint.** Run `./game test drawing_and_casting` to interrupt a moving draw. The stride and the spell advance on separate clocks. The braid used to follow the stride while its parent followed the spell. Both clips looked plausible alone. A joint inspector showing the contributing clips and their sample times along the parent chain would have exposed the mismatch. Rainharp now samples the blended pose with `AnimationState::node` and checks the braid against the collar, the cape panel and the blade segment.
+
+## Both ends of a rein, 18 December 2026
+
+On Exact `d3f470726c`, run `./game test the_rider_keeps` in Rainharp. The test samples the rendered wrist and Rowan’s poll at phase 1. It checks each rein against the palm and rear rim of the corresponding bit ring within 4 mm. The horse and rider have different scales, origins and animation clocks.
+
+Lowering the resting grip exposed a 4.5 mm gap at tick 740 as Rowan started forward. To reproduce it, return `rest.lerp(trot, moving)` alone in `Walk::hand`. The palm moves in an arc when the engine blends shoulder, elbow and wrist rotations. The game had interpolated the two final positions in a straight line. The bridle follows the poll directly, while `Walk::bit` duplicates the neck and poll motion to locate the other end of the rein.
+
+The workaround in `art/caravan.py` samples the difference halfway through the blend at each trot key. This adds 1,464 bytes to `reins.bin`. The correction tapers to zero at either end of the blend. An offline check paired each of the 60 idle keys with each of the 60 trot keys at blend weights from 0.05 to 0.95 in steps of 0.05. The maximum remaining gap was 1.98 mm across both hands, rounded up. This checks the baked pose calculation. The game test covers the resting grip height, slack, mounting and braking in the renderer.
+
+Try an Exact example that resolves the two model owners and evaluates both local offsets at the same presentation time. Start with the existing model lookup in `game/guide/SPATIAL.md` and `AnimationState::node`. Measure separation at phases 0, 0.5 and 1 while starting and stopping. Intermediate phases still need verification. A useful outcome would let a game draw the flexible line without duplicating joint motion or baking a correction per blend.
+
+## Boot clearance through a stirrup
+
+The same `./game test the_rider_keeps` replay also checks the toe, heel and sole in the horse’s local frame. The old ankle angle passed even as the leading toe crossed a rail. At mount key 44 the toe was 0.906 m high with the top of the tread at 0.922 m. Both feet now enter from behind. Checking the fitted boots at quarter keys on both flanks gave about 11.5 mm minimum clearance to the sides of the iron.
+
+An inspection overlay could draw several local offsets per joint relative to another actor, with a marker on the frame where a point crosses a chosen plane. For this case use `Boot.L` and `Boot.R` on the traveller, the horse placement and the stirrup plane at local Z 0.144 m. A line through the ankle alone misses the contact.
+
+## Footing on sloped ground
+
+Run `./game test both_boot_soles`. At the crater overlook the hero’s origin matched the terrain, yet the ground fell about 9 cm between heel and toe. The idle pose also crept forward a few centimetres as rounding preserved a small velocity after braking. The path now has a level shelf and stopping clears the residual velocity.
+
+An Exact inspection overlay could sample heel and toe offsets against a game-provided surface height and report both vertical gaps and horizontal drift during support. The test uses both boot joints over all 240 ticks of the idle cycle. It allows 2 mm of vertical error at each point.
+
+## Visibility during a camera cut
+
+Park Rowan under the tree in the meadow and pan the gameplay camera away while a second camera holds on the rider. The grass test in `tests/world.rs` checks each tile’s height as the horse moves. It passed even when whole tiles disappeared on the left hillside with the horse standing still. The early visibility check in `scene::moving` used the gameplay camera while the recording used a different view.
+
+The capture now uses the same camera for visibility and drawing. Spell targeting still uses the gameplay camera. An Exact inspection mode that compares submitted bounds against the active view with early culling disabled could reveal these omissions.
 
 ## Verify the next Exact revision
 

@@ -46,8 +46,9 @@ def check_contacts(roots, q, legs, stride, support, sole):
             rot = rot * R.from_quat(q[:, k])
             ankle += rot.apply(bone)
         rot = rot * R.from_quat(q[:, j + 2])
-        ankle[:, 2] += np.arange(61) * stride / 60
-        contact = np.arange(start, start + int(60 * support) + 1) % 60
+        period = len(roots) - 1
+        ankle[:, 2] += np.arange(period + 1) * stride / period
+        contact = np.arange(start, start + int(period * support) + 1) % period
         heel, toe = [ankle + rot.apply([0, -height, z]) for z in (rear, front)]
         for p in (heel, toe):
             assert p[:, 1].min() > -0.001
