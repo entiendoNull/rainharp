@@ -228,8 +228,12 @@ impl Walk {
             let (a, b) = lane(i);
             let goal = if w.back { a } else { b };
             let delta = goal - w.at;
-            let dist = delta.length();
-            if dist < 0.042 && w.pause == 0 {
+            let lane = if w.back { a - b } else { b - a }.normalize_or_zero();
+            // A walker who sidestepped someone can finish the route
+            // alongside its endpoint, even if the exact spot is occupied.
+            let remaining = delta.dot(lane);
+            if remaining < 0.042 && w.pause == 0 {
+                w.waiting = 0;
                 w.pause = 115 + (i % 4) as u32 * 47;
                 w.back = !w.back;
             }
@@ -244,10 +248,8 @@ impl Walk {
             }
             // Look ahead along the lane. Two people meeting head-on both
             // keep right. Yield to crossing traffic inside the final stride.
-            let lane = if w.back { a - b } else { b - a }.normalize_or_zero();
             let right = Vec3::new(-lane.z, 0., lane.x);
-            let mut wish =
-                lane * delta.dot(lane).clamp(0., 1.) + right * delta.dot(right).clamp(-1., 1.);
+            let mut wish = lane + right * delta.dot(right).clamp(-1., 1.);
             let mut obstacles = [(Vec3::ZERO, 0.); ROUTES.len() + 2];
             obstacles[0] = (self.position, if self.riding() { 1.68 } else { 0.87 });
             obstacles[1] = (self.rowan.at, 1.56);
@@ -273,7 +275,7 @@ impl Walk {
                 }
             }
             let mut step = wish.normalize_or_zero()
-                * (w.speed + 0.077).min(pace(i)).min((7. * dist).sqrt())
+                * (w.speed + 0.077).min(pace(i)).min((7. * remaining).sqrt())
                 / 60.;
             for (p, r) in obstacles {
                 let away = w.at - p;
@@ -293,7 +295,13 @@ impl Walk {
             let travel = next - w.at;
             let length = travel.length();
             w.speed = 0.;
-            if length > 0.00005 && length <= 0.038 && clear(next) {
+            // A collision can push the whole step sideways or backwards.
+            // Yield instead of playing a stride for that correction.
+            if length > 0.00005
+                && length <= 0.038
+                && travel.dot(lane) >= 0.35 * length
+                && clear(next)
+            {
                 w.waiting = 0;
                 w.at = next;
                 w.speed = length * 60.;

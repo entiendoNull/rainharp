@@ -17,7 +17,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x7668_6172_7a61_6104,
+    logic: 0x7668_6172_7a61_6105,
     content: 0,
 };
 pub const SEED: u64 = 62;

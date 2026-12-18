@@ -400,3 +400,39 @@ fn a_stationary_player_can_block_a_lane_then_leave_the_market_unseen() {
         "stalled after leaving {distance:?}"
     );
 }
+
+#[test]
+fn market_walkers_make_progress_while_their_legs_are_moving() {
+    use exact_game_core::math::Vec3;
+    use rainharp::{market::residents, Walk};
+
+    for (x, z) in [(30., -1.), (35., 0.15), (52., -1.), (30., -2.)] {
+        let mut s = Walk::default();
+        s.position = Vec3::new(x, 0., z);
+        let mut start = [Vec3::ZERO; 24];
+        let mut walking = [0.; 24];
+        for tick in 0..=14_400 {
+            s.ticks = tick;
+            residents(&s, |id, _, pose, motion| {
+                if motion.clip != "hero-gait" {
+                    return;
+                }
+                let at = pose.translation;
+                if tick != 0 {
+                    walking[id] += motion.weight;
+                }
+                if tick % 60 == 0 {
+                    let distance = (at - start[id]).length();
+                    assert!(
+                        walking[id] < 30. || distance > 0.25,
+                        "walker {id} moved {distance} m in {} walking ticks at {at:?} on tick {tick}",
+                        walking[id]
+                    );
+                    walking[id] = 0.;
+                    start[id] = at;
+                }
+            });
+            s.walk_market();
+        }
+    }
+}
