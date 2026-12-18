@@ -12,7 +12,7 @@ case "${1:-quest}" in
     showcase) clip=tests/showcase.input; ticks=4100; checkpoints=(1645 2235 2450 3786 3850 3920) ;;
     quest) clip=tests/quest.input; ticks=2780; checkpoints=(731 780 1321 1910 2051 2134 2194 2231 2310 2325 2377 2442 2459 2460 2486 2567) ;;
     pasture) clip=tests/pasture.input; ticks=4080; checkpoints=(2512 2778 2848 3110 3350 3670) ;;
-    steel) clip=tests/steel.input; ticks=3000; checkpoints=(2180 2288 2370 2444 2461 2462 2465 2580 2800 2890) ;;
+    steel) clip=tests/steel.input; ticks=3000; checkpoints=(2180 2288 2370 2444 2461 2462 2463 2465 2491 2580 2800 2890) ;;
     crossing) clip=tests/crossing.input; ticks=5400; checkpoints=(1831 1951 3087 3187 3687 4350 4970 5120) ;;
     *) echo "fix: use ./tests/return.sh quest, showcase, crossing, vhar, pasture, steel, ford, range or hall"; exit 1 ;;
 esac

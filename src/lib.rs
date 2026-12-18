@@ -17,7 +17,7 @@ pub mod sound;
 pub mod traveller;
 pub mod ward;
 pub const IDENTITY: Identity = Identity {
-    logic: 0x7668_6172_7a61_6103,
+    logic: 0x7668_6172_7a61_6104,
     content: 0,
 };
 pub const SEED: u64 = 62;
@@ -348,9 +348,13 @@ impl Walk {
         let hands = overhead
             * ward::ease((q.pose_frame() - 23.) / 13.)
             * ward::ease((48. - q.pose_frame()) / 10.);
+        // Give the backswing room above the hero during the leap.
+        let leap = turn
+            * ward::ease((q.pose_frame() - 13.) / 10.)
+            * ward::ease((40. - q.pose_frame()) / 10.);
         // Keep the near blade and both flanking guards in frame during a melee.
         let court = basin * close * (1. - a);
-        let height = 1.95 + 0.36 * court + 0.35 * seat
+        let height = 1.95 + 0.46 * leap + 0.36 * court + 0.35 * seat
             - 0.31 * self.ford()
             - 0.574 * close
             - 0.08 * a
@@ -365,7 +369,8 @@ impl Walk {
                     + 0.37 * recoil
                     + 0.28 * a
                     + 0.38 * finish
-                    + 0.16 * overhead);
+                    + 0.16 * overhead
+                    + 0.82 * leap);
         let mut len = 1f32;
         let h = Vec3::new(arm.x, 0., arm.z);
         let distance = h.length();

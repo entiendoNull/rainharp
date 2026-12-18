@@ -271,13 +271,16 @@ fn check_finisher(s: &Walk, until_hit: i64) {
         check(q.hart + Vec3::Y * 2.35);
     }
     match until_hit {
-        34..=54 if q.action == rainharp::quest::Action::Spin => {
+        35..=55 if q.action == rainharp::quest::Action::Spin => {
             // Set the rear foot and load the sword at normal speed.
-            assert_eq!(q.pose_frame(), (54 - until_hit) as f32);
+            assert_eq!(q.pose_frame(), (55 - until_hit) as f32);
         }
-        8..=32 if q.action == rainharp::quest::Action::Spin => {
-            // The lead foot settles during the slowed approach.
-            assert_eq!(q.pose_frame(), 21. + (32 - until_hit) as f32 * 0.25);
+        9..=33 if q.action == rainharp::quest::Action::Spin => {
+            // The sword winds back during the slowed leap.
+            assert_eq!(q.pose_frame(), 21. + (33 - until_hit) as f32 * 0.25);
+        }
+        1..=4 if q.action == rainharp::quest::Action::Spin => {
+            assert_eq!(remaining, 1.5 * until_hit as f32);
         }
         27 | 26 => {
             assert!(q.finishing() && !q.landed);
@@ -314,9 +317,12 @@ fn the_showcase_reaches_the_finisher_and_returns_to_rowan() {
             1660 => assert!(s.riding() && s.realm.flight > 0),
             2040 => assert!(s.rowan.seat > 0 && !s.rowan.mounted),
             2235 => assert!(s.quest.parry > 0),
-            2461 => assert!(s.quest.action == Action::Spin && s.pack.xp == 50),
+            2462 => assert!(s.quest.action == Action::Spin && s.pack.xp == 50),
             3840 => {
-                assert!(clip == "stroke-right" && s.quest.equip == 0 && s.portrait == 1.);
+                let horse = s.horse_motion();
+                assert_eq!(horse.second.0, "courser-graze");
+                assert!(horse.weight > 0.99);
+                assert!(clip == "hero-gait" && s.quest.equip == 0 && s.portrait == 0.);
                 let camera = s.camera().pose;
                 let depth = -camera
                     .rotation
@@ -333,7 +339,7 @@ fn the_showcase_reaches_the_finisher_and_returns_to_rowan() {
             _ => {}
         }
     });
-    assert_eq!(strokes, 1);
+    assert_eq!(strokes, 0);
 }
 
 #[test]
@@ -407,7 +413,7 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
     let mut spins = 0;
     let mut returns = 0;
     replay(include_str!("steel.input"), 3000, |t, s| {
-        check_finisher(&s, 2461 - t as i64);
+        check_finisher(&s, 2462 - t as i64);
         let q = s.quest;
         assert!(q.action != Action::Draw && q.resonance == 0 && q.shield == 0);
         assert!(rainharp::ward::stream(&s).is_none());
@@ -439,7 +445,7 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
             assert_eq!(q.action, Action::Spin);
             assert!(h[1].alive() && h[1].hp == 12 && s.pack.xp == 25);
         }
-        if t == 2461 {
+        if t == 2462 {
             assert_eq!(q.frame, q.contact_frame());
             assert!(q.landed && q.freeze == 0 && q.finisher_cooldown > 0 && s.pack.xp == 50);
             assert!(s
@@ -453,7 +459,7 @@ fn the_patrol_can_be_beaten_with_only_the_sword() {
             let recoil = (h[1].at - q.hart).length();
             assert!((0.55..1.1).contains(&recoil), "spin recoil {recoil}");
         }
-        if t >= 2461 && rainharp::sound::music(&s)[4] > 0. {
+        if t >= 2462 && rainharp::sound::music(&s)[4] > 0. {
             assert_eq!(
                 q.equip,
                 rainharp::quest::EQUIPPED,

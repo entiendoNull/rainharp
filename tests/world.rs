@@ -779,13 +779,14 @@ fn the_blade_crosses_the_target_and_keeps_moving_after_contact() {
         assert!(tip(hit).z > 1.9 && tip(hit).x.abs() < 0.18);
         assert!(tip(hit + 6).y < tip(hit).y - 0.60);
         if action == Action::Spin {
-            // Load on the sword side, then cross the target once. A full
-            // turn used to send the point past the enemy during the plant.
+            // Load behind the shoulder, cross at chest height, then land low.
+            assert!(tip(hit - 8).z < -0.9 && tip(hit - 8).y > 2.7);
+            assert!((1.6..1.7).contains(&tip(hit).y));
             for f in 0..hit {
                 assert!(tip(f).x < 0., "blade already crossed at key {f}");
             }
-            assert!(tip(hit - 8).x < -1.4 && tip(hit + 8).x > 1.5);
-            assert!((0.08..0.17).contains(&tip(hit + 8).y));
+            assert!(tip(hit - 2).x < -1.2 && tip(hit + 3).x > 1.6);
+            assert!((0.08..0.17).contains(&tip(57).y));
         } else {
             assert!(tip(hit - 4).y > 2.8);
         }

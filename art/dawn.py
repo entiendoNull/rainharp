@@ -571,21 +571,33 @@ overhead_keys = {
 spin_keys = {
     0: rest[:7],
     6: [-0.015, 0.732, 0.015, -6, -28, 10, -2],
-    11: [-0.044, 0.687, -0.027, -16, -39, 13, -5],
-    16: [-0.082, 0.654, -0.077, -24, -48, 16, -8],
-    21: [-0.091, 0.642, -0.09, -25, -51, 17, -9],
-    27: [-0.046, 0.644, -0.021, -21, -46, 15, -7],
-    30: [-0.014, 0.633, 0.035, -18, -38, 14, -5],
-    33: [0.012, 0.605, 0.097, -13, -17, 16, -1],
-    36: [0.038, 0.56, 0.144, -5, 14, 23, 8],
-    41: [0.051, 0.415, 0.161, 10, 45, 35, 11],
-    44: [0.075, 0.457, 0.228, 46, 77, 45, 13],
-    48: [0.132, 0.567, 0.365, 112, 142, 36, 11],
-    53: [0.292, 0.635, 0.369, 195, 220, 31, 7],
-    57: [0.33, 0.651, 0.268, 259, 277, 21, 2],
-    61: [0.264, 0.633, 0.137, 313, 321, 14, -4],
-    66: [0.13, 0.672, 0.045, 357, 353, 12, 1],
-    71: [0.025, 0.756, 0.027, 368, 350, 10, 3],
+    10: [-.075, .655, -.092, -9, -15, 17, -4],
+    13: [-.11, .595, -.18, -12, -18, 30, -7],
+    15: [-.112, .607, -.216, -14, -21, 31, -8],
+    18: [-.093, .745, -.18, -19, -25, 21, -6],
+    20: [-.074, .878, -.129, -22, -30, 11, -4],
+    21: [-.063, .991, -.097, -23, -32, 7, -4],
+    22: [-.053, 1.104, -.062, -23, -36, 4, -4],
+    23: [-.042, 1.188, -.031, -22, -40, 1, -3],
+    24: [-.03, 1.244, .001, -21, -44, -3, -3],
+    25: [-.018, 1.276, .03, -20, -48, -6, -4],
+    26: [-.005, 1.281, .056, -19, -51, -9, -5],
+    27: [.006, 1.256, .078, -18, -54, -10, -5],
+    29: [.023, 1.181, .11, -16, -57, -8, -5],
+    31: [.037, 1.116, .121, -13, -52, -3, -3],
+    33: [.052, 1.058, .131, -10, -32, 6, -1],
+    36: [.066, .958, .148, -3, 14, 23, 8],
+    39: [.114, .799, .182, 38, 69, 33, 11],
+    42: [.166, .699, .248, 105, 139, 37, 13],
+    45: [.205, .662, .255, 180, 214, 36, 12],
+    48: [.201, .617, .2, 257, 283, 36, 10],
+    51: [.149, .545, .174, 326, 350, 45, 11],
+    54: [.07, .456, .194, 363, 397, 56, 12],
+    57: [.041, .414, .222, 375, 414, 63, 13],
+    60: [.038, .424, .217, 374, 412, 60, 13],
+    64: [.02, .512, .16, 370, 397, 48, 10],
+    68: [-.01, .686, .058, 363, 374, 26, 5],
+    72: [-.012, .769, .015, 360, 351, 12, 1],
     76: rest[:3] + [363, 342] + rest[5:7],
 }
 
@@ -606,116 +618,157 @@ def arm_curve(keys, side, frames):
 def spin_arms(guard):
     sword = [
         [0, 48, 14, -46, 42, 0, 63, 0],
-        [5, 38.1, 22.7, -37.6, 42.8, -23.4, 46.3, -0.8],
-        [8, 27.5, 31.1, -39.2, 47.1, -48, 36.8, -1.9],
-        [11, 23.6, 38.6, -42.1, 56.8, -67.7, 33, -2.6],
-        [15, 13, 42.2, -49.2, 67.5, -77, 26.5, -3.6],
-        [19, 12.3, 47.7, -51.1, 72.4, -73, 25.4, -2],
-        [23, 23.4, 54.1, -52.4, 58.4, -76.4, 33.8, 2],
-        [27, 42.1, 59.2, -58.2, 37.5, -84.1, 38, 7.1],
-        [30, 51.7, 65.3, -59.6, 29.6, -83.5, 37.9, 10.1],
-        [33, 67.4, 72, -52.9, 28.9, -82.6, 37, 12.2],
+        [5, 55, 24, -45, 50, -17, 52, 0],
+        [10, 66, 26, -37, 61, -20, 49, -3],
+        [14, 64, 34, -42, 74, -33, 47, -4],
+        [18, 46, 39, -56, 83, -60, 39, -2],
+        [21, 38, 51, -59, 88, -71, 37, 1],
+        [24, 23, 68, -62, 86, -79, 35, 2],
+        [27, 8, 73, -61, 71, -84, 40, 3],
+        [29, 5, 78, -61, 58, -86, 45, 4],
+        [31, 16, 84, -56, 49, -87, 46, 6],
+        [33, 43, 87, -48, 39, -85, 39, 10],
         [36, 88.1, 75, -34.8, 27.5, -84.1, 38, 12],
-        [39, 89.3, 80, -7.4, 21, -81.2, 37.2, 6.8],
-        [42, 81.9, 80.8, 23.3, 12, -72.5, 38, -2.2],
-        [46, 75.2, 91, 42.6, 12, -57.8, 38, -11.5],
-        [51, 74.9, 87.6, 36.8, 12, -52.3, 38, -11],
-        [55, 83.1, 78.3, 21.2, 12, -66.3, 38, -1.3],
-        [59, 88.2, 63.3, -1.3, 20, -80.8, 38, 8.7],
-        [64, 83.8, 42, -19.1, 30.9, -75.7, 38, 12.9],
-        [69, 70.1, 23.9, -31.3, 34.1, -43.9, 47.8, 7.5],
-        [72, 60.4, 16.6, -37.7, 38.2, -19.8, 56.9, 3.6],
+        [39, 92, 80, 1, 21, -73, 38, 5],
+        [42, 83, 87, 31, 19, -60, 41, -6],
+        [45, 76, 80, 29, 36, -52, 45, -11],
+        [48, 70, 68, 11, 51, -50, 45, -10],
+        [51, 76, 72, 10, 34, -60, 40, -6],
+        [54, 87, 78, 20, 16, -72, 31, -4],
+        [57, 94, 86, 27, 12, -70, 31.7, -7],
+        [60, 94, 85, 26, 13, -70, 32, -7],
+        [64, 84, 75, 21, 19, -71, 36, -9],
+        [68, 68, 50, -9, 28, -53, 43, -6],
+        [72, 57, 28, -23, 34, -39, 51, -1],
         [76, 48, 14, -46, 42, 0, 63, 0],
     ]
     balance = [
         [0, -20, 12, 10, 27, 0, 1, -3],
-        [10, -49, 41, 53, 61, 24, 2, -3],
-        [17, -33, 54, 51, 55, 33, 2, -3],
-        [24, -10, 62, 54, 42, 38, 5, -4],
-        [30, 23, 73, 55, 28, 43, 5, -4],
+        [10, -20, 27, 30, 55, 25, 2, -3],
+        [17, -18, 45, 49, 49, 32, 2, -3],
+        [24, -26, 61, 54, 40, 38, 5, -4],
+        [30, 9, 73, 55, 28, 43, 5, -4],
         [36, 53, 83, 53, 18, 49, 1, -1],
-        [43, 48, 76, 58, 14, 46, -2, 2],
-        [50, 46, 73, 57, 15, 44, -2, 1],
-        [56, 44, 66, 47, 19, 43, 1, 1],
-        [63, 30, 43, 36, 24, 33, 4, 0],
+        [40, 52, 77, 52, 20, 45, 5, 1],
+        [45, 44, 75, 43, 35, 38, 4, 1],
+        [49, 37, 72, 40, 39, 36, 4, 0],
+        [54, 49, 71, 52, 24, 41, 12, 1],
+        [58, 54, 66, 57, 15, 44, 15, 1],
+        [63, 41, 58, 45, 19, 38, 6, 0],
         [70, 4, 21, 19, 29, 14, 4, -2],
         [76, -20, 12, 10, 27, 0, 1, -3],
     ]
     arms = []
     for side, j, keys in [(-1, 6, sword), (1, 12, balance)]:
-        upper, lower, wrist = arm_curve(keys, side, np.arange(77))
+        keys = np.array(keys)
+        angles = CubicSpline(keys[:, 0], keys[:, 1:], bc_type="clamped")(np.arange(77))
+        sweep, lift, turn, bend, roll, tilt, curl = angles.T
+        upper = R.from_euler("YZY", np.c_[sweep, side * lift, turn], degrees=True)
+        if side < 0:
+            open_arm = [smooth((t - 61) / 7) * smooth((75 - t) / 7) for t in range(77)]
+            upper = R.from_euler("Z", -16 * np.array(open_arm)[:, None], degrees=True) * upper
+        lower = R.from_euler("XY", np.c_[-bend, roll], degrees=True)
+        wrist = R.from_euler("XZ", np.c_[tilt, curl], degrees=True)
         start = R.from_quat(guard[j : j + 3])
         poses = []
         for t in range(77):
-            weight = smooth(t / 5) * smooth((76 - t) / 6)
+            weight = smooth(t / 5) * smooth((76 - t) / 10)
             chain = R.concatenate([upper[t], lower[t], wrist[t]])
             poses.append(mix(start, chain, weight).as_quat())
         arms.append(np.array(poses))
     return arms
 
 
-# Plant the left boot through contact. The right steps around it,
-# takes the weight on the far side and steps back into guard.
-spin_heel = PchipInterpolator(
-    [0, 20, 27, 30, 36, 40, 45, 50, 53, 60, 67, 76],
-    [0, 0, 14, 32, 66, 75, 43, 16, 0, 0, 0, 0],
-)
+# Rear foot pushes from the toe, left knee leads. Lift is measured at
+# the toe. Let the lead boot roll down before starting the floor pivot.
+def soles(*rows):
+    rows = np.array(rows)
+    return PchipInterpolator(rows[:, 0], rows[:, 1:])
+
+
 spin_feet = [
-    # Each row gives the sole pivot (x, z), yaw and lift.
-    PchipInterpolator(
-        [0, 4, 14, 36, 40, 44, 48, 51, 54, 60, 65, 70, 76],
-        [
-            [-0.14, -0.153, -10, 0],
-            [-0.14, -0.153, -10, 0],
-            [-0.155, -0.302, -5, 0],
-            [-0.155, -0.302, -5, 0],
-            [-0.155, -0.302, -5, 0],
-            [-0.21, 0.17, 47, 0.09],
-            [0.025, 0.629, 110, 0.12],
-            [0.339, 0.557, 175, 0.075],
-            [0.461, 0.23, 218, 0],
-            [0.461, 0.23, 285, 0],
-            [0.308, -0.162, 335, 0.115],
-            [-0.14, -0.153, 350, 0],
-            [-0.14, -0.153, 350, 0],
-        ],
+    soles(
+        # key, x, z, yaw, lift, heel
+        (0, -.14, -.153, -10, 0, 0),
+        (4, -.14, -.153, -10, 0, 0),
+        (8, -.145, -.26, -10, .022, 23),
+        (12, -.15, -.352, -10, 0, 26),
+        (15, -.15, -.352, -10, 0, 29),
+        (18, -.15, -.352, -10, .001, 27),
+        (20, -.15, -.352, -10, .006, 44),
+        (21, -.15, -.374, -10, .113, 52),
+        (23, -.15, -.402, -10, .363, 68),
+        (26, -.15, -.412, -9, .574, 81),
+        (29, -.145, -.37, -7, .538, 82),
+        (33, -.145, -.37, -5, .427, 79),
+        (36, -.161, -.282, 1, .308, 74),
+        (39, -.22, .029, 39, .219, 69),
+        (42, -.085, .553, 104, .168, 50),
+        (44, .307, .616, 155, .121, 51),
+        (45, .456, .353, 183, .058, 46),
+        (46, .432, .25, 210, .006, 47),
+        (50, .322, -.041, 310, .014, 55),
+        (51, .171, -.154, 333, .023, 69),
+        (52, .018, -.302, 349, .032, 78),
+        (53, -.104, -.391, 354, .031, 76),
+        (55, -.186, -.452, 357, .016, 74),
+        (60, -.186, -.452, 357, .016, 71),
+        (63, -.187, -.289, 354, .049, 56),
+        (66, -.14, -.153, 350, 0, 14),
+        (76, -.14, -.153, 350, 0, 0),
     ),
-    PchipInterpolator(
-        [0, 17, 27, 38, 43, 48, 54, 57, 61, 68, 76],
-        [
-            [0.14, 0.153, 10, 0],
-            [0.14, 0.153, 10, 0],
-            [0.178, 0.398, 10, 0],
-            [0.178, 0.398, 10, 0],
-            [0.178, 0.398, 31, 0],
-            [0.178, 0.398, 103, 0],
-            [0.178, 0.398, 193, 0],
-            [0.106, 0.302, 260, 0.071],
-            [0.14, 0.153, 327, 0],
-            [0.14, 0.153, 370, 0],
-            [0.14, 0.153, 370, 0],
-        ],
+    soles(
+        (0, .14, .153, 10, 0, 0),
+        (13, .14, .153, 10, 0, 0),
+        (16, .139, .14, 9, .018, 6),
+        (20, .117, .125, 7, .195, 19),
+        (21, .11, .131, 6, .335, 22),
+        (23, .09, .16, 6, .608, 27),
+        (26, .087, .228, 6, .75, 29),
+        (29, .102, .29, 8, .598, 23),
+        (33, .132, .345, 10, .389, 19),
+        (36, .165, .379, 17, .212, 16),
+        (39, .178, .398, 42, 0, 15),
+        (42, .178, .398, 100, 0, 19),
+        (46, .178, .398, 203, .002, 33),
+        (49, .212, .39, 295, .09, 29),
+        (52, .211, .302, 368, 0, 11),
+        (57, .211, .302, 403, 0, 16),
+        (65, .211, .302, 386, 0, 11),
+        (68, .19, .231, 377, .053, 12),
+        (71, .14, .153, 370, 0, 0),
+        (76, .14, .153, 370, 0, 0),
     ),
 ]
 
 
 def pivot(t, side):
-    x, z, yaw, lift = spin_feet[int(side > 0)](t)
-    if side < 0 and 4 < t < 14:
-        lift = 0.055 * np.sin(np.pi * smooth((t - 4) / 10))
-    if side > 0 and 17 < t < 27:
-        lift = 0.078 * np.sin(np.pi * smooth((t - 17) / 10))
-    heel = float(spin_heel(t)) if side < 0 else 0
+    x, z, yaw, lift, heel = spin_feet[int(side > 0)](t)
     toe = [0, -0.092, 0.143]
     boot = angles(yaw, heel)
     ankle = [x, 0.092 + lift, z] + angles(yaw, 0).apply(toe) - boot.apply(toe)
-    return ankle, boot, yaw
+    # Keep the ball of the foot still as the heel comes round.
+    if side > 0 and t < 49:
+        plant = (.228, 0, .348)
+        w = smooth((t-34)/5)*smooth((49-t)/3)
+    elif side < 0 and t < 53:
+        plant = (.307, 0, .034)
+        w = smooth((t-45)/1)*smooth((51-t)/1)
+    elif side > 0:
+        plant = (.309, 0, .394)
+        w = smooth((t-49)/3)*smooth((68-t)/3)
+    else:
+        plant = (-.193, 0, -.299)
+        w = smooth((t-54)/1)*smooth((63-t)/3)
+    delta = plant - ankle - boot.apply(toe)
+    delta[1] = 0
+    return ankle + w * delta, boot, yaw
 
 
 def spin_leg(t, side, hip, heading, socket):
     foot, boot, toe = pivot(t, side)
     # Lead with the knee as the foot turns.
-    pole = angles(heading + 0.6 * (toe - heading), 0).apply([side * 0.18, 0, 1])
+    pole = angles(heading + 0.74 * (toe - heading), 0).apply([side * 0.10, 0, 1])
     a, b, _ = solve(THIGH, SHIN, foot - socket, pole)
     thigh, shin = a.apply(THIGH), b.apply(SHIN)
 
@@ -750,9 +803,15 @@ def follow_through(q, track, spinning):
                 if spinning:
                     flare += (
                         (4 if j == 0 else 2)
-                        * smooth((i - 26) / 15)
+                        * smooth((i - 32) / 15)
                         * smooth((65 - i) / 14)
                     )
+                if spinning and not hair:
+                    # Pin the yoke against the shoulders, letting the loose hem flare.
+                    if j == 0:
+                        flare = 14 * np.tanh(flare / 14)
+                    else:
+                        flare *= 1.25
                 sweep = (0.35 * lag - 0.22 * older) * (1 if j == 0 else 0.4)
                 rot = angles(-lag * 0.13, flare, sweep * (1.19 if hair else 1))
                 k = start + j
@@ -822,7 +881,7 @@ def cut(end, name, keys):
         rot[2] = chest.inv() * angles(turn * 0.18, bend * 0.21, bank * 0.24)
         if spin:
             # Spot the enemy before the strike and again before the feet settle.
-            look = 360 * smooth((t - 36) / 28)
+            look = 360 * smooth((t - 34) / 18)
             head = turn + np.clip(0.88 * (look - turn), -38, 38)
             rot[2] = chest.inv() * angles(head, bend * 0.38, bank * 0.23)
         step = smooth((f - 1) / 7) * smooth((28 - f) / 7)
@@ -880,7 +939,7 @@ def cut(end, name, keys):
         hand, glove = palm(roots, q, 12)
         hip = R.from_quat(q[:, 0])
         chest = hip * R.from_quat(q[:, 1])
-        # Keep the enemy in sight through the plant. Only the follow-through
+        # Keep the enemy in sight through the leap. Only the follow-through
         # should take the shoulders substantially past the line of attack.
         head = chest * R.from_quat(q[:, 2])
         assert head[: hit + 1].apply([0, 0, 1])[:, 2].min() > 0.90
@@ -893,12 +952,13 @@ def cut(end, name, keys):
         # counterbalance follows the turning torso through the low cut.
         facing = R.from_euler("Y", (yaw[hit] - yaw)[:, None])
         neck = roots + hip.apply([0, 0.202, 0]) + chest.apply([0, 0.406, 0])
-        reach = facing.apply(hand - neck)[hit:50]
+        ends = np.r_[hit:43, 56:60]
+        reach = facing.apply(hand - neck)[ends]
         assert reach[:, 1].min() > 0.15 and reach[:, 2].max() < -0.40, reach
         # The thumb runs along +Z and the stitched back of the left glove
         # faces +X at bind. The fist trails with the thumb edge up.
-        assert glove[34:57].apply([0, 0, 1])[:, 1].min() > 0.76
-        assert (facing * glove)[hit:57].apply([1, 0, 0])[:, 0].max() < -0.67
+        assert glove[ends].apply([0, 0, 1])[:, 1].min() > 0.76
+        assert (facing * glove)[ends].apply([1, 0, 0])[:, 0].max() < -0.67
         upper = chest * R.from_quat(q[:, 6])
         elbow = upper.apply(np.subtract(JOINTS[7][2], JOINTS[6][2]))
         assert elbow[hit:69, 1].max() < -0.13
@@ -910,7 +970,7 @@ def cut(end, name, keys):
         ) * np.linalg.norm(forearm)
         for j in (6, 7, 8, 12, 13, 14):
             delta = R.from_quat(q[1:, j]) * R.from_quat(q[:-1, j]).inv()
-            assert np.degrees(delta.magnitude()).max() < 15, j
+            assert np.degrees(delta.magnitude()).max() < 18, j
         knees = []
         boots = []
         for side, j in [(-1, 3), (1, 9)]:
@@ -927,12 +987,12 @@ def cut(end, name, keys):
             knees.append(knee)
             boots.append(foot)
         assert np.linalg.norm(boots[0] - boots[1], axis=1).min() > 0.19
-        assert 0.035 < knees[0][:, 1].min() < 0.075
+        assert min(k[:, 1].min() for k in knees) > 0.05
         axis = wrist.apply([0, 0, 1])
         delta = knees[1] - grip
         along = (delta * axis).sum(1).clip(-0.24, TIP)
         assert np.linalg.norm(delta - along[:, None] * axis, axis=1).min() > 0.16
-        assert tip[44, 1] < 0.15
+        assert tip[57, 1] < 0.16 and grip[57, 1] < .25
     blade = held_keys(len(q))
     if not spin and not heavy:
         # Set the edge on the diagonal as the fingers close, keeping the

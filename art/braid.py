@@ -117,12 +117,13 @@ def drape(name, q, wool):
 
     if name == "cast-moving":
         return q  # casting_stride supplies Braid.2 on the cape clock.
-    if name == "cast-moving":
-        return q  # casting_stride supplies Braid.2 on the cape clock.
     trail, _, swing = R.from_quat(q[:, 25]).as_rotvec(degrees=True).T
     roll = 0.48 * side - x * 30 + swing
     pitch = settle(panels(q, wool) - pos[:, None], roll)
     pitch = np.maximum(pitch, np.radians(-23 - 13 * rider))
+    # Let the tip fall back against the cloth as the turn brakes.
+    if name == "spin":
+        trail = np.minimum(trail * 1.5, trail)
     angles = np.column_stack((roll, np.degrees(pitch) + trail * 0.09))
     goal = R.from_euler("ZX", angles, degrees=True)
     q[:, 25] = (parent.inv() * goal).as_quat()

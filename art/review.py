@@ -493,7 +493,7 @@ if pasture:
     whole.data.lens = 33
     for shot in (side, whole):
         shot.parent = parts["@tack", "0"]
-scene.frame_set(448 if vhar else 1236 if steel else 1304 if pasture else 944 if hall else 1106 if quest else 86)
+scene.frame_set(448 if vhar else 1246 if steel else 1304 if pasture else 944 if hall else 1106 if quest else 86)
 bpy.context.view_layer.update()
 traveller_marks = [
     (1, "Approach"),
@@ -553,12 +553,12 @@ if steel:
         (1193, "Step back into reach"),
         (1204, "Plant"),
         (1210, "Wind up"),
-        (1217, "Pivot"),
-        (1226, "Release the turn"),
-        (1231, "Spin contact"),
-        (1236, "Balance over the front boot"),
-        (1241, "Recover over the front boot"),
-        (1251, "Return to stance"),
+        (1217, "Leap"),
+        (1226, "Sword behind the shoulder"),
+        (1232, "Strike and follow through"),
+        (1236, "Turn after contact"),
+        (1246, "Low landing"),
+        (1257, "Return to stance"),
     ]
 hall_marks = [
     (1, "The terrace"),
@@ -640,7 +640,7 @@ if quest:
     )
 if steel:
     scene["Review"] = (
-        "Play from 1181 for the sidestep or 1203 for the turn. Watch the grip at 1231, the high free hand and bent knee at 1236 and the cape settling at 1251. The game adds the air, dust and smoke."
+        "Play from 1181 for the sidestep or 1203 for the leap. Watch the grip at 1232, the high free hand and bent knee at 1246 and the cape settling at 1257. The game adds the air, dust and smoke."
     )
 bpy.context.view_layer.objects.active = player
 if vhar:

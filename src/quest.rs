@@ -252,8 +252,8 @@ impl Quest {
     pub fn pose_frame(&self) -> f32 {
         self.frame as f32 + 0.25 * self.quarter as f32
     }
-    // Quarter frames per tick. The last three ticks span six poses and land
-    // exactly on the contact key. Input and the camera still run at 60 Hz.
+    // Quarter frames per tick. Both cuts land exactly on their contact key.
+    // Input and the camera still run at 60 Hz.
     pub(crate) fn pose_step(&self) -> u32 {
         if self.freeze > 0 {
             return 0;
@@ -262,13 +262,21 @@ impl Quest {
             return 4;
         }
         let left = self.contact_frame() as i32 - self.frame as i32;
-        if self.action == Action::Spin && left >= 7 {
-            // Load the rear leg at full speed. Slow the lead step into the cut.
-            // From key 27 the last eight ticks also drive the air sound.
-            return match left {
-                16 if !self.steady => 2,
-                10..=15 if !self.steady => 1,
-                8..=9 => 2,
+        if self.action == Action::Spin {
+            // Slow the leap, accelerate through contact, then let the knee
+            // absorb the landing before the traveller returns to guard.
+            return match self.frame {
+                20 if !self.steady => 2,
+                21..=26 if !self.steady => 1,
+                27..=28 => 2,
+                30..=38 => 6,
+                42..=62 if !self.steady => {
+                    let key = self.frame * 4 + self.quarter;
+                    match key {
+                        186 | 197 | 211 | 216..=235 | 239 | 241 => 2,
+                        _ => 3,
+                    }
+                }
                 _ => 4 - self.quarter,
             };
         }
@@ -679,7 +687,8 @@ impl Walk {
             Action::Finish => 10,
             _ => 6,
         };
-        if q.cutting() && q.frame + lead == q.contact_frame() && q.quarter == 0 {
+        let quarter = if q.action == Action::Spin { 2 } else { 0 };
+        if q.cutting() && q.frame + lead == q.contact_frame() && q.quarter == quarter {
             cues.push(match q.action {
                 Action::Spin => "whirl",
                 Action::Finish => "cleave",
